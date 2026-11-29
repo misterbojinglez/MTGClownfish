@@ -361,11 +361,12 @@ async function handle(msg: ServerMsg): Promise<void> {
       break;
     case 'notice':
       if (msg.kind === 'message' || msg.kind === 'error') hud.toast(msg.text ?? '', msg.kind);
-      // a restart: the table clears and the same match deals again (gameStarted follows)
+      // a restart: the table clears and the same match deals again (gameStarted follows). The old game's
+      // backlog was dropped when the notice arrived; everything queued behind it is the new game's, so it stays
       if (msg.kind === 'restarting') {
         restarting = true;
         hud.closeVote();
-        leaveTable();
+        leaveTable(true);
         hud.loading(msg.text ?? 'Restarting the match…');
       }
       // the host ended an online game: back to the lobby
@@ -542,14 +543,15 @@ function exitToMenu(): void {
 }
 
 /** Clear the table and the game HUD (the game is over, abandoned, or left). */
-function leaveTable(): void {
+/** keepQueue: what's queued is the next game's (a restart), so it stays */
+function leaveTable(keepQueue = false): void {
   talk.clear();
   inGame = false;
   document.body.classList.remove('in-game');
   sfx.stopMusic();
   hud.closeVote();
   closeTour();
-  queue.length = 0;
+  if (!keepQueue) queue.length = 0;
   table.reset();
   director.reset();
   hud.resetPlayers();
@@ -615,6 +617,9 @@ bridge.onMessage((msg) => {
   if (msg.type === 'deals') return talk.deals(msg.deals);
   if (msg.type === 'offer') return talk.settle(msg.id, msg.state);
   if (msg.type === 'talk' && (msg.human || msg.reply)) return talk.add(msg);
+  // a restart: what's still queued from the old game (often seconds of an AI's turn) is dropped now, so the
+  // notice is handled next and the new game, queued behind it, isn't cleared away with the old one
+  if (msg.type === 'notice' && msg.kind === 'restarting') queue.length = 0;
   queue.push(msg);
   void drain();
 });
