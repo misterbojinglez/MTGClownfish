@@ -218,8 +218,18 @@ public final class Serializer {
         o.addProperty("name", s.getName());
         // tokens are printed in their set's token product (e.g. FIN → TFIN on Scryfall)
         final String[] tokenPrint = tokenPrinting(s.getImageKey());
-        o.addProperty("set", tokenPrint != null ? tokenPrint[0] : s.getSetCode());
-        o.addProperty("cn", tokenPrint != null ? tokenPrint[1] : collectorNumber(s.getName(), s.getSetCode()));
+        // a deck's card shows its own printing (the one its list named, foil and all), not the first Forge has
+        // of that name in its set
+        if (tokenPrint == null && onGameThread()) Printings.pin(SocketGuiGame.liveGame);
+        final Printings.Printing printing = tokenPrint == null ? Printings.of(c.getId(), s.getName()) : null;
+        if (printing != null) {
+            o.addProperty("set", printing.set());
+            o.addProperty("cn", printing.cn());
+            if (printing.foil()) o.addProperty("foil", printing.etched() ? "etched" : "foil");
+        } else {
+            o.addProperty("set", tokenPrint != null ? tokenPrint[0] : s.getSetCode());
+            o.addProperty("cn", tokenPrint != null ? tokenPrint[1] : collectorNumber(s.getName(), s.getSetCode()));
+        }
         o.addProperty("imageKey", s.getImageKey());
         o.addProperty("faceDown", face == null && c.isFaceDown());
         o.addProperty("state", s.getState() == null ? null : s.getState().name());

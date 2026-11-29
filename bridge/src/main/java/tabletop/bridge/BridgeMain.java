@@ -203,6 +203,7 @@ public final class BridgeMain {
         stopGame();
         BridgeHumanPlayer.resetAll();
         Serializer.resetLive();
+        Printings.reset();
 
         final List<RegisteredPlayer> players = new ArrayList<>();
         final java.util.Map<RegisteredPlayer, forge.gui.interfaces.IGuiGame> guis = new java.util.LinkedHashMap<>();
@@ -226,6 +227,9 @@ public final class BridgeMain {
             if (deck == null) {
                 deck = commander ? DeckgenUtil.getRandomCommanderPreconDeck() : DeckgenUtil.getRandomPreconDeck();
             }
+            // the printings a pasted list names (Moxfield's set, number and foil), shown however Forge plays them
+            if (spec != null && spec.has("list") && spec.get("list").isJsonPrimitive()) Printings.seat(seat.name(), spec.get("list").getAsString());
+            else if (spec != null && spec.has("plainList") && spec.get("plainList").isJsonPrimitive()) Printings.seat(seat.name(), spec.get("plainList").getAsString());
             final RegisteredPlayer rp = commander ? RegisteredPlayer.forCommander(deck) : new RegisteredPlayer(deck);
             if (seat.human() != null) {
                 rp.setPlayer(new BridgeHumanPlayer(seat.name()));

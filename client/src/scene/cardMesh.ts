@@ -207,6 +207,52 @@ function addDissolve(mat: THREE.MeshStandardMaterial, uniforms: { uDissolve: { v
   };
 }
 
+/**
+ * A foil card's sheen: a thin additive layer over the face. Rainbow foil shifts hue across the card and with the
+ * angle it's seen at, a bright band sweeping slowly over it; etched foil is a fainter silver-gold shimmer with a
+ * fine grain, as the real finish is.
+ */
+function foilMaterial(etched: boolean): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: Math.random() * 20 }, uStrength: { value: 1 }, uEtched: { value: etched ? 1 : 0 } },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+    vertexShader: `
+      varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+      void main() {
+        vUv = uv;
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform float uTime; uniform float uStrength; uniform float uEtched;
+      varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+      vec3 hsv(float h, float s, float v) { vec3 k = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0); return v * mix(vec3(1.0), k, s); }
+      float grain(vec2 p) { return fract(sin(dot(floor(p), vec2(12.9898, 78.233))) * 43758.5453); }
+      void main() {
+        // how the card faces the eye: tilting it (or the camera moving) rolls the colours
+        float facing = dot(normalize(vN), normalize(vV));
+        float tilt = vN.x * 0.9 + vN.y * 0.6;
+        float diag = vUv.x * 0.7 + vUv.y * 1.1;
+        float band = pow(0.5 + 0.5 * sin(diag * 5.0 - uTime * 0.7 + tilt * 6.0), 3.0);
+        vec3 col;
+        if (uEtched > 0.5) {
+          vec3 metal = mix(vec3(1.0, 0.86, 0.6), vec3(0.78, 0.86, 1.0), 0.5 + 0.5 * sin(diag * 3.0 + tilt * 4.0 + uTime * 0.2));
+          float g = grain(vUv * vec2(260.0, 360.0));
+          col = metal * (0.06 + 0.24 * band) * (0.7 + 0.6 * g);
+        } else {
+          float hue = fract(diag * 0.55 + tilt * 0.8 + (1.0 - facing) * 1.4 + uTime * 0.03);
+          col = hsv(hue, 0.7, 1.0) * (0.05 + 0.22 * band);
+        }
+        gl_FragColor = vec4(col * uStrength, 1.0);
+      }`,
+  });
+}
+
 export class CardObject {
   readonly root = new THREE.Group();
   /** Local wobble/lift layer so animations don't fight the layout transform on root. */
@@ -239,6 +285,8 @@ export class CardObject {
   private readonly badgeTex: THREE.CanvasTexture;
   private readonly dissolve = { uDissolve: { value: 0 }, uEdge: { value: new THREE.Color('#ff7a2a') } };
   private faceKey = '';
+  /** the foil sheen over the face, made the first time the card shows as foil */
+  private foil: THREE.Mesh | null = null;
   private badgeKey = '';
   private glowStrength = 0;
   private time = Math.random() * 10;
@@ -335,6 +383,27 @@ export class CardObject {
     }
     this.drawBadge();
     this.tokenTag.visible = !!state.token && state.zone === 'Battlefield' && state.visible;
+    this.showFoil(key !== 'back' ? state.foil : undefined);
+  }
+
+  private showFoil(kind: 'foil' | 'etched' | undefined): void {
+    if (!kind) {
+      if (this.foil) this.foil.visible = false;
+      return;
+    }
+    const etched = kind === 'etched';
+    if (!this.foil || (this.foil.material as THREE.ShaderMaterial).uniforms.uEtched.value !== (etched ? 1 : 0)) {
+      if (this.foil) {
+        this.foil.removeFromParent();
+        (this.foil.material as THREE.Material).dispose();
+      }
+      this.foil = new THREE.Mesh(FACE_GEO, foilMaterial(etched));
+      this.foil.position.z = 0.0115;
+      this.foil.renderOrder = 1;
+      this.foil.layers.set(this.onTable ? 0 : OVERLAY_LAYER);
+      this.lift.add(this.foil);
+    }
+    this.foil.visible = true;
   }
 
   /** Marks a creature that must attack this combat (across its art, clear of the Token tag and its name). */
@@ -451,7 +520,7 @@ export class CardObject {
     this.onTable = onTable;
     for (const m of [this.front, this.back, this.edge]) m.castShadow = onTable;
     // screen-space cards draw in the overlay pass, after bloom/tone mapping, so their art keeps its true colour
-    for (const m of [this.front, this.back, this.edge, this.badge, this.tokenTag, ...(this.mustTag ? [this.mustTag] : []), this.speedMark, ...this.speedDims]) m.layers.set(onTable ? 0 : OVERLAY_LAYER);
+    for (const m of [this.front, this.back, this.edge, this.badge, this.tokenTag, ...(this.mustTag ? [this.mustTag] : []), ...(this.foil ? [this.foil] : []), this.speedMark, ...this.speedDims]) m.layers.set(onTable ? 0 : OVERLAY_LAYER);
     for (const mat of [this.frontMat, this.backMat]) {
       mat.color.setScalar(onTable ? 0.62 : 0);
       mat.emissiveIntensity = onTable ? 0.42 : 1;
@@ -498,6 +567,13 @@ export class CardObject {
 
   tick(dt: number): void {
     this.time += dt;
+    if (this.foil?.visible) {
+      const u = (this.foil.material as THREE.ShaderMaterial).uniforms;
+      u.uTime.value += dt;
+      // dims with the card, and goes with it when it dissolves
+      // a table card is lit and tone mapped, a hand card shows at its true colours: the sheen is matched to each
+      u.uStrength.value = this.dissolve.uDissolve.value > 0 ? 0 : this.shade * (this.onTable ? 0.75 : 1);
+    }
     // the speed ring breathes, so it reads as live rather than printed
     if (this.speedMark.visible) {
       const k = 0.5 + 0.5 * Math.sin(this.time * 2.6);
@@ -553,6 +629,7 @@ export class CardObject {
     // the tag's texture and shape are shared by every token
     (this.tokenTag.material as THREE.Material).dispose();
     (this.mustTag?.material as THREE.Material | undefined)?.dispose();
+    (this.foil?.material as THREE.Material | undefined)?.dispose();
   }
 }
 

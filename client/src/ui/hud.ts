@@ -1538,6 +1538,8 @@ export class Hud {
       return;
     }
     this.zoom.classList.toggle('right', side === 'right');
+    this.zoom.classList.toggle('foil', card.foil === 'foil');
+    this.zoom.classList.toggle('etched', card.foil === 'etched');
     // a token copy's art is the real card's: say it's a token
     const tags = card.token && card.zone === 'Battlefield' ? [h('span', 'zs-total zs-token', 'Token')] : [];
     this.zoomStats.replaceChildren(...tags, ...notes.map((n) => h('span', 'zs-total', n)), ...ptBreakdown(card));
@@ -2577,6 +2579,7 @@ export class Hud {
 
   private cardThumb(card: CardState): HTMLElement {
     const el = h('button', 'thumb');
+    if (card.foil) el.classList.add(card.foil);
     const img = h('img');
     img.alt = card.name ?? '';
     el.append(img);

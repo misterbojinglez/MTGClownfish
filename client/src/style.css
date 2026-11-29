@@ -418,6 +418,47 @@ button {
   display: block;
 }
 
+/* a foil card's sheen when it's shown large: a rainbow sweep (foil) or a faint silver-gold one (etched) */
+.zoom.foil::after,
+.zoom.etched::after,
+.thumb.foil::after,
+.thumb.etched::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  aspect-ratio: 488 / 680;
+  border-radius: 4.75% / 3.5%;
+  pointer-events: none;
+  mix-blend-mode: color-dodge;
+  background-size: 260% 260%;
+  animation: foil-sweep 7s linear infinite;
+}
+
+.zoom.foil::after,
+.thumb.foil::after {
+  opacity: 0.55;
+  background-image: linear-gradient(115deg, transparent 18%, rgba(255, 60, 150, 0.55) 30%, rgba(255, 210, 60, 0.55) 38%,
+      rgba(60, 255, 180, 0.55) 46%, rgba(60, 170, 255, 0.55) 54%, rgba(190, 80, 255, 0.55) 62%, transparent 74%);
+}
+
+.zoom.etched::after,
+.thumb.etched::after {
+  opacity: 0.4;
+  background-image: linear-gradient(115deg, transparent 25%, rgba(255, 225, 170, 0.5) 40%, rgba(210, 225, 255, 0.55) 50%,
+      rgba(255, 225, 170, 0.5) 60%, transparent 75%);
+}
+
+@keyframes foil-sweep {
+  from { background-position: 100% 100%; }
+  to { background-position: 0% 0%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zoom.foil::after, .zoom.etched::after, .thumb.foil::after, .thumb.etched::after { animation: none; background-position: 50% 50%; }
+}
+
 .zoom img:not([src]) {
   display: none;
 }

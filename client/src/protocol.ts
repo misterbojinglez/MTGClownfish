@@ -12,6 +12,8 @@ export interface CardState {
   name?: string;
   set?: string;
   cn?: string | null;
+  /** the deck's own copy is foil, or etched foil (its list said so: Moxfield's *F* / *E*) */
+  foil?: 'foil' | 'etched';
   imageKey?: string;
   faceDown?: boolean;
   state?: string;
