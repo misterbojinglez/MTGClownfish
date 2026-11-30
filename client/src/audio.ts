@@ -573,27 +573,55 @@ class AudioEngine {
     chord.forEach((f, i) => this.tone(f, t + 0.05 + i * 0.045, 0.9, 0.035, { type: 'triangle', attack: 0.3, vibrato: 0.004, pan, wet: 0.6 }));
   }
 
-  /** A commander is cast: a long swell of light, the colour chord rising an octave as it holds. */
+  /**
+   * A commander is cast: a long swell of light, the colour chord rising an octave as it holds. Every layer is
+   * drawn from the same colour chord, so they sound as one: a choir of slightly detuned voices spread across
+   * the stereo field under the chord, an open fifth under the root, and a sparkle of the chord's notes two
+   * octaves up as the swell crests. The sparkle keeps to the triad (black's and red's fourth note is there to
+   * clash, which suits the body of the chord but grates up high).
+   */
   commander(colors?: string): void {
     const t = this.begin('commander', 0.5);
     if (t == null) return;
     const chord = CHORDS[colorOf(colors)];
+    const triad = chord.slice(0, 3);
     this.noise(t, 1.6, 0.07, { from: 400, to: 5200, q: 0.8, attack: 0.6, wet: 0.7 });
     chord.forEach((f, i) => {
-      this.tone(f, t + 0.1 + i * 0.12, 2.0, 0.04, { type: 'triangle', attack: 0.5, vibrato: 0.005, wet: 0.8 });
-      this.tone(f * 2, t + 0.55 + i * 0.12, 1.6, 0.022, { attack: 0.4, vibrato: 0.006, wet: 0.9 });
+      const pan = (i / (chord.length - 1) - 0.5) * 0.8;
+      this.tone(f, t + 0.1 + i * 0.12, 2.0, 0.04, { type: 'triangle', attack: 0.5, vibrato: 0.005, pan: pan * 0.5, wet: 0.8 });
+      this.tone(f * 2, t + 0.55 + i * 0.12, 1.6, 0.022, { attack: 0.4, vibrato: 0.006, pan: -pan * 0.5, wet: 0.9 });
+      // the choir: a voice a few cents either side, wide, slow to bloom
+      this.tone(f, t + 0.25 + i * 0.1, 2.3, 0.014, { type: 'triangle', detune: -9, attack: 0.9, vibrato: 0.004, pan: -0.6 + pan * 0.3, wet: 0.95 });
+      this.tone(f, t + 0.25 + i * 0.1, 2.3, 0.014, { type: 'triangle', detune: 9, attack: 0.9, vibrato: 0.004, pan: 0.6 + pan * 0.3, wet: 0.95 });
     });
     this.tone(chord[0] / 2, t, 2.2, 0.06, { attack: 0.7, wet: 0.5 });
+    // the open fifth over the low root: weight without muddying the chord
+    this.tone(chord[0] * 0.75, t + 0.2, 2.0, 0.03, { attack: 0.8, wet: 0.6 });
+    // the crest: the triad sparkling up two octaves, left to right
+    [...triad, triad[0] * 2].forEach((f, i) => {
+      this.tone(f * 4, t + 1.0 + i * 0.09, 0.9, 0.012, { pan: -0.5 + i * 0.33, wet: 0.95 });
+    });
   }
 
-  /** A commander lands: a deep, heavy thunk with a dull crack on top. */
-  thunk(pan = 0): void {
+  /**
+   * A commander lands: a deep, heavy thunk with a dull crack on top. Given its colours, the swell its casting
+   * began resolves on impact: the colour's triad struck as a bell over the root an octave down, ringing out.
+   */
+  thunk(pan = 0, colors?: string): void {
     const t = this.begin('thunk', 0.2);
     if (t == null) return;
     this.tone(70, t, 0.55, 0.5, { glide: 30, pan, wet: 0.25 });
     this.tone(140, t, 0.12, 0.18, { glide: 60, pan, wet: 0.1 });
     this.noise(t, 0.35, 0.28, { filter: 'lowpass', from: 700, to: 90, pan, wet: 0.25 });
     this.noise(t, 0.06, 0.12, { filter: 'bandpass', from: 1800, q: 1.5, pan, wet: 0.15 });
+    if (colors === undefined) return;
+    const triad = CHORDS[colorOf(colors)].slice(0, 3);
+    this.tone(triad[0] / 2, t + 0.02, 1.8, 0.07, { attack: 0.03, pan, wet: 0.5 });
+    triad.forEach((f, i) => {
+      // a struck bell: the note, and a quiet partial a twelfth up that fades first
+      this.tone(f * 2, t + 0.04 + i * 0.03, 1.9 - i * 0.2, 0.026, { type: 'triangle', attack: 0.01, pan: pan + (i - 1) * 0.3, wet: 0.85 });
+      this.tone(f * 6, t + 0.04 + i * 0.03, 0.7, 0.006, { attack: 0.005, pan: pan + (i - 1) * 0.3, wet: 0.9 });
+    });
   }
 
   /** The ground under a lost player's mat starts to go: a long low rumble that swells and fades. */

@@ -600,7 +600,7 @@ export class Table {
 
   /** A commander lands on the battlefield: a heavy thunk, a beat of slow motion, a small shake and a burst. */
   private commanderLands(at: THREE.Vector3, colors: string | undefined, scale: number): void {
-    sfx.thunk(this.panOf(at));
+    sfx.thunk(this.panOf(at), colors);
     this.hitStop(0.12);
     this.stage.addShake(0.42);
     this.fx.etb(at, colorFor(colors), scale * 1.5);
