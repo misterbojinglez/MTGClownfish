@@ -5,6 +5,7 @@ import { CARD_H, CARD_W, CardObject, type Highlight } from '../scene/cardMesh';
 import { avatarAnchor, computeLayout, libraryAnchor, libraryHeight, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, tableMats, type Placement } from '../scene/layout';
 import { Arrows, colorFor, floatText, Fx, type LinkMark } from '../scene/fx';
 import { CommandAura } from '../scene/commandAura';
+import { GhostSkulls } from '../scene/ghostSkull';
 import { Magic } from '../scene/magic';
 import { SPOT_POS, SPOT_SCALE, Spotlight } from '../scene/spotlight';
 import { Collapse } from '../scene/collapse';
@@ -89,6 +90,10 @@ export class Table {
   private readonly aimArrows: Arrows;
   /** the frame and rising aura around your commander in its slot by the hand */
   private readonly commandAura: CommandAura;
+  /** the little ghosts of creatures killed by a spell or effect */
+  private readonly ghosts: GhostSkulls;
+  /** creatures killed by a spell or effect in the update being played, with the colours of what killed them */
+  private slain = new Map<number, string>();
   private aimCard: number | null = null;
   /** your creatures picked with a selection box while declaring attackers or blockers, to be sent together */
   readonly group = new Set<number>();
@@ -114,6 +119,7 @@ export class Table {
     this.arrows = new Arrows(stage);
     this.aimArrows = new Arrows(stage);
     this.commandAura = new CommandAura(stage);
+    this.ghosts = new GhostSkulls(stage);
     stage.onTick((dt) => {
       for (const c of this.cards.values()) c.tick(dt);
       this.followBadges();
@@ -130,6 +136,7 @@ export class Table {
     this.spotlit.clear();
     this.collapse.clear();
     this.commandAura.clear();
+    this.ghosts.clear();
     this.sunk.clear();
     this.buried.clear();
     for (const m of this.libraries.values()) m.removeFromParent();
@@ -206,7 +213,9 @@ export class Table {
 
     const tasks: Promise<void>[] = [...losses];
     const deaths = new Set<number>();
+    this.slain = new Map();
     for (const e of msg.events) this.collectDeaths(e, snapshots, deaths);
+    const slain = this.slain;
     // with combat damage in this update, creatures die only after every blow has landed and been seen,
     // and a creature that trades still gets to make its strike
     const combatDamage = msg.events.some((e) => (e.event === 'PlayerDamaged' && e.combat) || e.event === 'CardDamaged');
@@ -234,12 +243,12 @@ export class Table {
           continue;
         }
         const snap = snapshots.get(id);
-        tasks.push(tokenGone ? deathsGo.then(() => this.vanish(obj, prev, snap)) : this.vanish(obj, prev, snap));
+        tasks.push(tokenGone ? deathsGo.then(() => this.vanish(obj, prev, snap, slain.get(id))) : this.vanish(obj, prev, snap));
         continue;
       }
       if (deaths.has(id)) {
         const snap = snapshots.get(id)!;
-        tasks.push(deathsGo.then(() => this.dieThenPlace(obj, snap)));
+        tasks.push(deathsGo.then(() => this.dieThenPlace(obj, snap, slain.get(id))));
         continue;
       }
       const target = this.layout.get(id);
@@ -691,7 +700,7 @@ export class Table {
   }
 
   /** A card left every zone we draw (library, or out of the game): send it home and drop it. */
-  private async vanish(obj: CardObject, prev: GameState | null, snap?: Snapshot): Promise<void> {
+  private async vanish(obj: CardObject, prev: GameState | null, snap?: Snapshot, slainBy?: string): Promise<void> {
     this.cards.delete(obj.id);
     this.tucked.delete(obj.id);
     // a lost player's cards leave the game into their collapsing mat, not back to their library
@@ -710,6 +719,7 @@ export class Table {
         const pos = new THREE.Vector3().setFromMatrixPosition(snap!.world);
         this.fx.death(pos, obj.root.scale.x);
         sfx.death(this.panOf(pos));
+        if (slainBy != null) this.ghosts.spawn(pos, slainBy, obj.root.scale.x, this.timeScale);
       }
       await this.dissolve(obj, wasOnField ? 0.55 : 0.3, '#ff8a3a');
       obj.dispose();
@@ -730,11 +740,13 @@ export class Table {
   }
 
   /** Battlefield → graveyard: burn away where it stood, then fade in on the graveyard pile. */
-  private async dieThenPlace(obj: CardObject, snap: Snapshot): Promise<void> {
+  private async dieThenPlace(obj: CardObject, snap: Snapshot, slainBy?: string): Promise<void> {
     const pos = new THREE.Vector3().setFromMatrixPosition(snap.world);
     this.flying.add(obj.id);
     this.fx.death(pos, obj.root.scale.x);
     sfx.death(this.panOf(pos));
+    // killed by a spell or effect (not in combat): its little ghost rises in the colours of what killed it
+    if (slainBy != null) this.ghosts.spawn(pos, slainBy, obj.root.scale.x, this.timeScale);
     await this.dissolve(obj, 0.65, '#ff7a2a');
     const p = this.layout.get(obj.id);
     this.flying.delete(obj.id);
@@ -754,6 +766,7 @@ export class Table {
     const card = (e.card as Ref)?.card;
     const from = (e.from as { zone?: string } | null)?.zone;
     const to = (e.to as { zone?: string } | null)?.zone;
+    if (card != null && from === 'Battlefield' && to === 'Graveyard' && typeof e.slain === 'string') this.slain.set(card, e.slain);
     if (card != null && from === 'Battlefield' && to === 'Graveyard' && snaps.get(card)?.zone === 'Battlefield') deaths.add(card);
   }
 

@@ -188,6 +188,9 @@ export interface Selection {
 
 export interface GameEvent {
   event: string;
+  /** CardChangeZone to the graveyard: the colours (WUBRG letters, "" colourless) of the spell or effect that killed
+   *  the creature, when one did (not combat, not a sacrifice to pay a cost) */
+  slain?: string;
   [key: string]: unknown;
 }
 
