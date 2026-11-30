@@ -184,7 +184,7 @@ public final class Serializer {
     }
 
     private static void putCard(final JsonObject cards, final CardView c, final Predicate<CardView> mayView) {
-        if (c == null || cards.has(String.valueOf(c.getId()))) {
+        if (c == null || cards.has(String.valueOf(c.getId())) || halfMoved(c)) {
             return;
         }
         cards.add(String.valueOf(c.getId()), card(c, mayView.test(c)));
@@ -193,6 +193,16 @@ public final class Serializer {
                 putCard(cards, a, mayView);
             }
         }
+    }
+
+    /**
+     * A card caught halfway through a move (off the battlefield, not yet in the graveyard): its view has nothing in
+     * it yet, not even an owner or a name. Sending it would wipe what the client knows (where the card was, so its
+     * death on the battlefield), so it waits until the move is done.
+     */
+    static boolean halfMoved(final CardView c) {
+        return c.getZone() == null && c.getOwner() == null && !c.isFaceDown()
+                && (c.getCurrentState() == null || c.getCurrentState().getName() == null || c.getCurrentState().getName().isEmpty());
     }
 
     public static JsonObject card(final CardView c, final boolean visible) {
@@ -1001,6 +1011,7 @@ public final class Serializer {
                 }
             }
         }
+        Deaths.annotate(o, event);
         return o;
     }
 

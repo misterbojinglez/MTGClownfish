@@ -73,6 +73,18 @@ public class SocketGuiGame extends AbstractGuiGame {
             if (holdingDamage && NOISE_EVENTS.contains(json.has("event") ? json.get("event").getAsString() : "")) {
                 return;
             }
+            // a card taken out of one zone and put in another: Forge says so zone by zone before it says the card
+            // moved. Sent at once, the card would already be in the graveyard when its move arrives, and the client
+            // couldn't tell it died on the battlefield; wait for the move (or a moment) and send them together
+            if (event instanceof forge.game.event.GameEventZone z && z.card() != null) {
+                if (!holdingMove) moveHeldSince = System.nanoTime();
+                holdingMove = true;
+                scheduleFallbackFlush(MOVE_HOLD_MS);
+                return;
+            }
+            if (holdingMove && NOISE_EVENTS.contains(json.has("event") ? json.get("event").getAsString() : "")) {
+                return;
+            }
             flushLocked();
         }
     }
@@ -94,26 +106,40 @@ public class SocketGuiGame extends AbstractGuiGame {
 
     /** If nothing follows the held damage, send it anyway after a moment. */
     private void scheduleFallbackFlush() {
+        scheduleFallbackFlush(150);
+    }
+
+    private void scheduleFallbackFlush(final long ms) {
         flushTimer.schedule(() -> {
             synchronized (snapshotLock) {
+                // an earlier timer (held damage) doesn't cut a card's move short: the move has its own
+                if (holdingMove && System.nanoTime() - moveHeldSince < (MOVE_HOLD_MS - 50) * 1_000_000L) return;
                 if (!pendingEvents.isEmpty()) {
                     flushLocked();
                 }
             }
-        }, 150, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }, ms, java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
     private void flush() {
         synchronized (snapshotLock) {
+            // mid-move (see onGameEvent): the move's announcement, or its timer, sends this along with it
+            if (holdingMove) return;
             flushLocked();
         }
     }
 
     /** damage events are waiting to go out together (see onGameEvent) */
     private boolean holdingDamage;
+    /** a card is between zones: Forge's view refreshes wait for its move to be announced (see onGameEvent) */
+    private boolean holdingMove;
+    private long moveHeldSince;
+    /** how long a card's move may wait to be announced before what's gathered goes out anyway */
+    private static final long MOVE_HOLD_MS = 250;
 
     private void flushLocked() {
         holdingDamage = false;
+        holdingMove = false;
         if (getGameView() == null) {
             return;
         }
@@ -139,7 +165,7 @@ public class SocketGuiGame extends AbstractGuiGame {
         // cards offered for selection from hidden zones (searching a library, looking at a hand) must reach
         // the client too, or it has nothing to show the player
         for (final CardView cv : getSelection().cards()) {
-            if (cv != null && !allCards.has(String.valueOf(cv.getId()))) {
+            if (cv != null && !allCards.has(String.valueOf(cv.getId())) && !Serializer.halfMoved(cv)) {
                 allCards.add(String.valueOf(cv.getId()), Serializer.card(cv, mayView(cv)));
             }
         }
@@ -159,6 +185,10 @@ public class SocketGuiGame extends AbstractGuiGame {
             if (allCards.has(key)) { continue; }
             final CardView cv = getGameView().getTracker().getObj(forge.trackable.TrackableTypes.CardViewType, e.getKey());
             if (cv == null) { continue; }
+            // a card caught halfway through a move (off the battlefield, not yet in the graveyard) can have a view
+            // with nothing in it yet, not even a name: sending that would wipe what the client knows (where the card
+            // was, so its death on the battlefield), so it waits until the move is done
+            if (Serializer.halfMoved(cv)) { continue; }
             final JsonObject json = Serializer.card(cv, mayView(cv));
             // Forge's view can lag the move: after a mulligan the old hand's views still say Hand while the
             // cards sit in the library. A view claiming a zone that doesn't list the card is stale; ask the game.
@@ -415,7 +445,7 @@ public class SocketGuiGame extends AbstractGuiGame {
 
     private void flushUnlessGatheringDamage() {
         synchronized (snapshotLock) {
-            if (!holdingDamage) {
+            if (!holdingDamage && !holdingMove) {
                 flushLocked();
             }
         }
