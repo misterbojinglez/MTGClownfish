@@ -44,6 +44,8 @@ public final class BridgeMain {
     public static void main(final String[] args) throws Exception {
         final int port = Integer.parseInt(System.getProperty("bridge.port", "7777"));
         final String assets = System.getProperty("forge.assets", new File("../engine/forge/forge-gui").getCanonicalPath());
+        // the AIs spend removal and counterspells on real threats (salt score, damage dealt), not the first thing they see
+        RemovalJudge.install();
         // started by the desktop app: it holds our standard input open, so its end (quit, or a crash) closes it.
         // Exit then too, or an orphaned bridge would keep the game's ports and the next launch couldn't start
         if (Boolean.getBoolean("bridge.exitWithParent")) {
@@ -271,6 +273,7 @@ public final class BridgeMain {
                 if (countered != null) for (final SocketGuiGame v : views) v.onExtraEvent(countered);
                 if (countered != null) TableTalk.onCounter(thisMatch.getGame());
                 TableTalk.onEvent(thisMatch.getGame(), event);
+                RemovalJudge.onEvent(thisMatch.getGame(), event);
                 GameRecord.onEvent(match.getGame(), event);
                 // an online table goes back to its lobby (players leave the game-over screen when they like)
                 // (only while it's still the current game: one that was replaced by a restart is winding down)

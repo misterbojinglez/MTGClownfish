@@ -1,0 +1,88 @@
+diff --git a/forge-ai/src/main/java/forge/ai/AiThreat.java b/forge-ai/src/main/java/forge/ai/AiThreat.java
+new file mode 100644
+index 00000000000..2bdf85307b6
+--- /dev/null
++++ b/forge-ai/src/main/java/forge/ai/AiThreat.java
+@@ -0,0 +1,36 @@
++package forge.ai;
++
++import forge.game.card.Card;
++import forge.game.player.Player;
++import forge.game.spellability.SpellAbility;
++
++/**
++ * A say from outside the AI in which threats its removal and counterspells are spent on: how much more a permanent
++ * is worth removing than its stats suggest, and whether a removal spell or counterspell should go now or wait for a
++ * bigger threat. Forge's own judgement stands wherever the judge has nothing to say (the default).
++ */
++public final class AiThreat {
++    public interface Judge {
++        /** Added to how much the AI wants to remove c (a creature's evaluation is about 100 to 400). */
++        default int removalPriority(final Player ai, final Card c) { return 0; }
++
++        /** Whether to spend the single-target removal spell sa on c now: true, false (hold it), or null (Forge decides). */
++        default Boolean useRemovalNow(final SpellAbility sa, final Card c) { return null; }
++
++        /** Whether to counter target with sa: true, false (let it resolve), or null (Forge decides). */
++        default Boolean counterNow(final SpellAbility sa, final SpellAbility target) { return null; }
++    }
++
++    private static final Judge NONE = new Judge() { };
++    private static volatile Judge judge = NONE;
++
++    private AiThreat() { }
++
++    public static Judge get() {
++        return judge;
++    }
++
++    public static void set(final Judge j) {
++        judge = j == null ? NONE : j;
++    }
++}
+diff --git a/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java b/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
+index e3fc61ea074..4f35432aaa2 100644
+--- a/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
++++ b/forge-ai/src/main/java/forge/ai/ComputerUtilCard.java
+@@ -711,7 +711,7 @@ public class ComputerUtilCard {
+         if (c.getController().isOpponentOf(ai)) {
+             value += ComputerUtil.evaluateBoardPosition(ai, c.getController()) / 4;
+         }
+-        return value;
++        return value + AiThreat.get().removalPriority(ai, c);
+     }
+ 
+     /**
+@@ -1412,6 +1412,13 @@ public class ComputerUtilCard {
+             }
+         }
+ 
++        // whether the target is worth this removal now or it should wait for a bigger threat, when something outside
++        // the AI has a say (the tactical moments above still fire it)
++        final Boolean judged = AiThreat.get().useRemovalNow(sa, c);
++        if (judged != null) {
++            return judged;
++        }
++
+         //burn and curse spells
+         float valueBurn = 0;
+         if (dmg > 0) {
+diff --git a/forge-ai/src/main/java/forge/ai/ability/CounterAi.java b/forge-ai/src/main/java/forge/ai/ability/CounterAi.java
+index 8597aaa6e10..6b8fcd05601 100644
+--- a/forge-ai/src/main/java/forge/ai/ability/CounterAi.java
++++ b/forge-ai/src/main/java/forge/ai/ability/CounterAi.java
+@@ -216,6 +216,14 @@ public class CounterAi extends SpellAbilityAi {
+             }
+         }
+ 
++        // whether the spell is worth a counterspell, when something outside the AI has a say
++        if (tgtSA != null) {
++            final Boolean judged = AiThreat.get().counterNow(sa, tgtSA);
++            if (judged != null) {
++                dontCounter = !judged;
++            }
++        }
++
+         if (dontCounter) {
+             return new AiAbilityDecision(0, AiPlayDecision.CantPlayAi);
+         }
