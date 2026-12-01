@@ -9,6 +9,7 @@ import { createPalmPass, PALM_DURATION, PALM_IMPACT } from './counterPalm';
 import { onSettings, settings } from '../settings';
 import { envInfo, floorFragment, type EnvId } from './environments';
 import { MeadowGrass } from './meadowGrass';
+import { ShoalsLife } from './shoalsLife';
 
 // Camera framing measured from Arena's battlefield scenes (docs/arena-reference.md).
 export const CAMERA_FOV = 34;
@@ -82,6 +83,7 @@ export class Stage {
   private env: EnvId | null = null;
   private motes!: THREE.Points;
   private grass!: MeadowGrass;
+  private shoals!: ShoalsLife;
   private lastMats: THREE.Vector4[] = [];
   private shake = 0;
   /** the current camera view; tweened by setView */
@@ -122,6 +124,7 @@ export class Stage {
     this.buildTable();
     this.buildMotes();
     this.grass = new MeadowGrass(this);
+    this.shoals = new ShoalsLife(this);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -338,7 +341,10 @@ export class Stage {
     (this.scene.background as THREE.Color).set(info.sky);
     (this.scene.fog as THREE.Fog).color.set(info.sky);
     this.motes.visible = id === 'ritual' && settings.particles !== 'off';
+    this.grass.setActive(false);
+    this.shoals.setActive(false);
     this.grass.setActive(id === 'meadow');
+    this.shoals.setActive(id === 'shoals');
     // daylight for the open-air tables: a brighter, neutral sky over the cards, the ground's colour beneath
     if (id === 'ritual') {
       this.hemiLight.color.set('#c9c2ff');
@@ -351,6 +357,11 @@ export class Stage {
     }
     this.renderer.shadowMap.needsUpdate = true;
     this.wake();
+  }
+
+  /** The floor shader's uniforms, for what lives on it (MeadowGrass, ShoalsLife). */
+  get lifeUniforms(): Record<string, THREE.IUniform> {
+    return this.tableMaterial.uniforms;
   }
 
   /** The current environment. */
@@ -409,6 +420,7 @@ export class Stage {
     u.uMatCount.value = Math.min(4, mats.length);
     this.lastMats = mats.slice(0, 4);
     this.grass.setMats(this.lastMats);
+    this.shoals.setMats(this.lastMats);
     u.uCircle.value.set(circle.x, circle.z, circle.r);
     // the floor painting's glowing ring (12.1% of its width) lands on the table's ritual circle
     const floorW = circle.r / FLOOR_RING_RADIUS;
@@ -604,6 +616,13 @@ export class Stage {
         uHoleCount: { value: 0 },
         // each mat's defeat in the meadow and the shoals (0..1): grown over, under the tide
         uMatLost: { value: [0, 0, 0, 0] },
+        // the environments' life (envLife.ts): its places on the ground, the shoals' rocks and fish
+        uSpots: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
+        uSpotCount: { value: 0 },
+        uRocks: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
+        uRockCount: { value: 0 },
+        uFish: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) },
+        uFishCount: { value: 0 },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv; varying vec3 vWorld;

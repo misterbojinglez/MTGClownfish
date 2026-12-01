@@ -2,9 +2,11 @@
 // on it, and what moves on it while nothing else does.
 //   ritual: the painted arena of rune stone; mats bounded by cracks with lava beneath; embers rising (Stage).
 //   meadow: a wind-swept field; mats are worn earth clearings fringed with clover and wildflowers, and the grass
-//           around them bends in gusts that roll across the field (painted strokes and real blades, MeadowGrass).
+//           around them bends in gusts that roll across the field (painted strokes and real blades, MeadowGrass);
+//           swathes of long and short grass, wildflower patches, and a goat grazing her lawns (goat.ts).
 //   shoals: shallow turquoise sea; mats are sandbars with water lapping and foaming at their shores, the sea
-//           rippling, glinting and throwing caustics on the sand beneath.
+//           rippling, glinting and throwing caustics on the sand beneath; rock formations, seagrass beds and fish
+//           swimming under the surface (ShoalsLife).
 // Every environment's floor is one fragment shader over the same uniforms (Stage.buildTable), worked out from the
 // mats' world boxes, so it fits any seat arrangement. uMatLost[i] (0..1) is mat i's defeat: for now the meadow
 // grows back over a lost clearing and the tide covers a lost sandbar (the ritual mat collapses into magma instead).
@@ -56,6 +58,57 @@ export const WIND_GLSL = /* glsl */ `
   }
 `;
 
+/**
+ * Places an environment marks out on the open ground around the mats (uSpots: x, z, radius, kind), chosen where the
+ * camera sees them (envLife.ts). Meadow: 0 = a wildflower patch, 1 = a lawn the goat has grazed short. Shoals: 0 = a
+ * seagrass bed. spot() is how far a point is inside one of a kind (0..1, a ragged edge), gSpot which one.
+ */
+export const SPOT_GLSL = /* glsl */ `
+  uniform vec4 uSpots[8];
+  uniform int uSpotCount;
+  int gSpot;
+  float spot(vec2 p, float kind) {
+    float c = 0.0;
+    gSpot = 0;
+    for (int i = 0; i < 8; i++) {
+      if (i >= uSpotCount) break;
+      vec4 s = uSpots[i];
+      if (abs(s.w - kind) > 0.5) continue;
+      vec2 q = p - s.xy;
+      if (dot(q, q) > s.z * s.z * 1.8) continue;
+      float d = length(q) / s.z + (noise(p * 0.6 + s.xy) - 0.5) * 0.45 + (noise(p * 2.1) - 0.5) * 0.12;
+      float k = smoothstep(1.0, 0.65, d);
+      if (k > c) { c = k; gSpot = i; }
+    }
+    return c;
+  }
+`;
+
+/**
+ * How long the meadow's grass grows (0 short..1 long): broad swathes of long grass and shorter sward, cropped short
+ * on the goat's lawns. grassLen (GLSL) and grassLenAt (the blades' placement) share the swathes exactly.
+ */
+const GRASS_LEN_GLSL = /* glsl */ `
+  float grassLen(vec2 p) {
+    float v = sin(p.x * 0.11 + sin(p.y * 0.07) * 1.7) * 0.5 + sin(p.y * 0.13 + p.x * 0.05 + 1.3) * 0.35 + sin((p.x - p.y) * 0.21 + 2.0) * 0.15;
+    return clamp(0.5 + 0.65 * v, 0.0, 1.0) * (1.0 - 0.85 * spot(p, 1.0));
+  }
+`;
+
+export function grassLenAt(x: number, z: number, lawns: { x: number; z: number; r: number }[]): number {
+  const v = Math.sin(x * 0.11 + Math.sin(z * 0.07) * 1.7) * 0.5 + Math.sin(z * 0.13 + x * 0.05 + 1.3) * 0.35 + Math.sin((x - z) * 0.21 + 2.0) * 0.15;
+  let cut = 0;
+  for (const l of lawns) {
+    const d = Math.hypot(x - l.x, z - l.z) / l.r;
+    const k = Math.min(1, Math.max(0, (1 - d) / 0.35));
+    cut = Math.max(cut, k * k * (3 - 2 * k));
+  }
+  return Math.min(1, Math.max(0, 0.5 + 0.65 * v)) * (1 - 0.85 * cut);
+}
+
+/** The dominant colour of the meadow's i-th wildflower patch (linear RGB): lavender, poppy, buttercup, daisy, cornflower. */
+export const PATCH_HUES: [number, number, number][] = [[0.45, 0.2, 0.75], [0.8, 0.08, 0.04], [0.9, 0.65, 0.03], [0.88, 0.88, 0.82], [0.15, 0.28, 0.9]];
+
 /** Uniforms and helpers every floor shader starts with. */
 const PRELUDE = /* glsl */ `
   uniform float uTime;
@@ -72,6 +125,7 @@ const PRELUDE = /* glsl */ `
   uniform int uHoleCount;
   varying vec2 vUv; varying vec3 vWorld;
   ${NOISE_GLSL}
+  ${SPOT_GLSL}
   // Low floor detail: fewer noise layers (the finest ones), no fine warp, no drifting crust
   #ifdef LOW_DETAIL
   #define FBM_OCTAVES 2
@@ -243,6 +297,7 @@ function ritualMain(ringV: string): string {
  */
 const MEADOW_MAIN = /* glsl */ `
   ${WIND_GLSL}
+  ${GRASS_LEN_GLSL}
   vec3 earth(vec2 p) {
     // packed earth: warm browns in broad mottling, darker damp patches, a fine scuffed grain along the wind
     float n = fbm(p * 0.16);
@@ -263,12 +318,13 @@ const MEADOW_MAIN = /* glsl */ `
     c = mix(c, vec3(0.07, 0.1, 0.025), tuft * 0.8);
     return c;
   }
-  vec3 grass(vec2 p, float g, float t) {
+  vec3 grass(vec2 p, float g, float t, float len) {
     // broad areas of lush, mid and straw-dry grass
     float patchA = fbm3(p * 0.035), patchB = fbm3(p * 0.11 + 7.0);
     vec3 c = mix(vec3(0.055, 0.085, 0.018), vec3(0.13, 0.15, 0.035), smoothstep(0.3, 0.72, patchA));
     c = mix(c, vec3(0.27, 0.22, 0.075), smoothstep(0.6, 0.82, patchB) * 0.75);
-    // blades: noise stretched along the wind, swaying a little where a gust is passing
+    float tall = smoothstep(0.15, 0.75, len);
+    // long grass: blades in noise stretched along the wind, swaying where a gust is passing, deeper and darker
     vec2 d = WIND, nrm = vec2(-WIND.y, WIND.x);
     vec2 sp = vec2(dot(p, d), dot(p, nrm));
     sp.y += sin(t * 2.1 + sp.x * 0.6) * 0.05 * g;
@@ -276,15 +332,19 @@ const MEADOW_MAIN = /* glsl */ `
     float s2 = noise(vec2(sp.x * 1.4, sp.y * 8.5) + 11.0);
     #ifdef LOW_DETAIL
     float strokes = s1;
+    float grain = noise(p * 3.1);
     #else
     float strokes = s1 * 0.55 + s2 * 0.45;
+    float grain = noise(p * 3.1) * 0.6 + noise(p * 7.3) * 0.4;
     #endif
-    c *= 0.68 + 0.6 * strokes;
-    // sunlit tips where strokes crest
-    c = mix(c, c * 1.25 + vec3(0.045, 0.04, 0.008), smoothstep(0.68, 0.95, strokes) * 0.5);
-    // a gust lays the grass over and shows its paler side
-    c = mix(c, c * 1.3 + vec3(0.06, 0.06, 0.025), g * 0.5);
-    return c;
+    vec3 longC = c * (0.62 + 0.62 * strokes) * 0.9;
+    // sunlit tips where strokes crest, and a gust lays it over to show its paler side
+    longC = mix(longC, longC * 1.25 + vec3(0.045, 0.04, 0.008), smoothstep(0.68, 0.95, strokes) * 0.5);
+    longC = mix(longC, longC * 1.3 + vec3(0.06, 0.06, 0.025), g * 0.55);
+    // short sward: a brighter, even green with a fine grain, hardly stirred
+    vec3 shortC = mix(c, vec3(0.1, 0.15, 0.035), 0.55) * (0.88 + 0.28 * grain);
+    shortC = mix(shortC, shortC * 1.12 + vec3(0.02, 0.025, 0.008), g * 0.15);
+    return mix(shortC, longC, tall);
   }
   void main() {
     vec2 p = vWorld.xz;
@@ -307,7 +367,10 @@ const MEADOW_MAIN = /* glsl */ `
     }
 
     float g = gust(p, t);
-    vec3 col = grass(p, g, t);
+    float len = grassLen(p);
+    vec3 col = grass(p, g, t, len);
+    // long grass shades the shorter beside it (the sun is up and to the left, behind the far side)
+    col *= 1.0 - clamp(grassLen(p + vec2(-0.7, 0.5)) - len, 0.0, 1.0) * 0.5;
 
     // the clearing: a ragged edge, worn short grass creeping in near it
     float rag = (noise(p * 0.8) - 0.5) * 0.7 + (noise(p * 2.9) - 0.5) * 0.35;
@@ -327,19 +390,25 @@ const MEADOW_MAIN = /* glsl */ `
     // tall grass shades the earth beside it
     col *= 1.0 - smoothstep(1.4, 0.0, abs(s - 0.5)) * 0.22 * (1.0 - bare * 0.4);
 
+    // the wildflower patches: lusher ground, crowded with one flower above all (PATCH_HUES)
+    float fp = spot(p, 0.0) * (1.0 - bare);
+    int fpi = gSpot;
+    float hue = mod(float(fpi), 5.0);
+    vec3 patchCol = hue < 0.5 ? vec3(0.45, 0.2, 0.75) : hue < 1.5 ? vec3(0.8, 0.08, 0.04) : hue < 2.5 ? vec3(0.9, 0.65, 0.03) : hue < 3.5 ? vec3(0.88, 0.88, 0.82) : vec3(0.15, 0.28, 0.9);
+    col = mix(col, col * 1.08 + vec3(0.0, 0.02, 0.0), fp * 0.5);
     // flowers: a bloom in some cells of a fine grid, dense on the fringe and in wildflower patches, sparse elsewhere
-    float wild = smoothstep(0.64, 0.8, fbm3(p * 0.065 + 20.0));
+    float wild = max(smoothstep(0.64, 0.8, fbm3(p * 0.065 + 20.0)), fp);
     vec2 cell = floor(p * 2.3), f = fract(p * 2.3) - 0.5;
     float h = hash(cell);
     vec2 o = (vec2(hash(cell + 7.1), hash(cell + 3.3)) - 0.5) * 0.55;
     float r = length(f - o);
-    float density = band * 0.2 + wild * 0.4 + 0.006;
+    float density = band * 0.2 + wild * 0.4 + fp * 0.3 + 0.006;
     float bloom = smoothstep(0.17, 0.1, r) * step(h, density) * (1.0 - bare * 0.85);
     float k = hash(cell + 13.0);
     // wild colours: purple, yellow, white, blue, red; on the fringe, the commander's colours
     vec3 wildCol = k < 0.3 ? vec3(0.45, 0.16, 0.6) : k < 0.55 ? vec3(0.85, 0.62, 0.05) : k < 0.75 ? vec3(0.85, 0.85, 0.8) : k < 0.92 ? vec3(0.18, 0.3, 0.85) : vec3(0.75, 0.1, 0.06);
     vec3 fringeCol = k < 0.45 ? vec3(0.85, 0.85, 0.8) : k < 0.7 ? vec3(0.85, 0.62, 0.05) : identity(owner, k * 3.0, wildCol) * 0.85;
-    vec3 fc = band > 0.3 ? fringeCol : wildCol;
+    vec3 fc = band > 0.3 ? fringeCol : fp > 0.3 && k < 0.72 ? patchCol * (0.85 + 0.3 * hash(cell + 21.0)) : wildCol;
     col = mix(col, fc * (0.75 + 0.35 * smoothstep(0.17, 0.0, r)), bloom);
     col = mix(col, vec3(0.9, 0.7, 0.15), smoothstep(0.05, 0.02, r) * bloom * 0.8);
     // dandelion clocks, rare white puffs out in the long grass
@@ -365,6 +434,31 @@ const MEADOW_MAIN = /* glsl */ `
  * a second line of foam drifting out. A lost sandbar sinks under the tide.
  */
 const SHOALS_MAIN = /* glsl */ `
+  // rock formations standing out of the water (x, z, waterline radius; ShoalsLife's meshes), and the fish
+  // swimming beneath it (x, z, heading, length; a negative length is a ray)
+  uniform vec4 uRocks[12];
+  uniform int uRockCount;
+  uniform vec4 uFish[16];
+  uniform int uFishCount;
+  // a fish seen from above (its own frame: nose at +x 0.5, tail at -0.5), its tail beating with phase ph
+  float fishSil(vec2 l, float ph) {
+    float back = 0.5 - l.x;
+    l.y += sin(ph - l.x * 6.0) * 0.07 * back * back;
+    float body = smoothstep(1.0, 0.75, length(vec2((l.x - 0.08) / 0.42, l.y / 0.12)));
+    float tx = (-0.26 - l.x) / 0.24;
+    float tail = smoothstep(-0.05, 0.1, tx) * smoothstep(1.0, 0.85, tx) * smoothstep(0.02, 0.0, abs(l.y) - (0.025 + tx * 0.15));
+    tail *= 1.0 - smoothstep(0.55, 0.8, tx) * smoothstep(0.03, 0.0, abs(l.y) - (tx - 0.55) * 0.35);
+    float fins = smoothstep(1.0, 0.6, length(vec2((l.x - 0.12) / 0.09, (abs(l.y) - 0.13) / 0.05)));
+    return max(max(body, tail), fins);
+  }
+  // a ray: a broad diamond whose wingtips rise and fall, a long thin tail behind
+  float raySil(vec2 l, float t) {
+    float span = 0.5 * (0.82 + 0.18 * sin(t * 1.7));
+    float edge = abs(l.y) / span + (l.x > 0.0 ? l.x / 0.3 : -l.x / 0.24) + (abs(l.y) / span) * (l.x > 0.0 ? 0.0 : 0.3) * sin(t * 1.7 + abs(l.y) * 4.0);
+    float body = smoothstep(1.0, 0.85, edge + 0.12 * pow(abs(l.y) / span, 2.0));
+    float tail = smoothstep(0.012, 0.004, abs(l.y + sin(t * 1.2 + l.x * 5.0) * 0.02 * (-l.x))) * step(l.x, -0.15) * step(-0.95, l.x);
+    return max(body, tail);
+  }
   vec3 sand(vec2 p) {
     float n = fbm3(p * 0.18);
     vec3 c = mix(vec3(0.42, 0.32, 0.18), vec3(0.56, 0.44, 0.26), n);
@@ -408,9 +502,15 @@ const SHOALS_MAIN = /* glsl */ `
       float d = matShape(p, pw, i, 2.6, 4.5, fbm3(p * 0.07 + 3.0)) + 0.25 + uMatLost[i] * 7.0;
       if (d < s) { s = d; owner = i; }
     }
-    // little sand islets out in the open water, kept well away from the mats
+    // little sand islets out in the open water, kept well away from the mats (and from the rocks)
+    float rockD = 1e3;
+    for (int i = 0; i < 12; i++) {
+      if (i >= uRockCount) break;
+      vec4 r = uRocks[i];
+      rockD = min(rockD, length(p - r.xy) - r.z * (1.0 + (noise(p * 1.3 + r.xy) - 0.5) * 0.3));
+    }
     float islet = (0.8 - fbm3(p * 0.045 + 50.0)) * 60.0;
-    s = min(s, max(islet, 9.0 - s));
+    s = min(s, max(max(islet, 9.0 - s), 6.0 - rockD));
 
     // the surface: wave trains whose slopes light it and bend the floor seen through it
     vec2 grad = vec2(0.0);
@@ -425,7 +525,8 @@ const SHOALS_MAIN = /* glsl */ `
     #endif
     vec3 nrm = normalize(vec3(-grad.x, 1.0, -grad.y));
 
-    float depth = clamp(s / 13.0, 0.0, 1.0);
+    // the floor shelves up around a rock to a rubbly shallow skirt
+    float depth = min(clamp(s / 13.0, 0.0, 1.0), max(rockD, 0.0) / 9.0 + 0.05);
     vec2 bp = p + grad * 1.4 * (0.2 + depth);
     // the floor below: sand shelving down to darker ground, reefs and weed in the middle depths
     vec3 bed = sand(bp) * mix(1.0, 0.5, smoothstep(0.0, 0.5, depth));
@@ -434,6 +535,24 @@ const SHOALS_MAIN = /* glsl */ `
     bed = mix(bed, reefCol * (0.4 + 0.5 * noise(bp * 3.0)), reef * 0.85);
     float weed = smoothstep(0.66, 0.72, noise(bp * 0.5 + 90.0)) * smoothstep(0.12, 0.25, depth) * smoothstep(0.55, 0.35, depth) * (0.6 + 0.4 * noise(bp * 4.0 + vec2(sin(t * 0.8), 0.0)));
     bed = mix(bed, vec3(0.03, 0.12, 0.05), weed * 0.45);
+    // boulders and rubble tumbled about the rocks' feet
+    float rubble = smoothstep(2.6, 0.2, rockD + (noise(bp * 1.6) - 0.5) * 1.4);
+    bed = mix(bed, mix(vec3(0.07, 0.07, 0.06), vec3(0.2, 0.18, 0.14), noise(bp * 3.3)) * (0.6 + 0.4 * noise(bp * 9.0)), rubble * 0.8);
+    // seagrass beds: long ribbons streaming in the current, swaying
+    float sg = spot(bp, 0.0) * smoothstep(0.02, 0.1, depth);
+    float lush = 0.0;
+    vec3 sgCol = vec3(0.0);
+    if (sg > 0.0) {
+      // the current's direction wanders a little across the bed, the grass grows in clumps
+      vec2 cur = normalize(vec2(0.81, 0.59) + (vec2(noise(bp * 0.15), noise(bp * 0.15 + 7.0)) - 0.5) * 0.9);
+      vec2 sq = vec2(dot(bp, cur), dot(bp, vec2(-cur.y, cur.x)));
+      sq.y += sin(t * 1.1 + sq.x * 0.7 + noise(bp * 0.3) * 4.0) * 0.12;
+      float ribbons = noise(vec2(sq.x * 1.1, sq.y * 5.0)) * 0.55 + noise(vec2(sq.x * 2.3, sq.y * 11.0) + 3.0) * 0.45;
+      ribbons *= 0.7 + 0.45 * smoothstep(0.25, 0.7, noise(bp * 0.9 + 40.0));
+      lush = smoothstep(0.24, 0.52, ribbons) * sg;
+      sgCol = mix(vec3(0.02, 0.06, 0.015), vec3(0.11, 0.22, 0.04), smoothstep(0.4, 0.85, ribbons));
+      bed = mix(bed, sgCol, lush * 0.92);
+    }
 
     // the water over it: clear and pale in the shallows, blue as it deepens
     vec3 shallow = vec3(0.015, 0.3, 0.3), mid = vec3(0.004, 0.13, 0.25), deep = vec3(0.002, 0.04, 0.14);
@@ -442,7 +561,35 @@ const SHOALS_MAIN = /* glsl */ `
     float clarity = exp(-depth * 3.0);
     // seen through clear shallow water the sand turns turquoise: red is the first light the water takes
     vec3 water = mix(wcol, bed * vec3(0.1, 0.62, 0.6), clarity * 0.8);
-    water += caustic(bp * 0.9, t) * (0.08 + clarity) * vec3(0.11, 0.25, 0.21) * smoothstep(0.8, 0.15, depth);
+    // a seagrass bed shows from above as a dark meadow under the water, its ribbons catching the light
+    water = mix(water, water * 0.3 + sgCol * 0.45, lush * 0.7);
+    water += caustic(bp * 0.9, t) * (0.08 + clarity) * vec3(0.11, 0.25, 0.21) * smoothstep(0.8, 0.15, depth) * (1.0 - lush * 0.5);
+    // fish: dark shapes gliding through the water (seen through its bent surface), their shadows on the bed beneath,
+    // set off away from the sun; none over the sand
+    float fish = 0.0, fishShadow = 0.0;
+    vec2 shadowOff = vec2(0.42, -0.48) * (0.6 + depth * 3.0);
+    for (int i = 0; i < 16; i++) {
+      if (i >= uFishCount) break;
+      vec4 f = uFish[i];
+      float L = abs(f.w);
+      vec2 q = bp - f.xy, qs = q - shadowOff;
+      float reach = L * L * (f.w < 0.0 ? 1.2 : 0.4);
+      bool nearF = dot(q, q) < reach, nearS = dot(qs, qs) < reach;
+      if (!nearF && !nearS) continue;
+      vec2 dir = vec2(cos(f.z), sin(f.z)), side = vec2(-dir.y, dir.x);
+      float ph = t * (f.w < 0.0 ? 1.0 : 9.0) + float(i) * 1.7;
+      if (nearF) {
+        vec2 l = vec2(dot(q, dir), dot(q, side)) / L;
+        fish = max(fish, f.w < 0.0 ? raySil(l, ph) : fishSil(l, ph));
+      }
+      if (nearS) {
+        vec2 l = vec2(dot(qs, dir), dot(qs, side)) / L;
+        fishShadow = max(fishShadow, f.w < 0.0 ? raySil(l, ph) : fishSil(l, ph));
+      }
+    }
+    float swim = smoothstep(0.03, 0.12, depth);
+    water *= 1.0 - fishShadow * swim * clarity * 0.35;
+    water = mix(water, water * 0.3 + vec3(0.0, 0.015, 0.03), fish * swim * (0.75 - depth * 0.35));
     // sun glints off the wave slopes, and a little sky at the grazing angles
     vec3 view = normalize(cameraPosition - vWorld);
     vec3 sun = normalize(vec3(-0.35, 0.85, 0.4));
@@ -476,6 +623,12 @@ const SHOALS_MAIN = /* glsl */ `
     float lace2 = smoothstep(0.5, 0.75, noise(p * 1.7 + vec2(0.0, t * 0.1)));
     foam += smoothstep(0.14, 0.0, abs(s - 0.35 - out1 * 2.6)) * (1.0 - out1) * lace2 * 0.45;
     foam *= smoothstep(9.0, 2.0, s);
+    // the swell breaking white about the rocks, and a ring of it spreading off them
+    float surge = 0.12 + 0.12 * sin(t * 1.3 + noise(p * 0.5) * 6.28);
+    float rockLace = smoothstep(0.3, 0.7, noise(p * 3.1 + vec2(t * 0.3, -t * 0.2)) * 0.6 + noise(p * 0.9 - t * 0.1) * 0.4);
+    foam += smoothstep(0.3, 0.0, abs(rockD - surge + (noise(p * 1.7) - 0.5) * 0.5)) * rockLace;
+    float out2 = fract(t * 0.12 + noise(p * 0.3) * 0.3);
+    foam += smoothstep(0.12, 0.0, abs(rockD - 0.2 - out2 * 1.8)) * (1.0 - out2) * lace2 * 0.4;
     col = mix(col, vec3(0.86, 0.9, 0.9), clamp(foam, 0.0, 1.0) * 0.9);
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>

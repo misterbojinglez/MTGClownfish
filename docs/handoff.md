@@ -63,6 +63,16 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   foam, turquoise-to-blue depth, caustics, sun glints. Mat outlines go through `matShape` (rounded, wandering only
   where no other mat is near). Defeat in meadow/shoals is a stand-in (grown over / under the tide, cards dissolve in
   the environment's colour); the ritual mat still collapses (Collapse).
+  Each open-air table has life of its own, placed on open ground the camera sees (`envLife.ts`: clear of the mats
+  and of every card, since piles sit just outside the mats; placed 1 s after a layout so the camera has settled).
+  The places go to the floor as `uSpots` (x, z, r, kind). Meadow: wildflower patches (painted blooms plus 3D flowers
+  in `meadowGrass.ts`, mostly one `PATCH_HUES` colour each), long/short grass swathes (`grassLen`, mirrored in JS by
+  `grassLenAt` for blade placement), and lawns grazed short by the goat (`goat.ts`: a primitive-built model that
+  grazes, looks about and walks between lawns on straight paths that keep off mats and cards). Shoals
+  (`shoalsLife.ts`): rock formations (faceted meshes, sometimes a sea stack; `uRocks` for their foam and shallows),
+  seagrass beds (`uSpots`), and fish simulated in JS (two schools, loners, a ray), drawn in the floor shader from
+  `uFish` as silhouettes under the water with shadows on the bed. Debug: `__debug.stage.grass.goat`,
+  `__debug.stage.shoals`.
 - **Keyword suite** (`scripts/keyword-test.mjs`, cases in `keyword-cases.mjs`): each case sets up a board with
   `devState`, plays the keyword out as the client would (clicks carrying the prompt number, Auto payment, dialogs
   answered by regex) and checks life, zones, counters or what was offered. Things that bit while writing it:
