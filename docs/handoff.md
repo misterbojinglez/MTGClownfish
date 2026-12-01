@@ -37,7 +37,7 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   setup (Dragon Whelp: "EndOfTurn not found in ApiType").
 - **Updating Forge.** `git -C engine/forge fetch && git -C engine/forge merge --ff-only origin/master` (it's a
   shallow clone; `rev-list --count` is meaningless, count by date instead), then `scripts/build-engine.sh`, the
-  smoke test and the dev-mode checks below. Last updated to `d9ae661` (2026-11-18).
+  smoke test and the dev-mode checks below. Last updated to `b6f0116` (2026-12-01).
 - **Engine patches** (`engine/patches/`): applied in order by `build-engine.sh`, once per checkout. A patch that
   no longer applies stops the build. Current patches:
   - `0001-total-mana-symbols-exile-cost.patch`: exile costs with "N or more mana symbols of a colour among the

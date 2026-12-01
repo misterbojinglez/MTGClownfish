@@ -1509,7 +1509,8 @@ public class SocketGuiGame extends AbstractGuiGame {
     }
 
     @Override
-    public List<CardView> manipulateCardList(final String title, final Iterable<CardView> cards, final Iterable<CardView> manipulable, final boolean toTop, final boolean toBottom, final boolean toAnywhere) {
+    public List<CardView> manipulateCardList(final String title, final Iterable<CardView> cards, final Iterable<CardView> manipulable, final ZoneType secondPile) {
+        // not reached: the bridge turns UI_SELECT_FROM_CARD_DISPLAYS off, so scry and surveil use the list dialogs
         final List<CardView> list = new ArrayList<>();
         cards.forEach(list::add);
         return list;

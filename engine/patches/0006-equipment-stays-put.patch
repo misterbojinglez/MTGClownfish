@@ -1,17 +1,17 @@
 diff --git a/forge-ai/src/main/java/forge/ai/simulation/ActivationGuard.java b/forge-ai/src/main/java/forge/ai/simulation/ActivationGuard.java
-index 456de2564e7..94274fae01c 100644
+index 78dc752b4b0..0e637193cf2 100644
 --- a/forge-ai/src/main/java/forge/ai/simulation/ActivationGuard.java
 +++ b/forge-ai/src/main/java/forge/ai/simulation/ActivationGuard.java
-@@ -3,6 +3,8 @@ package forge.ai.simulation;
- import java.util.ArrayList;
- import java.util.List;
+@@ -11,6 +11,8 @@ import java.util.Set;
+ 
+ import org.apache.commons.lang3.tuple.Pair;
  
 +import forge.ai.AiProfileUtil;
 +import forge.ai.AiProps;
  import forge.ai.ComputerUtilCard;
- import forge.ai.ability.AnimateAi;
- import forge.game.ability.ApiType;
-@@ -92,6 +94,9 @@ public final class ActivationGuard {
+ import forge.ai.BounceValue;
+ import forge.ai.ComputerUtilMana;
+@@ -109,6 +111,9 @@ public final class ActivationGuard {
          if (enoughCopies(ai, sa)) {
              return "enough-copies";
          }
@@ -21,7 +21,7 @@ index 456de2564e7..94274fae01c 100644
          if (declinedByAristocratLogic(ai, sa)) {
              return "aristocrat-declines";
          }
-@@ -676,6 +681,36 @@ public final class ActivationGuard {
+@@ -1203,6 +1208,36 @@ public final class ActivationGuard {
          return null;
      }
  

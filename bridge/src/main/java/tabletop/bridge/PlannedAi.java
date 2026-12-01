@@ -291,9 +291,9 @@ public final class PlannedAi extends LobbyPlayerAi {
         }
 
         @Override
-        public CardCollection chooseCardsToDiscardFrom(final Player p, final SpellAbility sa, final CardCollection validCards, final int min, final int max, final CardCollectionView visibleToChooser) {
+        public CardCollection chooseCardsToDiscardFrom(final Player p, final SpellAbility sa, final CardCollection validCards, final int min, final int max, final forge.game.player.DelayedReveal delayedReveal) {
             refresh();
-            final CardCollection chosen = super.chooseCardsToDiscardFrom(p, sa, validCards, min, max, visibleToChooser);
+            final CardCollection chosen = super.chooseCardsToDiscardFrom(p, sa, validCards, min, max, delayedReveal);
             if (p != player || chosen == null || chosen.stream().noneMatch(this::isProtected)) return chosen;
             final List<Card> order = new ArrayList<>(validCards);
             order.sort(Comparator.<Card>comparingInt(c -> isProtected(c) ? 1 : 0)

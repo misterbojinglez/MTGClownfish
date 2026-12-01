@@ -793,14 +793,20 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
         /** An opponent's hand you choose from: all of it in one dialog, what can't be chosen dimmed. */
         @Override
         public forge.game.card.CardCollectionView chooseCardsToDiscardFrom(final Player p, final SpellAbility sa, final CardCollection valid, final int min, final int max,
-                final forge.game.card.CardCollectionView visibleToChooser) {
+                final forge.game.player.DelayedReveal delayedReveal) {
             final SocketGuiGame gui = socketGui();
-            if (gui == null || p == getPlayer() || visibleToChooser == null || visibleToChooser.isEmpty()) {
-                return super.chooseCardsToDiscardFrom(p, sa, valid, min, max, visibleToChooser);
+            if (gui == null || p == getPlayer() || valid.isEmpty()) {
+                return super.chooseCardsToDiscardFrom(p, sa, valid, min, max, delayedReveal);
             }
             heldReveal = null;
+            // the cards this effect revealed (the whole hand, for Thoughtseize), then any valid card not among them
             final java.util.Map<forge.game.card.CardView, forge.game.card.Card> byView = new java.util.LinkedHashMap<>();
-            visibleToChooser.forEach(c -> byView.put(c.getView(), c));
+            if (delayedReveal != null) {
+                for (final forge.game.card.CardView v : delayedReveal.getCards()) {
+                    final forge.game.card.Card c = p.getGame().findById(v.getId());
+                    if (c != null) byView.put(c.getView(), c);
+                }
+            }
             valid.forEach(c -> byView.putIfAbsent(c.getView(), c));
             final java.util.Set<forge.game.card.CardView> legal = new java.util.HashSet<>();
             valid.forEach(c -> legal.add(c.getView()));
