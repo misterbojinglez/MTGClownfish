@@ -1,11 +1,14 @@
-# Paints the glowing "map" (coastline-like cracks) out of the ritual circle in client/public/table-floor.jpg, keeping
-# the circle's gilt rings, the inscription between the outer pair, its spokes and the rune ring around it. Run after
+# Paints the glowing ritual circle out of the floor painting (client/public/table-floor.jpg): its gilt rings, the
+# inscription between the outer pair, its spokes and the coastline-like "map" cracks across it, leaving bare stone
+# inside the ring of rune stones. With --keep-circle only the map goes and the rings and spokes stay. Run after
 # despeck-floor.py when regenerating the floor from the design painting.
-# Usage: python unmap-floor.py <in.jpg> <out.jpg> [preview.png]
+# Usage: python unmap-floor.py <in.jpg> <out.jpg> [preview.png] [--keep-circle]
 import sys, cv2, numpy as np
 
-src, dst = sys.argv[1:3]
-preview = sys.argv[3] if len(sys.argv) > 3 else None
+args = [a for a in sys.argv[1:] if not a.startswith('--')]
+keep_circle = '--keep-circle' in sys.argv
+src, dst = args[:2]
+preview = args[2] if len(args) > 2 else None
 img = cv2.imread(src)
 H, W = img.shape[:2]
 hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
@@ -53,12 +56,13 @@ grain = shifted - cv2.GaussianBlur(shifted, (0, 0), 2.5)
 soft = cv2.GaussianBlur(mask.astype(np.float32) / 255.0, (0, 0), 3.0)[..., None]
 clean = clean + grain * soft * 0.9
 
-# 2. the rings and spokes back as painted, glow and all, fading out a few pixels from their lines
+# 2. (--keep-circle) the rings and spokes back as painted, glow and all, fading out a few pixels from their lines
 back = np.clip(1.0 - (near - 6.0) / 6.0, 0.0, 1.0)
 # ...but not the map's lines where they cross them: bright saturated orange off the lines' own cores
 maplike = ((h <= 32) & (s >= 55) & (v - local >= 12) & (near > 2.2)).astype(np.uint8)
 maplike = cv2.GaussianBlur(cv2.dilate(maplike, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7))).astype(np.float32), (0, 0), 1.5)
-back = (back * np.clip(1.0 - maplike * 1.5, 0.0, 1.0) * (near > 2.2) + (near <= 2.2))[..., None]
+back = (back * np.clip(1.0 - maplike * 1.5, 0.0, 1.0) * (near > 2.2) + (near <= 2.2)) * (1.0 if keep_circle else 0.0)
+back = back[..., None]
 res = img.astype(np.float32) * back + clean * (1 - back)
 res = img.astype(np.float32) * (1 - soft) + res * soft
 cv2.imwrite(dst, np.clip(res, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 92])
