@@ -1,0 +1,60 @@
+diff --git a/forge-ai/src/main/java/forge/ai/simulation/ActivationGuard.java b/forge-ai/src/main/java/forge/ai/simulation/ActivationGuard.java
+index 456de2564e7..94274fae01c 100644
+--- a/forge-ai/src/main/java/forge/ai/simulation/ActivationGuard.java
++++ b/forge-ai/src/main/java/forge/ai/simulation/ActivationGuard.java
+@@ -3,6 +3,8 @@ package forge.ai.simulation;
+ import java.util.ArrayList;
+ import java.util.List;
+ 
++import forge.ai.AiProfileUtil;
++import forge.ai.AiProps;
+ import forge.ai.ComputerUtilCard;
+ import forge.ai.ability.AnimateAi;
+ import forge.game.ability.ApiType;
+@@ -92,6 +94,9 @@ public final class ActivationGuard {
+         if (enoughCopies(ai, sa)) {
+             return "enough-copies";
+         }
++        if (movedThisTurn(ai, sa)) {
++            return "moved-this-turn";
++        }
+         if (declinedByAristocratLogic(ai, sa)) {
+             return "aristocrat-declines";
+         }
+@@ -676,6 +681,36 @@ public final class ActivationGuard {
+         return null;
+     }
+ 
++    /**
++     * An Equipment already on one of the AI's creatures, moved by the rollouts' own discovery where the heuristics
++     * wouldn't: a second time in a turn (Lightning Greaves back and forth for equip {0}, hundreds of times, each move
++     * "giving haste" to a creature that already had its chance), or against the AI profile's rule for moving
++     * Equipment (the heuristics follow MOVE_EQUIPMENT_TO_BETTER_CREATURES; discovery swapped it every turn). A combo
++     * the AI knows that needs the Equipment moved over and over still may (see attachPayoff).
++     */
++    private static boolean movedThisTurn(final Player ai, final SpellAbility sa) {
++        if (sa.getApi() != ApiType.Attach || !sa.isEquip()) {
++            return false;
++        }
++        final Card equipment = sa.getHostCard();
++        if (equipment == null || !equipment.isEquipping() || equipment.getEquipping().getController() != ai) {
++            return false;
++        }
++        if (attachPayoff(ai, equipment)) {
++            return false;
++        }
++        if (equipment.getAbilityActivatedThisTurn(sa) > 0) {
++            return true;
++        }
++        // and the AI profile's word on moving Equipment between its creatures, as the heuristics take it: the default
++        // profiles only move it off a creature that has become useless (rollouts swapped Lightning Greaves every turn)
++        final String move = AiProfileUtil.getProperty(ai, AiProps.MOVE_EQUIPMENT_TO_BETTER_CREATURES);
++        if ("never".equals(move)) {
++            return true;
++        }
++        return "from_useless_only".equals(move) && !ComputerUtilCard.isUselessCreature(ai, equipment.getEquipping());
++    }
++
+     /**
+      * Moving an Equipment onto the creature it is already on does nothing by itself, so it is only worth doing as a step
+      * of a combo the AI knows (ai-combos.txt) that is whole on its side of the table, with the Equipment or a permanent
