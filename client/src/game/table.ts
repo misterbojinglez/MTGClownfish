@@ -616,7 +616,7 @@ export class Table {
   }
 
   /**
-   * A player lost: their mat collapses into magma and cools to a scar (Collapse, about four seconds), and
+   * A player lost: their mat collapses into magma and cools to a scar (Collapse, five seconds), and
    * everything of theirs on the table sinks and burns away into it.
    */
   private playerLost(pid: number, state: GameState): Promise<void> {
@@ -625,7 +625,10 @@ export class Table {
       const s = obj.state;
       // their cards on the table (not anyone's hand, which lives in screen space)
       if ((s.owner !== pid && s.controller !== pid) || obj.root.parent !== this.stage.scene || this.buried.has(obj.id)) continue;
-      this.buried.set(obj.id, this.sink(obj, 0.55 + Math.random() * 0.5));
+      // down with the plate it stands on: tipping as the plate lets go, burning away as it goes under
+      const at = obj.root.position;
+      const { release, under } = this.collapse.plateTiming(at.x, at.z);
+      this.buried.set(obj.id, this.sink(obj, release, under - release));
     }
     const lib = this.libraries.get(pid);
     if (lib) {
@@ -652,13 +655,14 @@ export class Table {
   }
 
   /** A card on a collapsing mat drops with the ground, burning away as it goes. */
-  private sink(obj: CardObject, delay: number): Promise<void> {
+  private sink(obj: CardObject, delay: number, fall = 1.2): Promise<void> {
     gsap.killTweensOf(obj.root.position);
     const st = { v: 0 };
     return new Promise((resolve) => {
-      gsap.to(obj.root.position, { y: obj.root.position.y - 2.6, duration: 1.4, delay, ease: 'power2.in' });
+      gsap.to(obj.root.position, { y: obj.root.position.y - 3, duration: fall + 1.0, delay, ease: 'power2.in' });
+      gsap.to(obj.root.rotation, { z: obj.root.rotation.z + (Math.random() - 0.5) * 0.35, duration: fall + 1.0, delay, ease: 'power1.in' });
       gsap.to(st, {
-        v: 1, duration: 1.3, delay: delay + 0.25, ease: 'power1.in',
+        v: 1, duration: 0.9, delay: delay + fall * 0.75, ease: 'power1.in',
         onUpdate: () => obj.setDissolve(st.v, '#ff7a2a'),
         onComplete: () => {
           obj.root.visible = false;
