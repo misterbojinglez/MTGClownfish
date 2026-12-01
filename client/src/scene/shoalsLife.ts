@@ -14,6 +14,8 @@ import { settings, onSettings } from '../settings';
 
 /** fish keep this far from every mat (the sandbars reach up to ~2 beyond their mats' boxes; fish fade out in the shallows) */
 const SWIM_CLEAR = 3.4;
+/** the middle's own fish swim nearer the sandbars than that (the lagoon is narrow; they fade in the shallows) */
+const HOME_CLEAR = 2.6;
 const MAX_ROCKS = 12;
 
 interface Fish {
@@ -33,6 +35,10 @@ interface Fish {
   /** seconds until it changes its mind */
   wander: number;
   phase: number;
+  /** seconds without getting anywhere (a loner then picks somewhere else) */
+  stuck: number;
+  /** keeps to the water in the middle of the table */
+  home: boolean;
 }
 
 /** Kinds of rock: slate, sandstone, basalt (linear RGB). */
@@ -95,7 +101,11 @@ export class ShoalsLife {
   private fish: Fish[] = [];
   /** open water in view, where loners wander to; refreshed now and then as the camera moves */
   private water: Ground[] = [];
+  /** the open water nearest the middle of the table (in a four-player game, the lagoon the sandbars ring), home to a
+   * school and a big fish of their own so the middle of the table is never empty */
+  private centre: Ground[] = [];
   private waterAge = 0;
+  private clock = 0;
   private active = false;
   private placed = false;
   private placeTimer = 0;
@@ -194,8 +204,8 @@ export class ShoalsLife {
   }
 
   /** How open the water is at a point: its distance from the nearest sandbar's edge or rock (negative: too close). */
-  private room(x: number, z: number): number {
-    let d = matClearance(this.mats, x, z) - SWIM_CLEAR;
+  private room(x: number, z: number, clear = SWIM_CLEAR): number {
+    let d = matClearance(this.mats, x, z) - clear;
     for (const r of this.rocks) d = Math.min(d, Math.hypot(x - r.x, z - r.z) - r.r - 1.2);
     d = Math.min(d, x - FIELD.minX, FIELD.maxX - x, z - FIELD.minZ, FIELD.maxZ - z);
     return d;
@@ -204,9 +214,18 @@ export class ShoalsLife {
   private refreshWater(): void {
     this.water = openGround(this.stage, this.mats, SWIM_CLEAR + 1.5, 24, 2.5).filter((g) => !this.nearRock(g.x, g.z, 2));
     this.waterAge = 0;
+    // the middle: the water nearest the table's centre (home fish may swim a little nearer the sandbars: the lagoon
+    // is narrow)
+    const cx = this.mats.reduce((a, m) => a + (m.x + m.z) / 2, 0) / Math.max(1, this.mats.length);
+    const cz = this.mats.reduce((a, m) => a + (m.y + m.w) / 2, 0) / Math.max(1, this.mats.length);
+    const near = openGround(this.stage, this.mats, HOME_CLEAR + 1, 24, 2)
+      .filter((g) => !this.nearRock(g.x, g.z, 2))
+      .map((g) => ({ g, d: Math.hypot(g.x - cx, g.z - cz) }))
+      .sort((a, b) => a.d - b.d);
+    this.centre = near.slice(0, 40).map((n) => n.g);
   }
 
-  /** The fish: two little schools, some big loners and a ray (fewer at low floor detail). */
+  /** The fish: a school and a big fish living in the middle, and roaming the rest a ray, loners and another school (fewer at low floor detail). */
   private spawnFish(): void {
     const low = settings.floorDetail === 'low';
     const seen = this.water.filter((g) => g.seen);
@@ -216,22 +235,32 @@ export class ShoalsLife {
       this.stage.lifeUniforms.uFishCount.value = 0;
       return;
     }
-    const at = () => from[Math.floor(Math.random() * from.length)];
     const fish: Fish[] = [];
-    const add = (len: number, ray: boolean, leader = -1, ox = 0, oz = 0, near?: Fish) => {
-      const p = near ?? at();
+    const add = (len: number, ray: boolean, home: boolean, leader = -1, ox = 0, oz = 0, near?: Fish) => {
+      const pool = home && this.centre.length ? this.centre : from;
+      const p = near ?? pool[Math.floor(Math.random() * pool.length)];
       fish.push({
         x: p.x + (near ? ox : 0), z: p.z + (near ? oz : 0), heading: near ? near.heading : Math.random() * Math.PI * 2,
-        speed: ray ? 1.0 : len > 1.5 ? 1.3 : 1.9, len, ray, leader, ox, oz, tx: p.x, tz: p.z, wander: 0, phase: Math.random() * 10,
+        speed: ray ? 1.0 : len > 1.5 ? 1.3 : 1.9, len, ray, leader, ox, oz, tx: p.x, tz: p.z, wander: 0, phase: Math.random() * 10, stuck: 0, home,
       });
     };
-    add(3.8, true);
-    for (let k = 0; k < (low ? 1 : 3); k++) add(1.9 + Math.random() * 0.6, false);
-    for (let s = 0; s < (low ? 1 : 2); s++) {
+    const school = (home: boolean, n: number) => {
       const lead = fish.length;
-      add(1.1 + Math.random() * 0.15, false);
-      const n = low ? 3 : 4 + Math.floor(Math.random() * 2);
-      for (let k = 0; k < n; k++) add(0.85 + Math.random() * 0.25, false, lead, -1.2 - Math.random() * 2.0, (Math.random() - 0.5) * 2.8, fish[lead]);
+      // the middle's fish are seen from afar, across the whole table: a size bigger
+      const size = home ? 1.3 : 1;
+      add((1.1 + Math.random() * 0.15) * size, false, home);
+      // a tight school when it lives in the narrow middle
+      const spread = home ? 0.7 : 1;
+      for (let k = 0; k < n; k++) add((0.85 + Math.random() * 0.25) * size, false, home, lead, (-1.2 - Math.random() * 2.0) * spread, (Math.random() - 0.5) * 2.8 * spread, fish[lead]);
+    };
+    // the middle's own: a school and a big fish
+    school(true, low ? 3 : 5);
+    add(2.3 + Math.random() * 0.5, false, true);
+    // and roaming everywhere else: the ray, big loners, another school
+    add(3.8, true, false);
+    if (!low) {
+      for (let k = 0; k < 2; k++) add(1.9 + Math.random() * 0.6, false, false);
+      school(false, 4);
     }
     this.fish = fish.slice(0, 16);
     this.stage.lifeUniforms.uFishCount.value = this.fish.length;
@@ -241,25 +270,40 @@ export class ShoalsLife {
   // ---- swimming ------------------------------------------------------------------------------------------------
 
   private swim(dt: number): void {
+    this.clock += dt;
     this.waterAge += dt;
     if (this.waterAge > 6) this.refreshWater();
     for (const f of this.fish) {
       let tx: number;
       let tz: number;
-      let speed = f.speed * (0.85 + 0.25 * Math.sin(f.phase + this.waterAge * 0.7));
+      let speed = f.speed * (0.85 + 0.25 * Math.sin(f.phase + this.clock * 0.7));
       if (f.leader >= 0) {
-        // keep station in the school, hurrying to catch up
+        // keep station in the school (only its lead finds the way, so the school never splits on a sandbar),
+        // weaving a little about its place
         const l = this.fish[f.leader];
         const c = Math.cos(l.heading);
         const s = Math.sin(l.heading);
-        tx = l.x + c * f.ox - s * f.oz;
-        tz = l.z + s * f.ox + c * f.oz;
-        const lag = Math.hypot(tx - f.x, tz - f.z);
-        speed = l.speed * Math.min(2.2, 0.7 + lag * 0.5);
+        const wob = Math.sin(this.clock * 0.9 + f.phase) * 0.35;
+        const ox = f.ox + Math.sin(this.clock * 0.6 + f.phase * 2) * 0.3;
+        const oz = f.oz + wob;
+        tx = l.x + c * ox - s * oz;
+        tz = l.z + s * ox + c * oz;
+        const k = Math.min(1, dt * 2.5);
+        const mx = (tx - f.x) * k;
+        const mz = (tz - f.z) * k;
+        f.x += mx;
+        f.z += mz;
+        // face the way it's going (the leader's way when it's barely moving)
+        const want = Math.hypot(mx, mz) > 0.002 ? Math.atan2(mz, mx) : l.heading;
+        let turn = want - f.heading;
+        while (turn > Math.PI) turn -= Math.PI * 2;
+        while (turn < -Math.PI) turn += Math.PI * 2;
+        f.heading += Math.max(-3 * dt, Math.min(3 * dt, turn));
+        continue;
       } else {
         f.wander -= dt;
         if (f.wander <= 0 || Math.hypot(f.tx - f.x, f.tz - f.z) < 2.5) {
-          const seen = this.water.filter((g) => g.seen && Math.hypot(g.x - f.x, g.z - f.z) < 30);
+          const seen = f.home && this.centre.length ? this.centre : this.water.filter((g) => g.seen && Math.hypot(g.x - f.x, g.z - f.z) < 30);
           const from = seen.length ? seen : this.water;
           if (from.length) {
             const g = from[Math.floor(Math.random() * from.length)];
@@ -273,16 +317,25 @@ export class ShoalsLife {
       }
       let want = Math.atan2(tz - f.z, tx - f.x);
       // look ahead: turn away from the shallows, rocks and the edge
-      const ahead = 2.2 + f.len * 1.5;
+      const clear = f.home ? HOME_CLEAR : SWIM_CLEAR;
+      const ahead = (f.home ? 1.6 : 2.2) + f.len * 1.5;
       const ax = f.x + Math.cos(f.heading) * ahead;
       const az = f.z + Math.sin(f.heading) * ahead;
-      const room = this.room(ax, az);
-      if (room < 1.5) {
+      const room = this.room(ax, az, clear);
+      if (room < (f.home ? 1 : 1.5)) {
         const e = 0.6;
-        const gx = this.room(ax + e, az) - this.room(ax - e, az);
-        const gz = this.room(ax, az + e) - this.room(ax, az - e);
+        const gx = this.room(ax + e, az, clear) - this.room(ax - e, az, clear);
+        const gz = this.room(ax, az + e, clear) - this.room(ax, az - e, clear);
         if (gx || gz) want = Math.atan2(gz, gx);
         speed *= 0.8;
+      }
+      // caught in the shallows (a school squeezing through, a corner): out toward open water first
+      const here = this.room(f.x, f.z, clear);
+      if (here < 0) {
+        const e = 0.6;
+        const gx = this.room(f.x + e, f.z, clear) - this.room(f.x - e, f.z, clear);
+        const gz = this.room(f.x, f.z + e, clear) - this.room(f.x, f.z - e, clear);
+        if (gx || gz) want = Math.atan2(gz, gx);
       }
       let turn = want - f.heading;
       while (turn > Math.PI) turn -= Math.PI * 2;
@@ -291,10 +344,15 @@ export class ShoalsLife {
       f.heading += Math.max(-rate * dt, Math.min(rate * dt, turn));
       const nx = f.x + Math.cos(f.heading) * speed * dt;
       const nz = f.z + Math.sin(f.heading) * speed * dt;
-      // never into the shallows: hold position and keep turning
-      if (this.room(nx, nz) > -1 || this.room(nx, nz) > this.room(f.x, f.z)) {
+      // never deeper into the shallows: hold position and keep turning
+      const there = this.room(nx, nz, clear);
+      if (there > -1 || there >= here - 0.01) {
         f.x = nx;
         f.z = nz;
+        f.stuck = 0;
+      } else if ((f.stuck += dt) > 4 && f.leader < 0) {
+        f.wander = 0;
+        f.stuck = 0;
       }
     }
     this.writeFish();

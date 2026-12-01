@@ -59,7 +59,10 @@ export class Goat {
   private tailWag = 0;
   private nextTwitch = 2;
 
-  constructor(private readonly stage: Stage) {
+  /** her coat's own colours, darkened under a passing cloud's shadow (shade: the clouds at a point, 1 in sun) */
+  private readonly tints: { mat: THREE.MeshStandardMaterial; base: THREE.Color }[] = [];
+
+  constructor(private readonly stage: Stage, private readonly shade: (x: number, z: number) => number = () => 1) {
     this.build();
     this.root.visible = false;
     this.root.scale.setScalar(SCALE);
@@ -113,6 +116,7 @@ export class Goat {
     const dark = new THREE.MeshStandardMaterial({ color: '#2a2420', roughness: 0.7 });
     const horn = new THREE.MeshStandardMaterial({ color: '#9c8d72', roughness: 0.6 });
     const pink = new THREE.MeshStandardMaterial({ color: '#c99a8c', roughness: 0.9 });
+    for (const mat of [coat, face, dark, horn, pink]) this.tints.push({ mat, base: mat.color.clone() });
     const add = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh => {
       const m = new THREE.Mesh(geo, mat);
       m.position.set(x, y, z);
@@ -369,6 +373,8 @@ export class Goat {
   }
 
   private place(): void {
+    const k = this.shade(this.x, this.z);
+    for (const t of this.tints) t.mat.color.copy(t.base).multiplyScalar(k);
     this.root.position.set(this.x, 0, this.z);
     this.root.rotation.y = -this.heading;
   }

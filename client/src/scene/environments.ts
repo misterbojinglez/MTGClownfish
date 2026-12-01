@@ -45,6 +45,9 @@ export const NOISE_GLSL = /* glsl */ `
   }
 `;
 
+/** the wind's direction on the table (x, z), as WIND in WIND_GLSL */
+export const WIND_DIR = { x: 0.9439, y: -0.3304 };
+
 /**
  * The meadow's wind: one direction, and gusts (0..1) rolling across the field along it, broad bands with finer
  * flutter inside them. The floor's painted grass and the 3D blades both read it, so they move as one.
@@ -292,8 +295,8 @@ function ritualMain(ringV: string): string {
  * The meadow. Colours are linear (the frame is tone-mapped at the end), so they sit darker here than they read.
  * Each mat is a clearing of packed earth, its ragged edge kept a little outside the mat box (the cards never sit
  * on its fringe), short grass creeping in at the margins; along the edge, clover and flowers in the mat's commander
- * colours. Around them, long grass painted in strokes laid along the wind, a gust passing over showing paler, cloud
- * shadows drifting slowly across it all, and wildflower patches here and there.
+ * colours. Around them, long grass painted in strokes laid along the wind, a gust passing over showing paler, and
+ * wildflower patches here and there (cloud shadows are laid over it from above, clouds.ts).
  */
 const MEADOW_MAIN = /* glsl */ `
   ${WIND_GLSL}
@@ -416,9 +419,7 @@ const MEADOW_MAIN = /* glsl */ `
     float puff = step(hash(c2 + 31.0), 0.012) * smoothstep(0.16, 0.08, length(f2 - (vec2(hash(c2 + 1.7), hash(c2 + 9.2)) - 0.5) * 0.5)) * (1.0 - bare) * (1.0 - band);
     col = mix(col, vec3(0.8, 0.82, 0.78), puff * 0.85);
 
-    // clouds drifting over: slow shadows sliding across the whole field
-    float cloud = smoothstep(0.42, 0.72, fbm3(p * 0.016 + vec2(t * 0.011, t * 0.004)));
-    col *= 1.0 - cloud * 0.22;
+    // (cloud shadows drift over it all from above: Clouds)
     // a warm sunlit middle, the far field hazier
     col *= 0.88 + 0.22 * exp(-dot(p * vec2(0.02, 0.03), p * vec2(0.02, 0.03)));
     gl_FragColor = vec4(col, 1.0);
@@ -531,7 +532,7 @@ const SHOALS_MAIN = /* glsl */ `
     // the floor below: sand shelving down to darker ground, reefs and weed in the middle depths
     vec3 bed = sand(bp) * mix(1.0, 0.5, smoothstep(0.0, 0.5, depth));
     float reef = smoothstep(0.6, 0.72, fbm3(bp * 0.16 + 70.0)) * smoothstep(0.15, 0.4, depth);
-    vec3 reefCol = identity(owner, hash(floor(bp * 0.5)), mix(vec3(0.35, 0.12, 0.4), vec3(0.08, 0.3, 0.26), noise(bp * 0.8)));
+    vec3 reefCol = identity(owner, noise(bp * 0.35 + 60.0), mix(vec3(0.35, 0.12, 0.4), vec3(0.08, 0.3, 0.26), noise(bp * 0.8)));
     bed = mix(bed, reefCol * (0.4 + 0.5 * noise(bp * 3.0)), reef * 0.85);
     float weed = smoothstep(0.66, 0.72, noise(bp * 0.5 + 90.0)) * smoothstep(0.12, 0.25, depth) * smoothstep(0.55, 0.35, depth) * (0.6 + 0.4 * noise(bp * 4.0 + vec2(sin(t * 0.8), 0.0)));
     bed = mix(bed, vec3(0.03, 0.12, 0.05), weed * 0.45);
@@ -589,7 +590,7 @@ const SHOALS_MAIN = /* glsl */ `
     }
     float swim = smoothstep(0.03, 0.12, depth);
     water *= 1.0 - fishShadow * swim * clarity * 0.35;
-    water = mix(water, water * 0.3 + vec3(0.0, 0.015, 0.03), fish * swim * (0.75 - depth * 0.35));
+    water = mix(water, water * 0.22 + vec3(0.0, 0.01, 0.025), fish * swim * (0.88 - depth * 0.3));
     // sun glints off the wave slopes, and a little sky at the grazing angles
     vec3 view = normalize(cameraPosition - vWorld);
     vec3 sun = normalize(vec3(-0.35, 0.85, 0.4));

@@ -4,6 +4,7 @@ import { NOISE_GLSL, WIND_GLSL, PATCH_HUES, grassLenAt } from './environments';
 import { onSettings, settings } from '../settings';
 import { FIELD, matClearance, openGround, scatter } from './envLife';
 import { Goat } from './goat';
+import { Clouds, CLOUD_GLSL } from './clouds';
 
 /**
  * The meadow's long grass, as real blades standing out of the painted field: tufts of thin tapering blades all
@@ -51,6 +52,7 @@ const VERTEX = /* glsl */ `
   varying vec3 vColor;
   ${NOISE_GLSL}
   ${WIND_GLSL}
+  ${CLOUD_GLSL}
   float fbm3(vec2 p) { return noise(p) * 0.57 + noise(p * 2.03) * 0.29 + noise(p * 4.1) * 0.14; }
   void main() {
     vec2 root = blade.xy;
@@ -76,6 +78,7 @@ const VERTEX = /* glsl */ `
     vec3 tip = base * 1.6 + vec3(0.07, 0.07, 0.01);
     vColor = mix(base * 0.8, tip, y) * (0.9 + 0.3 * fract(seed * 7.7));
     vColor = mix(vColor, vColor * 1.4 + vec3(0.05, 0.06, 0.02), g * 0.45 * y);
+    vColor *= cloudShade(p.xz);
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }
 `;
@@ -166,6 +169,7 @@ const FLOWER_VERTEX = /* glsl */ `
   varying vec3 vColor;
   ${NOISE_GLSL}
   ${WIND_GLSL}
+  ${CLOUD_GLSL}
   void main() {
     vec2 root = flower.xy;
     float h = flower.z;
@@ -188,7 +192,7 @@ const FLOWER_VERTEX = /* glsl */ `
     p.xz += root;
     vUv = uv;
     vPart = part;
-    vColor = tint;
+    vColor = tint * cloudShade(root);
     gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   }
 `;
@@ -221,6 +225,7 @@ export class MeadowGrass {
   private readonly material: THREE.ShaderMaterial;
   private readonly flowerMaterial: THREE.ShaderMaterial;
   private readonly goat: Goat;
+  private readonly clouds = new Clouds();
   /** where the patches and lawns are (world x, z, radius), and when they should be placed again */
   private patches: { x: number; z: number; r: number }[] = [];
   private lawns: { x: number; z: number; r: number }[] = [];
@@ -230,9 +235,10 @@ export class MeadowGrass {
   private active = false;
 
   constructor(private readonly stage: Stage) {
-    this.material = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 } }, vertexShader: VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide });
-    this.flowerMaterial = new THREE.ShaderMaterial({ uniforms: { uTime: this.material.uniforms.uTime }, vertexShader: FLOWER_VERTEX, fragmentShader: FLOWER_FRAGMENT, side: THREE.DoubleSide });
-    this.goat = new Goat(stage);
+    this.material = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, ...this.clouds.uniforms }, vertexShader: VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide });
+    this.flowerMaterial = new THREE.ShaderMaterial({ uniforms: { uTime: this.material.uniforms.uTime, ...this.clouds.uniforms }, vertexShader: FLOWER_VERTEX, fragmentShader: FLOWER_FRAGMENT, side: THREE.DoubleSide });
+    this.goat = new Goat(stage, (x, z) => this.clouds.shadeAt(x, z));
+    this.group.add(this.clouds.sheet);
     const downMat = new THREE.ShaderMaterial({
       uniforms: { uTime: this.material.uniforms.uTime },
       vertexShader: DOWN_VERTEX, fragmentShader: DOWN_FRAGMENT,
@@ -254,7 +260,9 @@ export class MeadowGrass {
     this.group.visible = false;
     stage.scene.add(this.group);
     stage.onTick((_dt, t) => {
-      if (this.active) this.material.uniforms.uTime.value = t;
+      if (!this.active) return;
+      this.material.uniforms.uTime.value = t;
+      this.clouds.tick(t);
     });
     onSettings((st) => {
       this.down.visible = st.particles !== 'off';

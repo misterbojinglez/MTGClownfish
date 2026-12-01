@@ -68,9 +68,12 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   The places go to the floor as `uSpots` (x, z, r, kind). Meadow: wildflower patches (painted blooms plus 3D flowers
   in `meadowGrass.ts`, mostly one `PATCH_HUES` colour each), long/short grass swathes (`grassLen`, mirrored in JS by
   `grassLenAt` for blade placement), and lawns grazed short by the goat (`goat.ts`: a primitive-built model that
-  grazes, looks about and walks between lawns on straight paths that keep off mats and cards). Shoals
+  grazes, looks about and walks between lawns on straight paths that keep off mats and cards), and cloud shadows
+  (`clouds.ts`: one tileable cloud map drifting on the wind; a multiply-blended sheet at y 0.32 shades the ground and
+  the cards on it, the blades and flowers read it in their shaders, the goat samples it in JS). Shoals
   (`shoalsLife.ts`): rock formations (faceted meshes, sometimes a sea stack; `uRocks` for their foam and shallows),
-  seagrass beds (`uSpots`), and fish simulated in JS (two schools, loners, a ray), drawn in the floor shader from
+  seagrass beds (`uSpots`), and fish simulated in JS (a school and a big fish that live in the water nearest the
+  table's centre, the 4-player lagoon; a roaming ray, loners and school; followers hold station on their lead), drawn in the floor shader from
   `uFish` as silhouettes under the water with shadows on the bed. Debug: `__debug.stage.grass.goat`,
   `__debug.stage.shoals`.
 - **Keyword suite** (`scripts/keyword-test.mjs`, cases in `keyword-cases.mjs`): each case sets up a board with
