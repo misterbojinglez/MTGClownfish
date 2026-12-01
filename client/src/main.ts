@@ -395,15 +395,31 @@ let lastStaleToast = 0;
 let autoPayUntil = 0;
 /** set once the cast has moved past plain priority (targets, payment…), so a later priority prompt means it's over */
 let autoPayMovedOn = false;
+/**
+ * The newest prompt the bridge has sent. The table shows updates one at a time, a beat behind (animations, the
+ * Stack's pace), so what's on screen can be the payment the last spell already finished; a click is judged by this.
+ */
+let latestPrompt: UpdateMsg['prompt'] | null = null;
+/** the newest prompt's number when auto-pay was armed: prompts numbered below it were before the click (still queued to show) */
+let autoPayAfter = 0;
 
 function armAutoPay(): void {
   autoPayUntil = performance.now() + 30000;
   autoPayMovedOn = false;
+  autoPayAfter = latestPrompt?.inputId ?? 0;
+}
+
+/** Whether Forge is asking for a payment right now (by the newest prompt, not the one still on screen). */
+function payingNow(): boolean {
+  return !!(latestPrompt ?? table.prompt).input?.startsWith('InputPayMana');
 }
 
 function maybeAutoPay(msg: UpdateMsg): void {
   const p = msg.prompt;
   if (performance.now() > autoPayUntil || !p.ok?.enabled) return;
+  // a prompt from before the click, still being played through: the last spell's payment (already made) or the
+  // priority after it. Answering it would spend auto-pay on a prompt that's gone and leave the new one to the player
+  if (p.inputId != null && p.inputId < autoPayAfter) return;
   if (p.input === 'InputPassPriority') {
     // a priority prompt right after the click is stale; one after targeting/payment means the cast ended
     if (autoPayMovedOn) autoPayUntil = 0;
@@ -620,6 +636,7 @@ bridge.onMessage((msg) => {
   // a restart: what's still queued from the old game (often seconds of an AI's turn) is dropped now, so the
   // notice is handled next and the new game, queued behind it, isn't cleared away with the old one
   if (msg.type === 'notice' && msg.kind === 'restarting') queue.length = 0;
+  if (msg.type === 'update') latestPrompt = msg.prompt;
   queue.push(msg);
   void drain();
 });
@@ -912,7 +929,7 @@ const input = new Input(stage, table, {
     // casting from hand or activating a non-land permanent arms auto-pay for the payment prompt that follows;
     // tapping a land for mana (picking colours up front) doesn't
     const c = table.cards.get(id)?.state;
-    const paying = table.prompt.input?.startsWith('InputPayMana');
+    const paying = payingNow();
     if (c && !paying && button === 1 && !c.land && (table.isLocalHand(id) || c.zone === 'Battlefield' || c.zone === 'Command' || c.zone === 'Library')) {
       armAutoPay();
     }

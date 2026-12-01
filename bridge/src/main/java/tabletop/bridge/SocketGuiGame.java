@@ -210,6 +210,12 @@ public class SocketGuiGame extends AbstractGuiGame {
         promptOut.add("source", resolvingSource());
         // always the input Forge holds right now, so the client can never be stuck answering an old one
         promptOut.addProperty("inputId", currentInputId());
+        // and which kind of input that is, read at the same moment: the name was only taken when buttons last
+        // changed, so between one input finishing and the next showing its buttons an update paired the new
+        // prompt's number with the old prompt's kind (a finished payment still "InputPayMana"), and the client,
+        // resting on it, took the next spell's click for a click during payment and didn't auto-pay
+        // (none, between inputs: nothing is being asked, least of all a payment)
+        promptOut.addProperty("input", currentInputName());
         if (getGameController() instanceof forge.player.PlayerControllerHuman pch) {
             // Pass Turn is in effect (the button offers to take it back), and whether what's being aimed would hurt
             promptOut.addProperty("passing", pch.getYieldController().isYieldActive());
