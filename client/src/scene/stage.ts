@@ -7,6 +7,8 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createPalmPass, PALM_DURATION, PALM_IMPACT } from './counterPalm';
 import { onSettings, settings } from '../settings';
+import { envInfo, floorFragment, type EnvId } from './environments';
+import { MeadowGrass } from './meadowGrass';
 
 // Camera framing measured from Arena's battlefield scenes (docs/arena-reference.md).
 export const CAMERA_FOV = 34;
@@ -75,6 +77,12 @@ export class Stage {
   private tableMaterial!: THREE.ShaderMaterial;
   private matColorKey = '';
   private keyLight!: THREE.DirectionalLight;
+  private hemiLight!: THREE.HemisphereLight;
+  /** the battlefield's environment (settings.environment) and what moves on it */
+  private env: EnvId | null = null;
+  private motes!: THREE.Points;
+  private grass!: MeadowGrass;
+  private lastMats: THREE.Vector4[] = [];
   private shake = 0;
   /** the current camera view; tweened by setView */
   readonly view: CameraView = { ...HOME_VIEW, target: HOME_VIEW.target.clone() };
@@ -113,6 +121,7 @@ export class Stage {
     this.buildLights();
     this.buildTable();
     this.buildMotes();
+    this.grass = new MeadowGrass(this);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -167,6 +176,7 @@ export class Stage {
         this.renderer.setPixelRatio(ratio);
         this.resize();
       }
+      this.setEnvironment(st.environment);
       const low = st.floorDetail === 'low';
       if (('LOW_DETAIL' in this.tableMaterial.defines) !== low) {
         if (low) this.tableMaterial.defines.LOW_DETAIL = '';
@@ -315,6 +325,62 @@ export class Stage {
     u.uMatColN.value = n;
   }
 
+  /**
+   * The battlefield's environment: its floor shader, what's beyond it, and what moves on it (embers for the
+   * ritual arena, blades of grass and thistledown for the meadow; the shoals' water moves in the floor itself).
+   */
+  setEnvironment(id: EnvId): void {
+    if (id === this.env) return;
+    this.env = id;
+    const info = envInfo(id);
+    this.tableMaterial.fragmentShader = floorFragment(id, FLOOR_RING_V);
+    this.tableMaterial.needsUpdate = true;
+    (this.scene.background as THREE.Color).set(info.sky);
+    (this.scene.fog as THREE.Fog).color.set(info.sky);
+    this.motes.visible = id === 'ritual' && settings.particles !== 'off';
+    this.grass.setActive(id === 'meadow');
+    // daylight for the open-air tables: a brighter, neutral sky over the cards, the ground's colour beneath
+    if (id === 'ritual') {
+      this.hemiLight.color.set('#c9c2ff');
+      this.hemiLight.groundColor.set('#1a120c');
+      this.hemiLight.intensity = 0.55;
+    } else {
+      this.hemiLight.color.set(id === 'meadow' ? '#f2f0e0' : '#e4f6ff');
+      this.hemiLight.groundColor.set(id === 'meadow' ? '#3a4a18' : '#7a6a46');
+      this.hemiLight.intensity = 0.75;
+    }
+    this.renderer.shadowMap.needsUpdate = true;
+    this.wake();
+  }
+
+  /** The current environment. */
+  environment(): EnvId {
+    return this.env ?? 'ritual';
+  }
+
+  /**
+   * A lost player's mat (by tableMats index) in the meadow or the shoals: grown over / under the tide (0..1),
+   * over `seconds`, or at once. Resolves when it's done. (The ritual mat collapses into magma instead: Collapse.)
+   */
+  setMatLost(index: number, seconds = 0): Promise<void> {
+    const u = this.tableMaterial.uniforms.uMatLost;
+    if (index < 0 || index > 3) return Promise.resolve();
+    if (seconds <= 0) {
+      u.value[index] = 1;
+      this.wake();
+      return Promise.resolve();
+    }
+    const st = { v: u.value[index] as number };
+    return new Promise((resolve) => {
+      gsap.to(st, { v: 1, duration: seconds, ease: 'sine.inOut', onUpdate: () => void (u.value[index] = st.v), onComplete: () => resolve() });
+    });
+  }
+
+  /** A new game: every mat whole again. */
+  clearMatLost(): void {
+    this.tableMaterial.uniforms.uMatLost.value = [0, 0, 0, 0];
+  }
+
   /** The floor isn't drawn inside these world boxes (minX, minZ, maxX, maxZ): pits drawn by Collapse. */
   setFloorHoles(holes: THREE.Vector4[]): void {
     const u = this.tableMaterial.uniforms;
@@ -341,6 +407,8 @@ export class Stage {
     while (list.length < 4) list.push(new THREE.Vector4());
     u.uMats.value = list;
     u.uMatCount.value = Math.min(4, mats.length);
+    this.lastMats = mats.slice(0, 4);
+    this.grass.setMats(this.lastMats);
     u.uCircle.value.set(circle.x, circle.z, circle.r);
     // the floor painting's glowing ring (12.1% of its width) lands on the table's ritual circle
     const floorW = circle.r / FLOOR_RING_RADIUS;
@@ -493,7 +561,8 @@ export class Stage {
   }
 
   private buildLights(): void {
-    this.scene.add(new THREE.HemisphereLight('#c9c2ff', '#1a120c', 0.55));
+    this.hemiLight = new THREE.HemisphereLight('#c9c2ff', '#1a120c', 0.55);
+    this.scene.add(this.hemiLight);
     const key = new THREE.DirectionalLight('#ffe6c4', 2.1);
     this.keyLight = key;
     key.position.set(-14, 40, 22);
@@ -533,6 +602,8 @@ export class Stage {
         // pits where a lost player's mat collapsed (Collapse): the floor isn't drawn there, the pit is
         uHoles: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
         uHoleCount: { value: 0 },
+        // each mat's defeat in the meadow and the shoals (0..1): grown over, under the tide
+        uMatLost: { value: [0, 0, 0, 0] },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv; varying vec3 vWorld;
@@ -542,157 +613,9 @@ export class Stage {
           vWorld = w.xyz;
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        uniform vec4 uMats[4];
-        uniform int uMatCount;
-        uniform vec3 uMatCols[20];
-        uniform int uMatColN[4];
-        uniform vec3 uCircle;
-        uniform sampler2D uFloor;
-        uniform vec4 uFloorRect;
-        uniform float uHasFloor;
-        uniform vec4 uHoles[4];
-        uniform int uHoleCount;
-        varying vec2 vUv; varying vec3 vWorld;
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        float noise(vec2 p) {
-          vec2 i = floor(p), f = fract(p);
-          vec2 u = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1,0)), u.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), u.x), u.y);
-        }
-        // Low floor detail: fewer noise layers (the finest ones), no fine warp, no drifting crust
-        #ifdef LOW_DETAIL
-        #define FBM_OCTAVES 2
-        #else
-        #define FBM_OCTAVES 5
-        #endif
-        float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < FBM_OCTAVES; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
-        float ring(float d, float r, float w) { return smoothstep(w, 0.0, abs(d - r)); }
-        // how far round a box's edge (centre-relative q, half-size h) a point lies, 0..1, so colours share it evenly
-        float perimeter(vec2 q, vec2 h) {
-          float s;
-          if (abs(q.x) / h.x >= abs(q.y) / h.y) s = q.x > 0.0 ? q.y + h.y : 2.0 * h.y + 2.0 * h.x + (h.y - q.y);
-          else s = q.y > 0.0 ? 2.0 * h.y + (h.x - q.x) : 4.0 * h.y + 2.0 * h.x + (q.x + h.x);
-          return s / (4.0 * (h.x + h.y));
-        }
-        float sdBox(vec2 p, vec4 b) { vec2 q = abs(p - (b.xy + b.zw) * 0.5) - (b.zw - b.xy) * 0.5; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
-        void main() {
-          vec2 p = vWorld.xz;
-          for (int i = 0; i < 4; i++) {
-            if (i >= uHoleCount) break;
-            if (p.x > uHoles[i].x && p.x < uHoles[i].z && p.y > uHoles[i].y && p.y < uHoles[i].w) discard;
-          }
+      // the environment's floor (scene/environments.ts); setEnvironment swaps it
+      fragmentShader: floorFragment('ritual', FLOOR_RING_V),
 
-          // the painted arena floor over the procedural stone, its ring on the table's circle; the painting
-          // fades into darker stone past its edges so the arena never ends in a hard line. Worked out first:
-          // where it covers fully, the stone beneath can't be seen and isn't computed
-          float inside = 0.0;
-          vec3 floorCol = vec3(0.0);
-          if (uHasFloor > 0.5) {
-            vec2 fuv = vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, ${FLOOR_RING_V.toFixed(3)} - (p.y - uFloorRect.y) / uFloorRect.w);
-            floorCol = texture2D(uFloor, clamp(fuv, 0.0, 1.0)).rgb;
-            inside = smoothstep(0.0, 0.06, fuv.x) * smoothstep(1.0, 0.94, fuv.x) * smoothstep(0.0, 0.08, fuv.y) * smoothstep(1.0, 0.92, fuv.y);
-          }
-          vec3 stone;
-          if (inside > 0.999) {
-            stone = floorCol * 0.92;
-          } else {
-            float n = fbm(p * 0.09) * 0.6 + fbm(p * 0.6) * 0.4;
-            float vn = fbm(p * 0.21 + 3.1); float veins = smoothstep(0.012, 0.0, abs(vn - 0.5)) * 0.55;
-            stone = mix(vec3(0.035, 0.035, 0.05), vec3(0.11, 0.1, 0.13), n);
-            stone += veins * vec3(0.16, 0.12, 0.06);
-
-            // ritual circle at the table's centre line, slowly breathing
-            vec2 c = (p - uCircle.xy) * (9.0 / uCircle.z);
-            float d = length(c);
-            float pulse = 0.65 + 0.35 * sin(uTime * 0.6);
-            float glyph = ring(d, 9.0, 0.06) + ring(d, 8.4, 0.03) + ring(d, 3.2, 0.04);
-            float spokes = smoothstep(0.03, 0.0, abs(sin(atan(c.y, c.x) * 6.0 + uTime * 0.05))) * step(3.2, d) * step(d, 8.4);
-            stone += (glyph + spokes * 0.35) * vec3(0.35, 0.24, 0.85) * 0.45 * pulse;
-            if (uHasFloor > 0.5) stone = mix(stone * 0.35, floorCol * 0.92, inside);
-          }
-
-          // player mats: slightly darker inset, bounded by cracks in the stone with lava flowing beneath.
-          // Distances are measured from a gently warped point so the edges meander organically. The warp moves
-          // a point at most ~1.06 units and a box's distance changes no faster than the point moves, while
-          // nothing about an edge (crack, scorch, offshoots, glow) shows more than ~2.5 units out: so farther
-          // than 3.6 from every edge only the inset darkening applies, and the rest is skipped
-          float near = 1e3, mat0 = 0.0;
-          for (int i = 0; i < 4; i++) {
-            if (i >= uMatCount) break;
-            float s0 = sdBox(p, uMats[i]);
-            near = min(near, abs(s0));
-            if (s0 < 0.0) mat0 = 1.0;
-          }
-          if (near > 3.6) {
-            stone = mix(stone, stone * 0.82, mat0 * 0.5);
-          } else {
-          vec2 pw = p + (vec2(fbm(p * 0.33 + 11.0), fbm(p * 0.33 + 27.0)) - 0.5) * 1.1
-                      + (vec2(noise(p * 1.7), noise(p * 1.7 + 5.0)) - 0.5) * 0.3
-          #ifndef LOW_DETAIL
-                      + (vec2(noise(p * 4.3 + 2.0), noise(p * 4.3 + 8.0)) - 0.5) * 0.1
-          #endif
-                      ;
-          float mat = 0.0, e = 1e3;
-          int owner = 0;
-          for (int i = 0; i < 4; i++) {
-            if (i >= uMatCount) break;
-            float s = sdBox(pw, uMats[i]);
-            mat = max(mat, smoothstep(0.1, -0.1, s));
-            if (abs(s) < e) { e = abs(s); owner = i; }
-          }
-          // the nearest mat's colours: one alone, or several blending as they drift around its edge
-          vec3 tint = vec3(1.0, 0.3, 0.04);
-          int nc = uMatColN[owner];
-          if (nc > 0) {
-            vec4 b = uMats[owner];
-            vec2 q = p - (b.xy + b.zw) * 0.5, h = (b.zw - b.xy) * 0.5;
-            float x = fract(perimeter(q, h) + uTime * 0.012) * float(nc);
-            int k = int(floor(x));
-            tint = mix(uMatCols[owner * 5 + k], uMatCols[owner * 5 + (k + 1) % nc], smoothstep(0.15, 0.85, fract(x)));
-          }
-          stone = mix(stone, stone * 0.82, mat * 0.5);
-
-          // the crack: width wanders and nearly pinches shut in places; hairline offshoots branch off it
-          float w = 0.045 + 0.13 * smoothstep(0.25, 0.8, noise(p * 0.45 + 3.0));
-          float crack = smoothstep(w, w * 0.3, e);
-          float ridge = 1.0 - abs(noise(pw * 2.2 + vec2(4.0, 9.0)) * 2.0 - 1.0);
-          float branch = smoothstep(0.965 + e * 0.02, 0.99, ridge) * smoothstep(1.3, 0.1, e) * step(0.35, noise(p * 0.8 + 17.0));
-
-          // molten flow: slow drifting heat with faster ripples, hottest at the crack's centre
-          float t = uTime;
-          float heat = fbm(pw * 0.9 + vec2(t * 0.22, -t * 0.15)) * 1.1 + noise(pw * 3.1 - vec2(t * 0.5, t * 0.35)) * 0.35 - 0.2;
-          heat = clamp(heat * (0.85 + 0.15 * sin(t * 0.9 + p.x * 0.15 + p.y * 0.1)), 0.0, 1.0);
-          vec3 lava = mix(tint * 0.35, tint * 1.25, smoothstep(0.15, 0.6, heat));
-          lava = mix(lava, mix(tint * 1.2, vec3(1.6, 1.5, 1.3), 0.45), smoothstep(0.65, 0.95, heat));
-          lava *= 0.65 + 0.55 * smoothstep(w, 0.0, e);
-          // cooled crust drifts over stretches of the flow, leaving it dim and dark
-          #ifdef LOW_DETAIL
-          float crust = 0.0;
-          #else
-          float crust = smoothstep(0.5, 0.7, fbm(pw * 0.6 + vec2(-t * 0.05, t * 0.04) + 40.0));
-          #endif
-          lava = mix(lava, tint * 0.12 + 0.02, crust * 0.8);
-
-          // scorched lip, then heat glowing out across the stone
-          stone *= 1.0 - smoothstep(w + 0.35, w, e) * (1.0 - crack) * 0.45;
-          stone += tint * 0.55 * exp(-max(e - w, 0.0) * 3.0) * (0.25 + 0.75 * heat) * (1.0 - crust * 0.7) * 0.35;
-          // offshoots: dark fissures with only a faint ember line deep inside
-          stone = mix(stone, mix(vec3(0.02, 0.01, 0.01), lava * 0.45, smoothstep(0.985, 1.0, ridge)), branch * (1.0 - crack));
-          stone = mix(stone, lava, crack);
-          }
-
-          if (uHasFloor < 0.5) {
-            // light pool + vignette (wider for a multiplayer table)
-            vec2 lp = p - (uMatCount > 2 ? vec2(0.0) : vec2(-3.0, 2.0));
-            float pool = exp(-dot(lp, lp) * (uMatCount > 2 ? 0.0009 : 0.0022));
-            stone *= 0.55 + 0.9 * pool;
-            stone += vec3(0.05, 0.03, 0.01) * pool;
-          }
-          gl_FragColor = vec4(stone, 1.0);
-          #include <colorspace_fragment>
-        }`,
     });
     new THREE.TextureLoader().load('/table-floor.jpg', (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -817,12 +740,13 @@ export class Stage {
         }`,
     });
     const motes = new THREE.Points(geo, mat);
+    this.motes = motes;
     motes.frustumCulled = false;
     this.scene.add(motes);
     this.onTick((_, t) => (mat.uniforms.uTime.value = t));
     // spawn points are shuffled, so the first third is a fair sample of the whole floor
     onSettings((st) => {
-      motes.visible = st.particles !== 'off';
+      motes.visible = st.particles !== 'off' && this.environment() === 'ritual';
       geo.setDrawRange(0, st.particles === 'reduced' ? Math.round(count / 3) : count);
     });
   }

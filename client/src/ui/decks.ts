@@ -1,6 +1,8 @@
 import type { DeckInfo, GameplanInfo, LobbyDeckInfo, PreconInfo, SeatDeckSpec } from '../protocol';
 import type { Bridge } from '../net';
 import { cardArtUrl } from '../scene/textures';
+import { ENVIRONMENTS } from '../scene/environments';
+import { setSetting, settings } from '../settings';
 import { BRACKETS, EdhrecDown, randomDeck, type Bracket, type EdhrecDeck } from './edhrec';
 import { askYes, buildIn, buildOut, closeModal } from './buildin';
 
@@ -114,6 +116,38 @@ export function tabletalkRow(on: boolean, onChange: (on: boolean) => void): HTML
   const text = h('span', 'talk-option-text');
   text.append(h('b', '', 'Tabletalk'), h('span', '', 'AI opponents chat, and you can bargain with them. Uses your Claude API key during the game.'));
   row.append(box, text);
+  return row;
+}
+
+/**
+ * Where the game is played (settings.environment): a picture for each environment, the chosen one lit. It's a
+ * setting of this device, so it holds for the next game too, and the table changes at once if one is showing.
+ */
+export function environmentRow(): HTMLElement {
+  const row = h('div', 'env-row');
+  row.append(h('div', 'env-label', 'Battlefield'));
+  const opts = h('div', 'env-options');
+  const paint = () => {
+    for (const b of opts.children) b.classList.toggle('on', (b as HTMLElement).dataset.env === settings.environment);
+  };
+  for (const e of ENVIRONMENTS) {
+    const b = h('button', 'env-opt');
+    b.dataset.env = e.id;
+    b.title = e.blurb;
+    b.setAttribute('aria-label', `${e.name}: ${e.blurb}`);
+    const img = h('img', 'env-thumb');
+    img.src = e.thumb;
+    img.alt = '';
+    img.draggable = false;
+    b.append(img, h('span', 'env-name', e.name));
+    b.onclick = () => {
+      setSetting('environment', e.id);
+      paint();
+    };
+    opts.append(b);
+  }
+  paint();
+  row.append(opts);
   return row;
 }
 
@@ -294,6 +328,7 @@ export class DeckSetup {
           render();
         });
         ov.append(talkRow);
+        ov.append(environmentRow());
 
         const keyLine = h('div', 'setup-key');
         const keySet = !!claudeKey();

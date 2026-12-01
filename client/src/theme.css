@@ -1289,6 +1289,91 @@ body:not(.in-game) .plate {
   font-size: 13px;
 }
 
+/* the setup screen's battlefield chooser: a picture per environment, the chosen one gilded */
+.env-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(214, 178, 94, 0.35);
+  background: rgba(13, 16, 23, 0.7);
+}
+
+.env-label {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--text);
+  min-width: 86px;
+}
+
+.env-options {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.env-opt {
+  position: relative;
+  width: 132px;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid rgba(195, 200, 211, 0.25);
+  background: #0d1017;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease, box-shadow 120ms ease, filter 120ms ease;
+  filter: saturate(0.7) brightness(0.8);
+}
+
+.env-opt:hover {
+  transform: translateY(-1px);
+  filter: none;
+}
+
+.env-opt.on {
+  border-color: var(--gilt);
+  box-shadow: 0 0 0 1px var(--gilt), 0 0 14px rgba(217, 180, 95, 0.45);
+  filter: none;
+}
+
+.env-opt:focus-visible {
+  outline: 2px solid var(--arc-blue-hi);
+  outline-offset: 2px;
+}
+
+.env-thumb {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.env-name {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 14px 6px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  color: #fff;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.75));
+}
+
+@media (max-width: 560px) {
+  .env-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .env-opt {
+    width: calc((100% - 20px) / 3);
+  }
+}
+
 /* ---- online play: lobby, join screen, online chooser ---- */
 
 .lobby-share {

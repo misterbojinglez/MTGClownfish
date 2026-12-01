@@ -9,6 +9,7 @@ import { GhostSkulls } from '../scene/ghostSkull';
 import { Magic } from '../scene/magic';
 import { SPOT_POS, SPOT_SCALE, Spotlight } from '../scene/spotlight';
 import { Collapse } from '../scene/collapse';
+import { envInfo } from '../scene/environments';
 import { settings } from '../settings';
 import { sfx } from '../audio';
 import type { Stage } from '../scene/stage';
@@ -135,6 +136,7 @@ export class Table {
     this.tucked.clear();
     this.spotlit.clear();
     this.collapse.clear();
+    this.stage.clearMatLost();
     this.commandAura.clear();
     this.ghosts.clear();
     this.sunk.clear();
@@ -627,6 +629,12 @@ export class Table {
       if ((s.owner !== pid && s.controller !== pid) || obj.root.parent !== this.stage.scene || this.buried.has(obj.id)) continue;
       // down with the plate it stands on: tipping as the plate lets go, burning away as it goes under
       const at = obj.root.position;
+      if (this.stage.environment() !== 'ritual') {
+        // the meadow and the shoals (a stand-in until their own defeats): the cards fade away as the grass or the
+        // tide takes the mat
+        this.buried.set(obj.id, this.fadeAway(obj, 0.3 + Math.random() * 1.2));
+        continue;
+      }
       const { release, under } = this.collapse.plateTiming(at.x, at.z);
       this.buried.set(obj.id, this.sink(obj, release, under - release));
     }
@@ -647,11 +655,30 @@ export class Table {
     const i = seatsFor(state, this.localId).findIndex((s) => s.player.id === pid);
     const mat = tableMats(state, this.localId)[i];
     if (!mat) return Promise.resolve();
+    if (this.stage.environment() !== 'ritual') return this.stage.setMatLost(i, animate ? 4 : 0);
     if (!animate) {
       this.collapse.scar(mat);
       return Promise.resolve();
     }
     return this.collapse.play(mat);
+  }
+
+  /** A card on a lost mat in the meadow or the shoals sinks a little and dissolves in the environment's colour. */
+  private fadeAway(obj: CardObject, delay: number): Promise<void> {
+    gsap.killTweensOf(obj.root.position);
+    const st = { v: 0 };
+    const tint = envInfo(this.stage.environment()).fade;
+    return new Promise((resolve) => {
+      gsap.to(obj.root.position, { y: obj.root.position.y - 0.4, duration: 2.2, delay, ease: 'sine.in' });
+      gsap.to(st, {
+        v: 1, duration: 1.6, delay: delay + 0.5, ease: 'power1.in',
+        onUpdate: () => obj.setDissolve(st.v, tint),
+        onComplete: () => {
+          obj.root.visible = false;
+          resolve();
+        },
+      });
+    });
   }
 
   /** A card on a collapsing mat drops with the ground, burning away as it goes. */

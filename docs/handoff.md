@@ -55,6 +55,14 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
     spell still costs. Working out the Auto plan, a test payment, reset the chosen creature on the spell, and Auto
     then refused to pay ("nothing was chosen"), leaving the last mana to tap by hand.
   Prefer fixing in the bridge when possible; patch Forge only for bugs the bridge can't reach from outside.
+- **Environments** (`client/src/scene/environments.ts`, chosen on the setup screen, `settings.environment`): each is
+  one floor fragment shader over the shared table uniforms (mat boxes, circle, commander colours, `uMatLost`), so it
+  fits every seat layout. Ritual: the floor painting, lava cracks, embers. Meadow: earth clearings at the mat edges
+  (a strip of meadow parts duel mats, ~1.3 apart), clover and flower fringe in commander colours, wind-swept grass
+  (`WIND_GLSL` gusts shared with the 3D blades in `meadowGrass.ts`), cloud shadows. Shoals: sandbars with lapping
+  foam, turquoise-to-blue depth, caustics, sun glints. Mat outlines go through `matShape` (rounded, wandering only
+  where no other mat is near). Defeat in meadow/shoals is a stand-in (grown over / under the tide, cards dissolve in
+  the environment's colour); the ritual mat still collapses (Collapse).
 - **Keyword suite** (`scripts/keyword-test.mjs`, cases in `keyword-cases.mjs`): each case sets up a board with
   `devState`, plays the keyword out as the client would (clicks carrying the prompt number, Auto payment, dialogs
   answered by regex) and checks life, zones, counters or what was offered. Things that bit while writing it:

@@ -1,0 +1,489 @@
+// The battlefield's environments: what the table floor is, how the players' mats (their card zones) are set apart
+// on it, and what moves on it while nothing else does.
+//   ritual: the painted arena of rune stone; mats bounded by cracks with lava beneath; embers rising (Stage).
+//   meadow: a wind-swept field; mats are worn earth clearings fringed with clover and wildflowers, and the grass
+//           around them bends in gusts that roll across the field (painted strokes and real blades, MeadowGrass).
+//   shoals: shallow turquoise sea; mats are sandbars with water lapping and foaming at their shores, the sea
+//           rippling, glinting and throwing caustics on the sand beneath.
+// Every environment's floor is one fragment shader over the same uniforms (Stage.buildTable), worked out from the
+// mats' world boxes, so it fits any seat arrangement. uMatLost[i] (0..1) is mat i's defeat: for now the meadow
+// grows back over a lost clearing and the tide covers a lost sandbar (the ritual mat collapses into magma instead).
+
+export type EnvId = 'ritual' | 'meadow' | 'shoals';
+
+export interface EnvInfo {
+  id: EnvId;
+  name: string;
+  blurb: string;
+  /** a picture for the chooser (client/public/env) */
+  thumb: string;
+  /** what's beyond the floor, and the fog it fades into */
+  sky: string;
+  /** the colour a lost player's cards dissolve in */
+  fade: string;
+}
+
+export const ENVIRONMENTS: EnvInfo[] = [
+  { id: 'ritual', name: 'Ritual Circle', blurb: 'Rune stone, lava and embers', thumb: '/env/ritual.jpg', sky: '#07060a', fade: '#ff7a2a' },
+  { id: 'meadow', name: 'Meadow', blurb: 'Wind across a wildflower field', thumb: '/env/meadow.jpg', sky: '#5f6b3a', fade: '#b8e070' },
+  { id: 'shoals', name: 'Shoals', blurb: 'Sandbars in a shallow sea', thumb: '/env/shoals.jpg', sky: '#0b3d63', fade: '#8fe6ff' },
+];
+
+export function envInfo(id: EnvId): EnvInfo {
+  return ENVIRONMENTS.find((e) => e.id === id) ?? ENVIRONMENTS[0];
+}
+
+/** Hashes and value noise, shared by the floor shaders and the grass blades. */
+export const NOISE_GLSL = /* glsl */ `
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float noise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1,0)), u.x), mix(hash(i + vec2(0,1)), hash(i + vec2(1,1)), u.x), u.y);
+  }
+`;
+
+/**
+ * The meadow's wind: one direction, and gusts (0..1) rolling across the field along it, broad bands with finer
+ * flutter inside them. The floor's painted grass and the 3D blades both read it, so they move as one.
+ */
+export const WIND_GLSL = /* glsl */ `
+  const vec2 WIND = vec2(0.9439, -0.3304);
+  float gust(vec2 p, float t) {
+    vec2 q = p * 0.05 - WIND * t * 0.32;
+    float g = noise(q) * 0.62 + noise(q * 2.3 + vec2(5.2, 1.3) - WIND * t * 0.25) * 0.28 + noise(q * 5.1 + 9.0) * 0.1;
+    return smoothstep(0.42, 0.78, g);
+  }
+`;
+
+/** Uniforms and helpers every floor shader starts with. */
+const PRELUDE = /* glsl */ `
+  uniform float uTime;
+  uniform vec4 uMats[4];
+  uniform int uMatCount;
+  uniform vec3 uMatCols[20];
+  uniform int uMatColN[4];
+  uniform float uMatLost[4];
+  uniform vec3 uCircle;
+  uniform sampler2D uFloor;
+  uniform vec4 uFloorRect;
+  uniform float uHasFloor;
+  uniform vec4 uHoles[4];
+  uniform int uHoleCount;
+  varying vec2 vUv; varying vec3 vWorld;
+  ${NOISE_GLSL}
+  // Low floor detail: fewer noise layers (the finest ones), no fine warp, no drifting crust
+  #ifdef LOW_DETAIL
+  #define FBM_OCTAVES 2
+  #else
+  #define FBM_OCTAVES 5
+  #endif
+  float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < FBM_OCTAVES; i++) { v += a * noise(p); p *= 2.03; a *= 0.5; } return v; }
+  float fbm3(vec2 p) { return noise(p) * 0.57 + noise(p * 2.03) * 0.29 + noise(p * 4.1) * 0.14; }
+  float ring(float d, float r, float w) { return smoothstep(w, 0.0, abs(d - r)); }
+  // how far round a box's edge (centre-relative q, half-size h) a point lies, 0..1, so colours share it evenly
+  float perimeter(vec2 q, vec2 h) {
+    float s;
+    if (abs(q.x) / h.x >= abs(q.y) / h.y) s = q.x > 0.0 ? q.y + h.y : 2.0 * h.y + 2.0 * h.x + (h.y - q.y);
+    else s = q.y > 0.0 ? 2.0 * h.y + (h.x - q.x) : 4.0 * h.y + 2.0 * h.x + (q.x + h.x);
+    return s / (4.0 * (h.x + h.y));
+  }
+  float sdBox(vec2 p, vec4 b) { vec2 q = abs(p - (b.xy + b.zw) * 0.5) - (b.zw - b.xy) * 0.5; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }
+  // A mat's outline as an organic shape: its box with rounded corners (radius r), the edge wandering by up to
+  // \`amp\` (wander: a 0..1 field), but only where no other mat is close, so the narrow gaps between mats stay open.
+  float matShape(vec2 p, vec2 pw, int i, float r, float amp, float wander) {
+    vec4 b = uMats[i];
+    float d = sdBox(pw, vec4(b.xy + r, b.zw - r)) - r;
+    float other = 1e3;
+    for (int j = 0; j < 4; j++) {
+      if (j >= uMatCount) break;
+      if (j != i) other = min(other, sdBox(p, uMats[j]));
+    }
+    return d - (wander - 0.35) * amp * smoothstep(1.5, 7.0, other);
+  }
+  // a lost player's mat: the floor isn't drawn inside a collapsed (ritual) pit
+  void holes(vec2 p) {
+    for (int i = 0; i < 4; i++) {
+      if (i >= uHoleCount) break;
+      if (p.x > uHoles[i].x && p.x < uHoles[i].z && p.y > uHoles[i].y && p.y < uHoles[i].w) discard;
+    }
+  }
+  // the i-th colour of a mat's commander identity (k wraps), or a fallback when it has none
+  vec3 identity(int owner, float k, vec3 fallback) {
+    int nc = uMatColN[owner];
+    if (nc == 0) return fallback;
+    return uMatCols[owner * 5 + int(mod(floor(k * float(nc)), float(nc)))];
+  }
+`;
+
+/** The ritual arena: the floor painting with lava cracks bounding the mats (the original table). */
+function ritualMain(ringV: string): string {
+  return /* glsl */ `
+  void main() {
+    vec2 p = vWorld.xz;
+    holes(p);
+
+    // the painted arena floor over the procedural stone, its ring on the table's circle; the painting
+    // fades into darker stone past its edges so the arena never ends in a hard line. Worked out first:
+    // where it covers fully, the stone beneath can't be seen and isn't computed
+    float inside = 0.0;
+    vec3 floorCol = vec3(0.0);
+    if (uHasFloor > 0.5) {
+      vec2 fuv = vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, ${ringV} - (p.y - uFloorRect.y) / uFloorRect.w);
+      floorCol = texture2D(uFloor, clamp(fuv, 0.0, 1.0)).rgb;
+      inside = smoothstep(0.0, 0.06, fuv.x) * smoothstep(1.0, 0.94, fuv.x) * smoothstep(0.0, 0.08, fuv.y) * smoothstep(1.0, 0.92, fuv.y);
+    }
+    vec3 stone;
+    if (inside > 0.999) {
+      stone = floorCol * 0.92;
+    } else {
+      float n = fbm(p * 0.09) * 0.6 + fbm(p * 0.6) * 0.4;
+      float vn = fbm(p * 0.21 + 3.1); float veins = smoothstep(0.012, 0.0, abs(vn - 0.5)) * 0.55;
+      stone = mix(vec3(0.035, 0.035, 0.05), vec3(0.11, 0.1, 0.13), n);
+      stone += veins * vec3(0.16, 0.12, 0.06);
+
+      // ritual circle at the table's centre line, slowly breathing
+      vec2 c = (p - uCircle.xy) * (9.0 / uCircle.z);
+      float d = length(c);
+      float pulse = 0.65 + 0.35 * sin(uTime * 0.6);
+      float glyph = ring(d, 9.0, 0.06) + ring(d, 8.4, 0.03) + ring(d, 3.2, 0.04);
+      float spokes = smoothstep(0.03, 0.0, abs(sin(atan(c.y, c.x) * 6.0 + uTime * 0.05))) * step(3.2, d) * step(d, 8.4);
+      stone += (glyph + spokes * 0.35) * vec3(0.35, 0.24, 0.85) * 0.45 * pulse;
+      if (uHasFloor > 0.5) stone = mix(stone * 0.35, floorCol * 0.92, inside);
+    }
+
+    // player mats: slightly darker inset, bounded by cracks in the stone with lava flowing beneath.
+    // Distances are measured from a gently warped point so the edges meander organically. The warp moves
+    // a point at most ~1.06 units and a box's distance changes no faster than the point moves, while
+    // nothing about an edge (crack, scorch, offshoots, glow) shows more than ~2.5 units out: so farther
+    // than 3.6 from every edge only the inset darkening applies, and the rest is skipped
+    float near = 1e3, mat0 = 0.0;
+    for (int i = 0; i < 4; i++) {
+      if (i >= uMatCount) break;
+      float s0 = sdBox(p, uMats[i]);
+      near = min(near, abs(s0));
+      if (s0 < 0.0) mat0 = 1.0;
+    }
+    if (near > 3.6) {
+      stone = mix(stone, stone * 0.82, mat0 * 0.5);
+    } else {
+    vec2 pw = p + (vec2(fbm(p * 0.33 + 11.0), fbm(p * 0.33 + 27.0)) - 0.5) * 1.1
+                + (vec2(noise(p * 1.7), noise(p * 1.7 + 5.0)) - 0.5) * 0.3
+    #ifndef LOW_DETAIL
+                + (vec2(noise(p * 4.3 + 2.0), noise(p * 4.3 + 8.0)) - 0.5) * 0.1
+    #endif
+                ;
+    float mat = 0.0, e = 1e3;
+    int owner = 0;
+    for (int i = 0; i < 4; i++) {
+      if (i >= uMatCount) break;
+      float s = sdBox(pw, uMats[i]);
+      mat = max(mat, smoothstep(0.1, -0.1, s));
+      if (abs(s) < e) { e = abs(s); owner = i; }
+    }
+    // the nearest mat's colours: one alone, or several blending as they drift around its edge
+    vec3 tint = vec3(1.0, 0.3, 0.04);
+    int nc = uMatColN[owner];
+    if (nc > 0) {
+      vec4 b = uMats[owner];
+      vec2 q = p - (b.xy + b.zw) * 0.5, h = (b.zw - b.xy) * 0.5;
+      float x = fract(perimeter(q, h) + uTime * 0.012) * float(nc);
+      int k = int(floor(x));
+      tint = mix(uMatCols[owner * 5 + k], uMatCols[owner * 5 + (k + 1) % nc], smoothstep(0.15, 0.85, fract(x)));
+    }
+    stone = mix(stone, stone * 0.82, mat * 0.5);
+
+    // the crack: width wanders and nearly pinches shut in places; hairline offshoots branch off it
+    float w = 0.045 + 0.13 * smoothstep(0.25, 0.8, noise(p * 0.45 + 3.0));
+    float crack = smoothstep(w, w * 0.3, e);
+    float ridge = 1.0 - abs(noise(pw * 2.2 + vec2(4.0, 9.0)) * 2.0 - 1.0);
+    float branch = smoothstep(0.965 + e * 0.02, 0.99, ridge) * smoothstep(1.3, 0.1, e) * step(0.35, noise(p * 0.8 + 17.0));
+
+    // molten flow: slow drifting heat with faster ripples, hottest at the crack's centre
+    float t = uTime;
+    float heat = fbm(pw * 0.9 + vec2(t * 0.22, -t * 0.15)) * 1.1 + noise(pw * 3.1 - vec2(t * 0.5, t * 0.35)) * 0.35 - 0.2;
+    heat = clamp(heat * (0.85 + 0.15 * sin(t * 0.9 + p.x * 0.15 + p.y * 0.1)), 0.0, 1.0);
+    vec3 lava = mix(tint * 0.35, tint * 1.25, smoothstep(0.15, 0.6, heat));
+    lava = mix(lava, mix(tint * 1.2, vec3(1.6, 1.5, 1.3), 0.45), smoothstep(0.65, 0.95, heat));
+    lava *= 0.65 + 0.55 * smoothstep(w, 0.0, e);
+    // cooled crust drifts over stretches of the flow, leaving it dim and dark
+    #ifdef LOW_DETAIL
+    float crust = 0.0;
+    #else
+    float crust = smoothstep(0.5, 0.7, fbm(pw * 0.6 + vec2(-t * 0.05, t * 0.04) + 40.0));
+    #endif
+    lava = mix(lava, tint * 0.12 + 0.02, crust * 0.8);
+
+    // scorched lip, then heat glowing out across the stone
+    stone *= 1.0 - smoothstep(w + 0.35, w, e) * (1.0 - crack) * 0.45;
+    stone += tint * 0.55 * exp(-max(e - w, 0.0) * 3.0) * (0.25 + 0.75 * heat) * (1.0 - crust * 0.7) * 0.35;
+    // offshoots: dark fissures with only a faint ember line deep inside
+    stone = mix(stone, mix(vec3(0.02, 0.01, 0.01), lava * 0.45, smoothstep(0.985, 1.0, ridge)), branch * (1.0 - crack));
+    stone = mix(stone, lava, crack);
+    }
+
+    if (uHasFloor < 0.5) {
+      // light pool + vignette (wider for a multiplayer table)
+      vec2 lp = p - (uMatCount > 2 ? vec2(0.0) : vec2(-3.0, 2.0));
+      float pool = exp(-dot(lp, lp) * (uMatCount > 2 ? 0.0009 : 0.0022));
+      stone *= 0.55 + 0.9 * pool;
+      stone += vec3(0.05, 0.03, 0.01) * pool;
+    }
+    gl_FragColor = vec4(stone, 1.0);
+    #include <colorspace_fragment>
+  }`;
+}
+
+/**
+ * The meadow. Colours are linear (the frame is tone-mapped at the end), so they sit darker here than they read.
+ * Each mat is a clearing of packed earth, its ragged edge kept a little outside the mat box (the cards never sit
+ * on its fringe), short grass creeping in at the margins; along the edge, clover and flowers in the mat's commander
+ * colours. Around them, long grass painted in strokes laid along the wind, a gust passing over showing paler, cloud
+ * shadows drifting slowly across it all, and wildflower patches here and there.
+ */
+const MEADOW_MAIN = /* glsl */ `
+  ${WIND_GLSL}
+  vec3 earth(vec2 p) {
+    // packed earth: warm browns in broad mottling, darker damp patches, a fine scuffed grain along the wind
+    float n = fbm(p * 0.16);
+    vec3 c = mix(vec3(0.13, 0.08, 0.04), vec3(0.24, 0.16, 0.085), n);
+    c = mix(c, vec3(0.09, 0.058, 0.03), smoothstep(0.58, 0.75, fbm3(p * 0.09 + 13.0)) * 0.4);
+    vec2 sp = vec2(dot(p, WIND), dot(p, vec2(-WIND.y, WIND.x)));
+    c *= 0.88 + 0.16 * noise(vec2(sp.x * 0.9, sp.y * 4.0)) + 0.08 * noise(p * 6.0);
+    // small stones, each with a lit top and a shadowed foot, rare
+    vec2 cell = floor(p * 1.1), f = fract(p * 1.1) - 0.5;
+    vec2 o = (vec2(hash(cell + 2.3), hash(cell + 8.1)) - 0.5) * 0.5;
+    float has = step(hash(cell + 4.4), 0.03);
+    float pr = length((f - o) * vec2(1.0, 1.3));
+    float stone = has * smoothstep(0.12, 0.08, pr);
+    c *= 1.0 - has * smoothstep(0.16, 0.1, length(f - o - vec2(0.03, -0.05))) * (1.0 - stone) * 0.4;
+    c = mix(c, mix(vec3(0.12, 0.1, 0.08), vec3(0.22, 0.19, 0.15), smoothstep(0.08, -0.06, f.y - o.y)), stone);
+    // the odd tuft of grass that survived the trampling
+    float tuft = smoothstep(0.78, 0.86, noise(p * 0.7 + 60.0)) * smoothstep(0.35, 0.7, noise(vec2(sp.x * 2.5, sp.y * 9.0)));
+    c = mix(c, vec3(0.07, 0.1, 0.025), tuft * 0.8);
+    return c;
+  }
+  vec3 grass(vec2 p, float g, float t) {
+    // broad areas of lush, mid and straw-dry grass
+    float patchA = fbm3(p * 0.035), patchB = fbm3(p * 0.11 + 7.0);
+    vec3 c = mix(vec3(0.055, 0.085, 0.018), vec3(0.13, 0.15, 0.035), smoothstep(0.3, 0.72, patchA));
+    c = mix(c, vec3(0.27, 0.22, 0.075), smoothstep(0.6, 0.82, patchB) * 0.75);
+    // blades: noise stretched along the wind, swaying a little where a gust is passing
+    vec2 d = WIND, nrm = vec2(-WIND.y, WIND.x);
+    vec2 sp = vec2(dot(p, d), dot(p, nrm));
+    sp.y += sin(t * 2.1 + sp.x * 0.6) * 0.05 * g;
+    float s1 = noise(vec2(sp.x * 0.55, sp.y * 3.4));
+    float s2 = noise(vec2(sp.x * 1.4, sp.y * 8.5) + 11.0);
+    #ifdef LOW_DETAIL
+    float strokes = s1;
+    #else
+    float strokes = s1 * 0.55 + s2 * 0.45;
+    #endif
+    c *= 0.68 + 0.6 * strokes;
+    // sunlit tips where strokes crest
+    c = mix(c, c * 1.25 + vec3(0.045, 0.04, 0.008), smoothstep(0.68, 0.95, strokes) * 0.5);
+    // a gust lays the grass over and shows its paler side
+    c = mix(c, c * 1.3 + vec3(0.06, 0.06, 0.025), g * 0.5);
+    return c;
+  }
+  void main() {
+    vec2 p = vWorld.xz;
+    holes(p);
+    float t = uTime;
+
+    // the clearing nearest this point: a warped box, a little larger than the mat; a lost mat is grown over
+    // (at the mat's edge, as the ritual cracks are: in a duel the mats are only ~1.3 apart, and a strip of meadow
+    // between them keeps them two clearings)
+    vec2 pw = p + (vec2(fbm3(p * 0.19 + 11.0), fbm3(p * 0.19 + 27.0)) - 0.5) * 1.1;
+    float s = 1e3;
+    int owner = 0;
+    float regrow = noise(p * 0.45 + 30.0) * 0.8 + noise(p * 1.7) * 0.2;
+    for (int i = 0; i < 4; i++) {
+      if (i >= uMatCount) break;
+      float d = matShape(p, pw, i, 1.6, 2.2, fbm3(p * 0.09 + 3.0)) + 0.15;
+      // grass returning across a lost clearing, patch by patch
+      d = mix(d, 6.0, smoothstep(regrow - 0.08, regrow + 0.08, uMatLost[i] * 1.2 - 0.1));
+      if (d < s) { s = d; owner = i; }
+    }
+
+    float g = gust(p, t);
+    vec3 col = grass(p, g, t);
+
+    // the clearing: a ragged edge, worn short grass creeping in near it
+    float rag = (noise(p * 0.8) - 0.5) * 0.7 + (noise(p * 2.9) - 0.5) * 0.35;
+    float bare = smoothstep(0.3, -0.3, s + rag);
+    if (bare > 0.0) {
+      vec3 dirt = earth(p);
+      float creep = smoothstep(0.7, 0.85, fbm3(p * 0.3 + 40.0) * 0.8 + smoothstep(-2.5, 0.0, s) * 0.35);
+      vec3 shortGrass = mix(vec3(0.05, 0.075, 0.018), vec3(0.11, 0.13, 0.035), noise(p * 3.0)) * (0.8 + 0.4 * noise(p * 9.0));
+      dirt = mix(dirt, shortGrass, creep * 0.75);
+      col = mix(col, dirt, bare);
+    }
+
+    // the fringe: clover leaves and flowers along the clearing's edge (just outside it, reaching a little in)
+    float band = smoothstep(2.2, 0.3, s) * smoothstep(-1.0, -0.05, s);
+    float clover = smoothstep(0.52, 0.7, noise(p * 1.8 + 3.0) * 0.7 + noise(p * 6.0) * 0.3) * band;
+    col = mix(col, vec3(0.05, 0.14, 0.03) * (0.75 + 0.6 * noise(p * 8.0)), clover * 0.85);
+    // tall grass shades the earth beside it
+    col *= 1.0 - smoothstep(1.4, 0.0, abs(s - 0.5)) * 0.22 * (1.0 - bare * 0.4);
+
+    // flowers: a bloom in some cells of a fine grid, dense on the fringe and in wildflower patches, sparse elsewhere
+    float wild = smoothstep(0.64, 0.8, fbm3(p * 0.065 + 20.0));
+    vec2 cell = floor(p * 2.3), f = fract(p * 2.3) - 0.5;
+    float h = hash(cell);
+    vec2 o = (vec2(hash(cell + 7.1), hash(cell + 3.3)) - 0.5) * 0.55;
+    float r = length(f - o);
+    float density = band * 0.2 + wild * 0.4 + 0.006;
+    float bloom = smoothstep(0.17, 0.1, r) * step(h, density) * (1.0 - bare * 0.85);
+    float k = hash(cell + 13.0);
+    // wild colours: purple, yellow, white, blue, red; on the fringe, the commander's colours
+    vec3 wildCol = k < 0.3 ? vec3(0.45, 0.16, 0.6) : k < 0.55 ? vec3(0.85, 0.62, 0.05) : k < 0.75 ? vec3(0.85, 0.85, 0.8) : k < 0.92 ? vec3(0.18, 0.3, 0.85) : vec3(0.75, 0.1, 0.06);
+    vec3 fringeCol = k < 0.45 ? vec3(0.85, 0.85, 0.8) : k < 0.7 ? vec3(0.85, 0.62, 0.05) : identity(owner, k * 3.0, wildCol) * 0.85;
+    vec3 fc = band > 0.3 ? fringeCol : wildCol;
+    col = mix(col, fc * (0.75 + 0.35 * smoothstep(0.17, 0.0, r)), bloom);
+    col = mix(col, vec3(0.9, 0.7, 0.15), smoothstep(0.05, 0.02, r) * bloom * 0.8);
+    // dandelion clocks, rare white puffs out in the long grass
+    vec2 c2 = floor(p * 0.9), f2 = fract(p * 0.9) - 0.5;
+    float puff = step(hash(c2 + 31.0), 0.012) * smoothstep(0.16, 0.08, length(f2 - (vec2(hash(c2 + 1.7), hash(c2 + 9.2)) - 0.5) * 0.5)) * (1.0 - bare) * (1.0 - band);
+    col = mix(col, vec3(0.8, 0.82, 0.78), puff * 0.85);
+
+    // clouds drifting over: slow shadows sliding across the whole field
+    float cloud = smoothstep(0.42, 0.72, fbm3(p * 0.016 + vec2(t * 0.011, t * 0.004)));
+    col *= 1.0 - cloud * 0.22;
+    // a warm sunlit middle, the far field hazier
+    col *= 0.88 + 0.22 * exp(-dot(p * vec2(0.02, 0.03), p * vec2(0.02, 0.03)));
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+/**
+ * The shoals. Each mat is a sandbar (a warped box, larger than the mat, so its shore stays clear of the cards); the
+ * sea deepens away from them from pale turquoise to blue, with reef and weed on the darker floor. Its surface is a
+ * few wave trains whose slopes light it (sun glints, which bloom) and bend the view of the floor, with caustics
+ * playing over the sand beneath. At every shore the water laps up and back, wetting the sand and leaving foam, with
+ * a second line of foam drifting out. A lost sandbar sinks under the tide.
+ */
+const SHOALS_MAIN = /* glsl */ `
+  vec3 sand(vec2 p) {
+    float n = fbm3(p * 0.18);
+    vec3 c = mix(vec3(0.42, 0.32, 0.18), vec3(0.56, 0.44, 0.26), n);
+    // ripple marks left by the tide
+    vec2 q = p + (vec2(noise(p * 0.25), noise(p * 0.25 + 4.0)) - 0.5) * 4.0;
+    c *= 0.93 + 0.07 * sin(dot(q, vec2(0.38, 0.92)) * 3.4 + noise(p * 0.7) * 3.0);
+    c *= 0.9 + 0.14 * noise(p * 7.0);
+    // shells and pebbles, few and small
+    vec2 cell = floor(p * 1.3), f = fract(p * 1.3) - 0.5;
+    vec2 o = (vec2(hash(cell + 2.3), hash(cell + 8.1)) - 0.5) * 0.5;
+    float shell = step(hash(cell + 5.5), 0.05) * smoothstep(0.1, 0.06, length(f - o));
+    vec3 sc = hash(cell + 9.9) < 0.5 ? vec3(0.62, 0.42, 0.36) : vec3(0.7, 0.66, 0.6);
+    return mix(c, sc, shell * 0.8);
+  }
+  float caustic(vec2 p, float t) {
+    // light focused by the moving surface: bright ridges where two drifting noise fields cross, a net of
+    // threads that crawls over the floor (a second, finer net on high detail)
+    float a = noise(p + vec2(t * 0.42, t * 0.31));
+    float b = noise(p * 1.27 - vec2(t * 0.36, -t * 0.22) + 5.3);
+    float c = pow(1.0 - abs(a - b), 14.0);
+    #ifndef LOW_DETAIL
+    float a2 = noise(p * 2.1 + vec2(-t * 0.5, t * 0.4) + 9.1);
+    float b2 = noise(p * 2.6 + vec2(t * 0.45, t * 0.33) + 2.7);
+    c = c * 0.75 + pow(1.0 - abs(a2 - b2), 16.0) * 0.45;
+    #endif
+    return c;
+  }
+  void main() {
+    vec2 p = vWorld.xz;
+    holes(p);
+    float t = uTime;
+
+    // the nearest sandbar's shore (negative on the sand); a lost one sinks
+    // (the shore runs along the mat's edge, its wander kept small enough that a channel of water always parts
+    // two mats, which in a duel lie only ~1.3 apart)
+    vec2 pw = p + (vec2(fbm3(p * 0.11 + 11.0), fbm3(p * 0.11 + 27.0)) - 0.5) * 1.3 + (vec2(noise(p * 0.55), noise(p * 0.55 + 5.0)) - 0.5) * 0.35;
+    float s = 1e3;
+    int owner = 0;
+    for (int i = 0; i < 4; i++) {
+      if (i >= uMatCount) break;
+      float d = matShape(p, pw, i, 2.6, 4.5, fbm3(p * 0.07 + 3.0)) + 0.25 + uMatLost[i] * 7.0;
+      if (d < s) { s = d; owner = i; }
+    }
+    // little sand islets out in the open water, kept well away from the mats
+    float islet = (0.8 - fbm3(p * 0.045 + 50.0)) * 60.0;
+    s = min(s, max(islet, 9.0 - s));
+
+    // the surface: wave trains whose slopes light it and bend the floor seen through it
+    vec2 grad = vec2(0.0);
+    vec2 d1 = vec2(0.8, 0.6), d2 = vec2(-0.45, 0.89), d3 = vec2(0.97, -0.24);
+    grad += d1 * cos(dot(p, d1) * 0.9 + t * 1.1) * 0.9 * 0.08;
+    grad += d2 * cos(dot(p, d2) * 1.6 - t * 1.4) * 1.6 * 0.035;
+    grad += d3 * cos(dot(p, d3) * 2.9 + t * 1.9) * 2.9 * 0.012;
+    #ifndef LOW_DETAIL
+    float e = 0.15;
+    float n0 = noise(p * 1.3 + vec2(t * 0.35, -t * 0.22));
+    grad += vec2(noise(p * 1.3 + vec2(t * 0.35 + e * 1.3, -t * 0.22)) - n0, noise(p * 1.3 + vec2(t * 0.35, -t * 0.22 + e * 1.3)) - n0) / e * 0.06;
+    #endif
+    vec3 nrm = normalize(vec3(-grad.x, 1.0, -grad.y));
+
+    float depth = clamp(s / 13.0, 0.0, 1.0);
+    vec2 bp = p + grad * 1.4 * (0.2 + depth);
+    // the floor below: sand shelving down to darker ground, reefs and weed in the middle depths
+    vec3 bed = sand(bp) * mix(1.0, 0.5, smoothstep(0.0, 0.5, depth));
+    float reef = smoothstep(0.6, 0.72, fbm3(bp * 0.16 + 70.0)) * smoothstep(0.15, 0.4, depth);
+    vec3 reefCol = identity(owner, hash(floor(bp * 0.5)), mix(vec3(0.35, 0.12, 0.4), vec3(0.08, 0.3, 0.26), noise(bp * 0.8)));
+    bed = mix(bed, reefCol * (0.4 + 0.5 * noise(bp * 3.0)), reef * 0.85);
+    float weed = smoothstep(0.66, 0.72, noise(bp * 0.5 + 90.0)) * smoothstep(0.12, 0.25, depth) * smoothstep(0.55, 0.35, depth) * (0.6 + 0.4 * noise(bp * 4.0 + vec2(sin(t * 0.8), 0.0)));
+    bed = mix(bed, vec3(0.03, 0.12, 0.05), weed * 0.45);
+
+    // the water over it: clear and pale in the shallows, blue as it deepens
+    vec3 shallow = vec3(0.015, 0.3, 0.3), mid = vec3(0.004, 0.13, 0.25), deep = vec3(0.002, 0.04, 0.14);
+    vec3 wcol = mix(shallow, mid, smoothstep(0.0, 0.45, depth));
+    wcol = mix(wcol, deep, smoothstep(0.45, 1.0, depth));
+    float clarity = exp(-depth * 3.0);
+    // seen through clear shallow water the sand turns turquoise: red is the first light the water takes
+    vec3 water = mix(wcol, bed * vec3(0.1, 0.62, 0.6), clarity * 0.8);
+    water += caustic(bp * 0.9, t) * (0.08 + clarity) * vec3(0.11, 0.25, 0.21) * smoothstep(0.8, 0.15, depth);
+    // sun glints off the wave slopes, and a little sky at the grazing angles
+    vec3 view = normalize(cameraPosition - vWorld);
+    vec3 sun = normalize(vec3(-0.35, 0.85, 0.4));
+    float spec = pow(max(dot(nrm, normalize(sun + view)), 0.0), 900.0);
+    water += vec3(1.0, 0.97, 0.9) * spec * 2.5;
+    water += vec3(0.05, 0.12, 0.16) * pow(1.0 - max(dot(nrm, view), 0.0), 3.0);
+
+    // the shore: water lapping up the sand and back, wet sand behind it, foam at its edge and drifting out
+    float lap = 0.3 + 0.38 * sin(t * 0.55 + noise(p * 0.12) * 6.28);
+    float wl = s + lap;                    // > 0: under water
+    vec3 beach = sand(p);
+    // washed up along the shore: weed in dark green tangles, a bleached stick of driftwood now and then
+    float shore = smoothstep(-3.0, -0.8, s) * smoothstep(0.2, -0.6, s);
+    vec2 wc = floor(p * 0.7), wf = fract(p * 0.7) - 0.5;
+    vec2 wo = (vec2(hash(wc + 4.0), hash(wc + 6.0)) - 0.5) * 0.5;
+    float wrack = step(hash(wc + 12.0), 0.22) * smoothstep(0.22, 0.1, length((wf - wo) * vec2(1.0, 2.2))) * (0.6 + 0.4 * noise(p * 9.0)) * shore;
+    beach = mix(beach, vec3(0.05, 0.1, 0.035), wrack * 0.75);
+    vec2 dc = floor(p * 0.25), df = fract(p * 0.25) - 0.5;
+    float ang = hash(dc + 1.0) * 3.14;
+    vec2 dl = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * (df - (vec2(hash(dc + 2.0), hash(dc + 3.0)) - 0.5) * 0.4);
+    float drift = step(hash(dc + 7.0), 0.18) * smoothstep(0.05, 0.02, abs(dl.y)) * smoothstep(0.32, 0.26, abs(dl.x)) * smoothstep(-3.5, -1.0, s) * step(s, -0.4);
+    beach = mix(beach, mix(vec3(0.36, 0.3, 0.22), vec3(0.2, 0.15, 0.1), smoothstep(-0.02, 0.04, dl.y)), drift);
+    beach *= 1.0 - smoothstep(-1.8, 0.0, s + lap * 0.5) * 0.32;     // wet sand near the water
+    beach *= 1.0 - smoothstep(0.0, -0.3, wl - 0.0) * 0.0;
+    vec3 col = mix(beach, water, smoothstep(-0.06, 0.06, wl));
+    // a thin sheet of water running up over the sand shows lighter
+    col = mix(col, beach * vec3(0.75, 0.9, 0.9), smoothstep(-0.5, 0.0, wl) * smoothstep(0.06, -0.06, wl) * 0.5);
+    float lace = smoothstep(0.32, 0.62, noise(p * 2.4 - vec2(t * 0.15, 0.0)) * 0.7 + noise(p * 6.5 + t * 0.2) * 0.3);
+    float foam = smoothstep(0.22, 0.0, abs(wl - 0.06)) * (0.55 + 0.45 * lace);
+    float out1 = fract(t * 0.07 + noise(p * 0.2) * 0.25);
+    float lace2 = smoothstep(0.5, 0.75, noise(p * 1.7 + vec2(0.0, t * 0.1)));
+    foam += smoothstep(0.14, 0.0, abs(s - 0.35 - out1 * 2.6)) * (1.0 - out1) * lace2 * 0.45;
+    foam *= smoothstep(9.0, 2.0, s);
+    col = mix(col, vec3(0.86, 0.9, 0.9), clamp(foam, 0.0, 1.0) * 0.9);
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
+/** The full fragment shader for an environment's floor. ringV: where the ritual painting's ring sits (Stage). */
+export function floorFragment(id: EnvId, ringV: number): string {
+  const main = id === 'meadow' ? MEADOW_MAIN : id === 'shoals' ? SHOALS_MAIN : ritualMain(ringV.toFixed(3));
+  return PRELUDE + main;
+}

@@ -13,8 +13,11 @@ export type Resolution = 'high' | 'standard';
 export type StackHold = '0' | '1' | '2' | '3';
 
 export type OnOff = 'on' | 'off';
+/** the battlefield's surroundings (scene/environments.ts) */
+export type Environment = 'ritual' | 'meadow' | 'shoals';
 
 export interface Settings {
+  environment: Environment;
   frameRate: FrameRate;
   particles: ParticleLevel;
   floorDetail: FloorDetail;
@@ -35,10 +38,11 @@ export interface Settings {
   attackCount: OnOff;
 }
 
-export const DEFAULT_SETTINGS: Settings = { frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on' };
+export const DEFAULT_SETTINGS: Settings = { environment: 'ritual', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on' };
 
 const STORE_KEY = 'mtgclownfish.settings';
 const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
+  environment: ['ritual', 'meadow', 'shoals'],
   frameRate: ['auto', '30', '60', 'max'],
   particles: ['full', 'reduced', 'off'],
   floorDetail: ['high', 'low'],
