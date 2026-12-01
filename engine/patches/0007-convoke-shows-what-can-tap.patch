@@ -1,0 +1,28 @@
+diff --git a/forge-gui/src/main/java/forge/gamemodes/match/input/InputSelectCardsForConvokeOrImprovise.java b/forge-gui/src/main/java/forge/gamemodes/match/input/InputSelectCardsForConvokeOrImprovise.java
+index 3b3ab418d2e..def2dadfe49 100644
+--- a/forge-gui/src/main/java/forge/gamemodes/match/input/InputSelectCardsForConvokeOrImprovise.java
++++ b/forge-gui/src/main/java/forge/gamemodes/match/input/InputSelectCardsForConvokeOrImprovise.java
+@@ -125,6 +125,23 @@ public final class InputSelectCardsForConvokeOrImprovise extends InputSelectMany
+         return true;
+     }
+ 
++    /**
++     * What can be tapped (the untapped creatures or artifacts offered) and what's tapped so far, so a UI can light
++     * them up; the default (InputSelectManyBase) names only a selection this input doesn't keep, so nothing showed.
++     */
++    @Override
++    protected forge.gamemodes.match.Selection getSelection() {
++        final List<forge.game.card.CardView> cards = new java.util.ArrayList<>();
++        for (final Card c : availableCards) {
++            cards.add(c.getView());
++        }
++        final List<forge.trackable.TrackableObject> chosen = new java.util.ArrayList<>();
++        for (final Card c : chosenCards.keySet()) {
++            chosen.add(c.getView());
++        }
++        return new forge.gamemodes.match.Selection(cards, 0, cards.size(), List.of(), chosen, List.of());
++    }
++
+     @Override
+     public String getActivateAction(final Card card) {
+         if (availableCards.contains(card)) {

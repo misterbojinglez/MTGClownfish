@@ -16,7 +16,7 @@ bridge/    Java WebSocket bridge: runs Forge headless, sends JSON state/prompts,
 engine/    forge/ is a plain clone of Card-Forge/forge (git-ignored). patches/ holds our fixes to Forge itself
 relay/     Cloudflare Worker + Durable Object per lobby: lobby codes, message passing, serves the web client
 desktop/   Electron shell: starts the bridge hidden (bundled Java), shows the game, stops the engine on quit
-scripts/   build-engine.sh, package.sh, play.sh (dev), smoke-test.mjs
+scripts/   build-engine.sh, package.sh, play.sh (dev), smoke-test.mjs, keyword-test.mjs (+ keyword-cases.mjs)
 docs/      this file, arena-reference.md (camera/layout measurements from Arena)
 ```
 
@@ -27,6 +27,7 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
 | Build Forge + bridge (also applies `engine/patches/*.patch`) | `scripts/build-engine.sh` |
 | Dev: bridge + Vite client in the browser | `scripts/play.sh` (bridge on ws 7777, client on 5173) |
 | Headless full game | `node scripts/smoke-test.mjs commander 4` (needs a running bridge on 7777) |
+| Keyword suite (~125 cases, ~20 min) | `node scripts/keyword-test.mjs 7791 [name regex]` (a `-Dbridge.dev=true` bridge on its own port) |
 | Desktop packages (zips into `dist/`) | `scripts/package.sh` for all three; `scripts/package.sh mac-apple-silicon` (or `mac-intel`, `windows`) for some. Must run on an Apple Silicon Mac |
 | Client type check / build | `cd client && npx tsc --noEmit && npx vite build` |
 
@@ -46,7 +47,23 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   - `0002-baron-helmut-zemo-copies-this-activation.patch`: card script, `Defined$ ExiledCards` (only this
     activation's exiled cards, as they are in exile; `Exiled` is the pre-move LKI and gets dropped by PlayEffect,
     `ExiledWith` is every card ever exiled with Zemo).
+  - `0003`–`0006`: Nauctis previews, the AI threat judge (removal/counter priorities), keyword-only tricks need a
+    reason, Equipment stays put (see each patch's header comments).
+  - `0007-convoke-shows-what-can-tap.patch`: the convoke/improvise/waterbend prompt names the creatures or
+    artifacts it can tap (and those tapped so far) in its Selection, so the table lights them up; it named none.
+  - `0008-auto-pays-emerge-and-offering.patch`: Auto (and so the client's auto-pay) pays what an emerge or offering
+    spell still costs. Working out the Auto plan, a test payment, reset the chosen creature on the spell, and Auto
+    then refused to pay ("nothing was chosen"), leaving the last mana to tap by hand.
   Prefer fixing in the bridge when possible; patch Forge only for bugs the bridge can't reach from outside.
+- **Keyword suite** (`scripts/keyword-test.mjs`, cases in `keyword-cases.mjs`): each case sets up a board with
+  `devState`, plays the keyword out as the client would (clicks carrying the prompt number, Auto payment, dialogs
+  answered by regex) and checks life, zones, counters or what was offered. Things that bit while writing it:
+  - Updates carry only changed cards, and a new board drops old ones without a word: trust the players' zone lists.
+  - A board set up mid-turn keeps the turn's history (cards drawn, spells cast: storm, miracle), and
+    `removesummoningsickness` also clears it on cards in hand. Cases that need a fresh turn set up the AI's end step
+    and pass into the next turn.
+  - Forge passes priority by itself when the player has nothing to do, carrying the game on (the AI recasting what
+    a case bounced): every board gets a Tormod's Crypt so the player always could act.
 - **Packaging gotcha.** A Finder window open on `dist/` writes `.DS_Store` files back while folders are being
   deleted. `package.sh` retries the deletion, but closing that window avoids the problem.
 - **Rebuilding for the user:** "rebuild" means the Apple Silicon app only (`scripts/package.sh mac-apple-silicon`).

@@ -450,7 +450,7 @@ export class CardObject {
       g.strokeStyle = 'rgba(0,0,0,0.55)';
       g.stroke();
       g.fillStyle = icon.fg;
-      g.font = `800 ${icon.glyph.length > 1 ? 15 : 21}px ${CANVAS_FONT}`;
+      g.font = `800 ${icon.glyph.length > 2 ? 12 : icon.glyph.length > 1 ? 15 : 21}px ${CANVAS_FONT}`;
       g.textAlign = 'center';
       g.fillText(icon.glyph, left + 17, 58);
       g.textAlign = 'left';
@@ -678,6 +678,13 @@ const KEYWORD_ICONS: Record<string, KeywordIcon> = {
   Reach: { glyph: '↟', bg: '#3f7d4e', fg: '#fff' },
   Menace: { glyph: '‼', bg: '#7a1d1d', fg: '#fff' },
   Hexproof: { glyph: '◈', bg: '#2f6fb0', fg: '#fff' },
+  Shroud: { glyph: '◍', bg: '#4b5a6e', fg: '#fff' },
+  Ward: { glyph: '⊕', bg: '#2b8fa3', fg: '#fff' },
+  Protection: { glyph: 'PRO', bg: '#e9e2cf', fg: '#2a2418' },
+  Infect: { glyph: '☣', bg: '#2e3b1c', fg: '#b8f05a' },
+  Wither: { glyph: '-1', bg: '#4a3a52', fg: '#f0e0ff' },
+  Persist: { glyph: '↺', bg: '#3d2f5c', fg: '#e8dcff' },
+  Undying: { glyph: '↻', bg: '#5c2f2f', fg: '#ffe0d8' },
   Indestructible: { glyph: '◆', bg: '#9aa0aa', fg: '#1a1d22' },
   Defender: { glyph: '▣', bg: '#6c6255', fg: '#fff' },
   // prepared (Strixhaven): its spell is ready to cast — click the card

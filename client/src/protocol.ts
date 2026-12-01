@@ -229,6 +229,8 @@ export interface ChoiceOption {
 export interface RequestMsg {
   type: 'request';
   id: number;
+  /** a cost's cards: all of them (max), or none to back out */
+  allOrNone?: boolean;
   kind: 'choose' | 'reveal' | 'order' | 'confirm' | 'input' | 'distribute' | 'piles' | 'place' | 'modes' | 'number' | 'mana';
   /** mana: a wheel of the mana one source can make, at that source (card); answered an option's index, or null
    * when backed out of (only when cancellable) */

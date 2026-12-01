@@ -505,7 +505,12 @@ public final class Serializer {
         forge.game.keyword.Keyword.HASTE, forge.game.keyword.Keyword.VIGILANCE, forge.game.keyword.Keyword.TRAMPLE,
         forge.game.keyword.Keyword.DEATHTOUCH, forge.game.keyword.Keyword.LIFELINK, forge.game.keyword.Keyword.FIRST_STRIKE,
         forge.game.keyword.Keyword.DOUBLE_STRIKE, forge.game.keyword.Keyword.REACH, forge.game.keyword.Keyword.MENACE,
-        forge.game.keyword.Keyword.HEXPROOF, forge.game.keyword.Keyword.INDESTRUCTIBLE, forge.game.keyword.Keyword.DEFENDER,
+        forge.game.keyword.Keyword.HEXPROOF, forge.game.keyword.Keyword.SHROUD, forge.game.keyword.Keyword.WARD,
+        forge.game.keyword.Keyword.PROTECTION, forge.game.keyword.Keyword.INDESTRUCTIBLE, forge.game.keyword.Keyword.DEFENDER,
+        // damage that sticks, and coming back: what an opponent weighs before blocking or removing it (often granted, so
+        // not in the card's printed text)
+        forge.game.keyword.Keyword.INFECT, forge.game.keyword.Keyword.WITHER, forge.game.keyword.Keyword.PERSIST,
+        forge.game.keyword.Keyword.UNDYING,
     };
 
     private static final java.util.Map<String, String[]> tokenPrints = new java.util.concurrent.ConcurrentHashMap<>();

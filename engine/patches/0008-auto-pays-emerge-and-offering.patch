@@ -1,0 +1,41 @@
+diff --git a/forge-gui/src/main/java/forge/gamemodes/match/input/InputPayMana.java b/forge-gui/src/main/java/forge/gamemodes/match/input/InputPayMana.java
+index 2e1772abe1f..a74b260c60f 100644
+--- a/forge-gui/src/main/java/forge/gamemodes/match/input/InputPayMana.java
++++ b/forge-gui/src/main/java/forge/gamemodes/match/input/InputPayMana.java
+@@ -49,6 +49,8 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+     private boolean autoPayManaSourcesKnown = false;
+ 
+     private boolean locked = false;
++    private final forge.game.card.Card emergeChosen;
++    private final forge.game.card.Card offeringChosen;
+ 
+     protected InputPayMana(final PlayerControllerHuman controller, final SpellAbility saPaidFor0, final Player player0, final boolean effect) {
+         super(controller);
+@@ -56,6 +58,10 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+         game = player.getGame();
+         saPaidFor = saPaidFor0;
+         this.effect = effect;
++        // the creature chosen for emerge / offering, as it was when payment began: working out the Auto plan (a test
++        // payment) resets them on the spell, and Auto then refused to pay at all ("nothing was chosen")
++        emergeChosen = saPaidFor.isEmerge() ? saPaidFor.getSacrificedAsEmerge() : null;
++        offeringChosen = saPaidFor.isOffering() ? saPaidFor.getSacrificedAsOffering() : null;
+ 
+         //if player is floating mana, show mana pool to make it easier to use that mana
+         wasFloatingMana = !player.getManaPool().isEmpty();
+@@ -394,7 +400,15 @@ public abstract class InputPayMana extends InputSyncronizedBase {
+         if (supportAutoPay() && !locked) { //prevent AI taking over from double-clicking Auto
+             locked = true;
+             //use AI utility to automatically pay mana cost if possible
+-            final Runnable proc = () -> ComputerUtilMana.payManaCost(manaCost, saPaidFor, player, effect);
++            final Runnable proc = () -> {
++                if (emergeChosen != null && saPaidFor.getSacrificedAsEmerge() == null) {
++                    saPaidFor.setSacrificedAsEmerge(emergeChosen);
++                }
++                if (offeringChosen != null && saPaidFor.getSacrificedAsOffering() == null) {
++                    saPaidFor.setSacrificedAsOffering(offeringChosen);
++                }
++                ComputerUtilMana.payManaCost(manaCost, saPaidFor, player, effect);
++            };
+             //must run in game thread as certain payment actions can only be automated there
+             game.getAction().invoke(() -> {
+                 runAsAi(proc);

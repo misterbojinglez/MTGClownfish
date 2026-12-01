@@ -1809,6 +1809,9 @@ export class Hud {
     const n = options.length;
     let min = req.min ?? 1;
     let max = req.max ?? 1;
+    // a cost's cards: all of them, or none to back out (fewer would call the spell off)
+    const allOrNone = !!req.allOrNone && !reveal && !ordering;
+    if (allOrNone) min = max = Math.min(max, options.length - (req.disabled?.length ?? 0));
     if (ordering) {
       // Forge passes how many may stay behind; a negative bound means "no limit" (e.g. scry: any number
       // to the bottom), while 0/0 means every option must be placed in order
@@ -1919,8 +1922,8 @@ export class Hud {
 
     const answered = (order: number[]): unknown => (req.canRemember ? { order, remember } : order);
     const row = h('div', 'modal-buttons');
-    if (!reveal && min === 0 && max >= 1) {
-      const skip = h('button', 'sub-btn wide', 'None');
+    if (!reveal && ((min === 0 && max >= 1) || allOrNone)) {
+      const skip = h('button', 'sub-btn wide', allOrNone ? "Don't pay" : 'None');
       skip.onclick = () => done([]);
       row.append(skip);
     }

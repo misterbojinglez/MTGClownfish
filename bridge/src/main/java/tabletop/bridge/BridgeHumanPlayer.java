@@ -790,6 +790,25 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
             return false;
         }
 
+        /**
+         * Cards for a cost (Escape's "exile eight other cards from your graveyard", Delve aside): Forge asks for none up
+         * to all of them, since a cost that's being cast may be backed out of, but fewer than all of them calls the spell
+         * off without a word. The dialog says so: all of them, or none to back out.
+         */
+        @Override
+        public java.util.List<forge.game.card.Card> chooseCardsForZoneChange(final forge.game.zone.ZoneType destination, final java.util.List<forge.game.zone.ZoneType> origin,
+                final SpellAbility sa, final CardCollection fetchList, final int min, final int max, final forge.game.player.DelayedReveal delayedReveal,
+                final String selectPrompt, final Player decider) {
+            final boolean cost = min == 0 && max > 1 && StackWalker.getInstance().walk(frames -> frames.limit(12)
+                    .anyMatch(f -> f.getClassName().equals("forge.player.HumanCostDecision")));
+            if (cost) SocketGuiGame.ALL_OR_NONE.set(true);
+            try {
+                return super.chooseCardsForZoneChange(destination, origin, sa, fetchList, min, max, delayedReveal, selectPrompt, decider);
+            } finally {
+                if (cost) SocketGuiGame.ALL_OR_NONE.remove();
+            }
+        }
+
         /** An opponent's hand you choose from: all of it in one dialog, what can't be chosen dimmed. */
         @Override
         public forge.game.card.CardCollectionView chooseCardsToDiscardFrom(final Player p, final SpellAbility sa, final CardCollection valid, final int min, final int max,

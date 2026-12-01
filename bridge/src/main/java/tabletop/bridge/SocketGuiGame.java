@@ -1102,6 +1102,9 @@ public class SocketGuiGame extends AbstractGuiGame {
         return out;
     }
 
+    /** set while a cost's cards are being chosen (see BridgeHumanPlayer.chooseCardsForZoneChange) */
+    static final ThreadLocal<Boolean> ALL_OR_NONE = new ThreadLocal<>();
+
     private <T> List<T> pick(final String message, final int min, final int max, final List<T> choices, final FSerializableFunction<T, String> display, final CardView card) {
         // a run of whole numbers is set on a stepper rather than picked from a list
         if (max == 1 && min == 1 && choices.size() > 3 && choices.get(0) instanceof Integer lo && choices.get(choices.size() - 1) instanceof Integer hi
@@ -1115,6 +1118,11 @@ public class SocketGuiGame extends AbstractGuiGame {
         req.addProperty("max", max);
         req.addProperty("card", card == null ? null : card.getId());
         req.add("options", options(choices, display));
+        // a cost's cards ("exile eight other cards from your graveyard"): Forge asks for 0..N, but anything short of
+        // N calls the whole spell off, so it's all of them or none (backing out)
+        if (min == 0 && max > 1 && Boolean.TRUE.equals(ALL_OR_NONE.get())) {
+            req.addProperty("allOrNone", true);
+        }
         final List<T> out = new ArrayList<>();
         for (final int i : indices(ask("choose", req))) {
             if (i >= 0 && i < choices.size()) {
