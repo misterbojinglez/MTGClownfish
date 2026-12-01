@@ -207,6 +207,8 @@ public class SocketGuiGame extends AbstractGuiGame {
         state.add("cards", changed);
 
         final JsonObject promptOut = prompt.deepCopy();
+        // the input the buttons (and the life payment) were last set for
+        final JsonElement buttonsFor = promptOut.get("inputId");
         promptOut.add("source", resolvingSource());
         // always the input Forge holds right now, so the client can never be stuck answering an old one
         promptOut.addProperty("inputId", currentInputId());
@@ -216,6 +218,16 @@ public class SocketGuiGame extends AbstractGuiGame {
         // resting on it, took the next spell's click for a click during payment and didn't auto-pay
         // (none, between inputs: nothing is being asked, least of all a payment)
         promptOut.addProperty("input", currentInputName());
+        // ...but the buttons and the life payment are still the last input's until the new one shows its own
+        // (a payment prompt carrying the priority prompt's live OK and no life option looked like a plain
+        // payment to auto-pay, which tapped every land for K'rrik instead of offering to pay life): nothing to
+        // press until then
+        if (buttonsFor == null || !buttonsFor.isJsonPrimitive() || buttonsFor.getAsInt() != promptOut.get("inputId").getAsInt()) {
+            for (final String b : new String[] {"ok", "cancel"}) {
+                if (promptOut.has(b) && promptOut.get(b).isJsonObject()) promptOut.getAsJsonObject(b).addProperty("enabled", false);
+            }
+            promptOut.remove("lifePay");
+        }
         if (getGameController() instanceof forge.player.PlayerControllerHuman pch) {
             // Pass Turn is in effect (the button offers to take it back), and whether what's being aimed would hurt
             promptOut.addProperty("passing", pch.getYieldController().isYieldActive());

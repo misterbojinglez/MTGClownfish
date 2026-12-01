@@ -427,6 +427,9 @@ function maybeAutoPay(msg: UpdateMsg): void {
   }
   autoPayMovedOn = true;
   if (p.input?.startsWith('InputPayMana')) {
+    // the payment's own buttons (Forge's Auto), not ones left from the prompt before it, which come without
+    // the life payment and would have Phyrexian mana tapped for without asking
+    if (p.ok.label !== 'Auto') return;
     autoPayUntil = 0;
     // Phyrexian mana: mana or life is the player's choice (Auto, or the Pay 2 life button)
     if (p.lifePay) return;
