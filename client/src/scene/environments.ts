@@ -8,8 +8,9 @@
 //           rippling, glinting and throwing caustics on the sand beneath; rock formations, seagrass beds and fish
 //           swimming under the surface (ShoalsLife).
 // Every environment's floor is one fragment shader over the same uniforms (Stage.buildTable), worked out from the
-// mats' world boxes, so it fits any seat arrangement. uMatLost[i] (0..1) is mat i's defeat: for now the meadow
-// grows back over a lost clearing and the tide covers a lost sandbar (the ritual mat collapses into magma instead).
+// mats' world boxes, so it fits any seat arrangement. uMatLost[i] (0..1) is mat i's defeat: the meadow grows back
+// over a lost clearing once vines have dragged the board under (vines.ts), the tide covers a lost sandbar (a stand-in),
+// and the ritual mat collapses into magma instead.
 
 export type EnvId = 'ritual' | 'meadow' | 'shoals';
 

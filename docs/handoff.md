@@ -61,8 +61,11 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   (a strip of meadow parts duel mats, ~1.3 apart), clover and flower fringe in commander colours, wind-swept grass
   (`WIND_GLSL` gusts shared with the 3D blades in `meadowGrass.ts`), cloud shadows. Shoals: sandbars with lapping
   foam, turquoise-to-blue depth, caustics, sun glints. Mat outlines go through `matShape` (rounded, wandering only
-  where no other mat is near). Defeat in meadow/shoals is a stand-in (grown over / under the tide, cards dissolve in
-  the environment's colour); the ritual mat still collapses (Collapse).
+  where no other mat is near). Defeat in the meadow: grasping vines (`scene/vines.ts`, from `Table.overgrown`)
+  burst from the soil beside every card and the library, rear, coil along it (a helix round its long axis; the floor
+  hides the turns below ground), cinch and drag it under, then the clearing grows back (`setMatLost`, 2.6 s in).
+  Each vine is one tube with loose and tight paths blended in the vertex shader, a growth front, and thorns as tube
+  vertices. The shoals' defeat is still a stand-in (under the tide, cards dissolve); the ritual mat collapses.
   Each open-air table has life of its own, placed on open ground the camera sees (`envLife.ts`: clear of the mats
   and of every card, since piles sit just outside the mats; placed 1 s after a layout so the camera has settled).
   The places go to the floor as `uSpots` (x, z, r, kind). Meadow: wildflower patches (painted blooms plus 3D flowers

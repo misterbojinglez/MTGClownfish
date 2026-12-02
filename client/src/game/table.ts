@@ -9,6 +9,7 @@ import { GhostSkulls } from '../scene/ghostSkull';
 import { Magic } from '../scene/magic';
 import { SPOT_POS, SPOT_SCALE, Spotlight } from '../scene/spotlight';
 import { Collapse } from '../scene/collapse';
+import { VineDefeat, type VineTarget } from '../scene/vines';
 import { envInfo } from '../scene/environments';
 import { settings } from '../settings';
 import { sfx } from '../audio';
@@ -80,6 +81,8 @@ export class Table {
   private readonly magic: Magic;
   private readonly spotlight: Spotlight;
   private readonly collapse: Collapse;
+  /** the meadow's defeat: vines dragging the lost board under */
+  private readonly vines: VineDefeat;
   /** players whose mats have collapsed (they lost): nothing of theirs is drawn on the table any more */
   private readonly sunk = new Set<number>();
   /** cards sinking (or sunk) into a collapsed mat, each resolving when it has gone */
@@ -117,6 +120,7 @@ export class Table {
     this.spotlight = new Spotlight(stage);
     this.magic = new Magic(stage);
     this.collapse = new Collapse(stage, this.magic);
+    this.vines = new VineDefeat(stage);
     this.arrows = new Arrows(stage);
     this.aimArrows = new Arrows(stage);
     this.commandAura = new CommandAura(stage);
@@ -136,6 +140,7 @@ export class Table {
     this.tucked.clear();
     this.spotlit.clear();
     this.collapse.clear();
+    this.vines.clear();
     this.stage.clearMatLost();
     this.commandAura.clear();
     this.ghosts.clear();
@@ -622,6 +627,7 @@ export class Table {
    * everything of theirs on the table sinks and burns away into it.
    */
   private playerLost(pid: number, state: GameState): Promise<void> {
+    if (this.stage.environment() === 'meadow') return this.overgrown(pid, state);
     const done = this.lostMat(pid, state, true);
     for (const obj of this.cards.values()) {
       const s = obj.state;
@@ -630,8 +636,7 @@ export class Table {
       // down with the plate it stands on: tipping as the plate lets go, burning away as it goes under
       const at = obj.root.position;
       if (this.stage.environment() !== 'ritual') {
-        // the meadow and the shoals (a stand-in until their own defeats): the cards fade away as the grass or the
-        // tide takes the mat
+        // the shoals (a stand-in until their own defeat): the cards fade away as the tide takes the mat
         this.buried.set(obj.id, this.fadeAway(obj, 0.3 + Math.random() * 1.2));
         continue;
       }
@@ -645,6 +650,32 @@ export class Table {
         onComplete: () => void (lib.visible = false),
       });
     }
+    this.collapsing.add(done);
+    void done.finally(() => this.collapsing.delete(done));
+    return done;
+  }
+
+  /**
+   * A player lost in the meadow: vines burst from the ground and drag everything of theirs under (VineDefeat), and
+   * once the board has gone the grass grows back over their clearing.
+   */
+  private overgrown(pid: number, state: GameState): Promise<void> {
+    const targets: VineTarget[] = [];
+    const objs: CardObject[] = [];
+    for (const obj of this.cards.values()) {
+      const s = obj.state;
+      if ((s.owner !== pid && s.controller !== pid) || obj.root.parent !== this.stage.scene || this.buried.has(obj.id)) continue;
+      objs.push(obj);
+      targets.push({ obj: obj.root, wobble: obj.body, consume: (v) => obj.setDissolve(v, '#8fd050') });
+    }
+    const lib = this.libraries.get(pid);
+    if (lib?.visible) targets.push({ obj: lib });
+    const gone = this.vines.play(targets);
+    objs.forEach((obj, i) => this.buried.set(obj.id, gone[i]));
+    const regrown = new Promise<void>((resolve) => {
+      setTimeout(() => void this.lostMat(pid, state, true).then(resolve), 2600);
+    });
+    const done = Promise.all([...gone, regrown]).then(() => undefined);
     this.collapsing.add(done);
     void done.finally(() => this.collapsing.delete(done));
     return done;
