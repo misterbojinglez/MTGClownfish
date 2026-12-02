@@ -365,7 +365,7 @@ export class CardObject {
   update(state: CardState): void {
     this.state = state;
     // face down shows the back, except a card you may look at sitting in exile (Gonti's, an impulse draw): it's in
-    // your band of cards to cast, so you see what it is (a face-down morph on the battlefield stays a back)
+    // your band of cards to cast, so you see what it is
     const shown = state.visible && (!state.faceDown || (state.peek && state.zone === 'Exile'));
     const key = shown ? `${state.name}|${state.set}|${state.cn}|${state.state}` : 'back';
     if (key !== this.faceKey) {

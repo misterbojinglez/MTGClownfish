@@ -1246,10 +1246,14 @@ public class SocketGuiGame extends AbstractGuiGame {
         return new OrderResult<>(ordered, remember);
     }
 
-    /** A face-down card whose real face this player may look at (it's theirs to look at: Gonti, a morph they control). */
+    /**
+     * A face-down card off the battlefield whose real face this player may look at (Gonti's exile, an impulse draw
+     * exiled face down). Not a morph on the battlefield: the real face would carry its real power and toughness
+     * into the table's view of a face-down 2/2.
+     */
     boolean mayPeek(final CardView c) {
         try {
-            return c.isFaceDown() && hasLocalPlayers() && c.canFaceDownBeShownToAny(getLocalPlayers());
+            return c.isFaceDown() && c.getZone() != ZoneType.Battlefield && hasLocalPlayers() && c.canFaceDownBeShownToAny(getLocalPlayers());
         } catch (final RuntimeException e) {
             return false;
         }

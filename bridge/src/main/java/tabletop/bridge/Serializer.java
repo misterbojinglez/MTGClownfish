@@ -44,8 +44,8 @@ public final class Serializer {
 
     /**
      * The game as one player sees it. mayPeek: face-down cards whose real face this player may look at (Gonti's and
-     * other "exile it face down, you may look at and cast it" cards, a morph they control): those are sent with
-     * their real face, still marked face down, so the player can see and cast them and nobody else learns them.
+     * other "exile it face down, you may look at and cast it" cards): those are sent with
+     * their real face, still marked face down (off the battlefield only), so the player can see and cast them and nobody else learns them.
      */
     public static JsonObject game(final GameView gv, final Predicate<CardView> mayView, final Predicate<CardView> mayPeek) {
         PEEK.set(mayPeek);

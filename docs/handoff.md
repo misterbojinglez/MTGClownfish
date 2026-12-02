@@ -111,7 +111,8 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   - `confirmPayment()` pays your own abilities' costs without asking (fetchlands, Treasures, life) unless Confirm
     activation costs is on, except a nonland permanent sacrificing itself for a non-mana ability (Dauthi
     Voidwalker): that always asks, since Undo can't bring the card back.
-- **Face-down cards you may look at** (Gonti's exile, an impulse draw exiled face down, your morph): the state is
+- **Face-down cards you may look at, off the battlefield** (Gonti's exile, an impulse draw exiled face down; not a
+  morph, whose real face would bring its real P/T): the state is
   serialized per viewer with `SocketGuiGame.mayPeek`, which sends the real face but keeps `faceDown: true` and adds
   `peek: true`. Only then do they reach your playable-from-exile band; the client shows them face up in exile only.
 - **The client:**
