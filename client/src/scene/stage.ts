@@ -419,6 +419,14 @@ export class Stage {
     const u = this.tableMaterial.uniforms;
     holes.slice(0, 4).forEach((h, i) => (u.uHoles.value[i] as THREE.Vector4).copy(h));
     u.uHoleCount.value = Math.min(4, holes.length);
+    // the floor's discard is compiled in only while there are pits: a shader that can discard loses the GPU's
+    // hidden-surface removal, and the floor would be shaded even under the cards
+    const want = holes.length > 0;
+    if (('FLOOR_HOLES' in this.tableMaterial.defines) !== want) {
+      if (want) this.tableMaterial.defines.FLOOR_HOLES = '';
+      else delete this.tableMaterial.defines.FLOOR_HOLES;
+      this.tableMaterial.needsUpdate = true;
+    }
   }
 
   /**

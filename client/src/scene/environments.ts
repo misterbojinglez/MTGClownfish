@@ -160,10 +160,12 @@ const PRELUDE = /* glsl */ `
   }
   // a lost player's mat: the floor isn't drawn inside a collapsed (ritual) pit
   void holes(vec2 p) {
+    #ifdef FLOOR_HOLES
     for (int i = 0; i < 4; i++) {
       if (i >= uHoleCount) break;
       if (p.x > uHoles[i].x && p.x < uHoles[i].z && p.y > uHoles[i].y && p.y < uHoles[i].w) discard;
     }
+    #endif
   }
   // the i-th colour of a mat's commander identity (k wraps), or a fallback when it has none
   vec3 identity(int owner, float k, vec3 fallback) {
@@ -357,27 +359,47 @@ const MEADOW_MAIN = /* glsl */ `
     // the clearing nearest this point: a warped box, a little larger than the mat; a lost mat is grown over
     // (at the mat's edge, as the ritual cracks are: in a duel the mats are only ~1.3 apart, and a strip of meadow
     // between them keeps them two clearings)
-    vec2 pw = p + (vec2(fbm3(p * 0.19 + 11.0), fbm3(p * 0.19 + 27.0)) - 0.5) * 1.1;
-    float s = 1e3;
-    int owner = 0;
-    float regrow = noise(p * 0.45 + 30.0) * 0.8 + noise(p * 1.7) * 0.2;
+    // the clearing nearest this point. Out in the field, more than 4.5 from every mat box, the warped and wandering
+    // outline can't come nearer than 2.4 (the warp moves a point at most 0.78, the wander pulls an edge out at most
+    // 1.43), beyond the reach of anything drawn from it (bare earth, the fringe, the shade beside the long grass):
+    // there it isn't worked out
+    float s0 = 1e3;
     for (int i = 0; i < 4; i++) {
       if (i >= uMatCount) break;
-      float d = matShape(p, pw, i, 1.6, 2.2, fbm3(p * 0.09 + 3.0)) + 0.15;
-      // grass returning across a lost clearing, patch by patch
-      d = mix(d, 6.0, smoothstep(regrow - 0.08, regrow + 0.08, uMatLost[i] * 1.2 - 0.1));
-      if (d < s) { s = d; owner = i; }
+      s0 = min(s0, sdBox(p, uMats[i]));
     }
-
-    float g = gust(p, t);
-    float len = grassLen(p);
-    vec3 col = grass(p, g, t, len);
-    // long grass shades the shorter beside it (the sun is up and to the left, behind the far side)
-    col *= 1.0 - clamp(grassLen(p + vec2(-0.7, 0.5)) - len, 0.0, 1.0) * 0.5;
-
-    // the clearing: a ragged edge, worn short grass creeping in near it
-    float rag = (noise(p * 0.8) - 0.5) * 0.7 + (noise(p * 2.9) - 0.5) * 0.35;
-    float bare = smoothstep(0.3, -0.3, s + rag);
+    float s = s0;
+    int owner = 0;
+    float bare = 0.0;
+    if (s0 < 4.5) {
+      vec2 pw = p + (vec2(fbm3(p * 0.19 + 11.0), fbm3(p * 0.19 + 27.0)) - 0.5) * 1.1;
+      s = 1e3;
+      // (the edge's wander is the same field for every mat: worked out once; the regrowth pattern only once a mat
+      // has been lost)
+      float wander = fbm3(p * 0.09 + 3.0);
+      float lostAny = 0.0;
+      for (int i = 0; i < 4; i++) lostAny = max(lostAny, uMatLost[i]);
+      float regrow = lostAny > 0.0 ? noise(p * 0.45 + 30.0) * 0.8 + noise(p * 1.7) * 0.2 : 0.0;
+      for (int i = 0; i < 4; i++) {
+        if (i >= uMatCount) break;
+        float d = matShape(p, pw, i, 1.6, 2.2, wander) + 0.15;
+        // grass returning across a lost clearing, patch by patch
+        if (lostAny > 0.0) d = mix(d, 6.0, smoothstep(regrow - 0.08, regrow + 0.08, uMatLost[i] * 1.2 - 0.1));
+        if (d < s) { s = d; owner = i; }
+      }
+      // the clearing: a ragged edge, worn short grass creeping in near it. Worked out first: deep in a clearing
+      // the earth covers the grass entirely, and the grass isn't computed there
+      float rag = (noise(p * 0.8) - 0.5) * 0.7 + (noise(p * 2.9) - 0.5) * 0.35;
+      bare = smoothstep(0.3, -0.3, s + rag);
+    }
+    vec3 col = vec3(0.0);
+    if (bare < 1.0) {
+      float g = gust(p, t);
+      float len = grassLen(p);
+      col = grass(p, g, t, len);
+      // long grass shades the shorter beside it (the sun is up and to the left, behind the far side)
+      col *= 1.0 - clamp(grassLen(p + vec2(-0.7, 0.5)) - len, 0.0, 1.0) * 0.5;
+    }
     if (bare > 0.0) {
       vec3 dirt = earth(p);
       float creep = smoothstep(0.7, 0.85, fbm3(p * 0.3 + 40.0) * 0.8 + smoothstep(-2.5, 0.0, s) * 0.35);
@@ -388,13 +410,15 @@ const MEADOW_MAIN = /* glsl */ `
 
     // the fringe: clover leaves and flowers along the clearing's edge (just outside it, reaching a little in)
     float band = smoothstep(2.2, 0.3, s) * smoothstep(-1.0, -0.05, s);
-    float clover = smoothstep(0.52, 0.7, noise(p * 1.8 + 3.0) * 0.7 + noise(p * 6.0) * 0.3) * band;
-    col = mix(col, vec3(0.05, 0.14, 0.03) * (0.75 + 0.6 * noise(p * 8.0)), clover * 0.85);
+    if (band > 0.0) {
+      float clover = smoothstep(0.52, 0.7, noise(p * 1.8 + 3.0) * 0.7 + noise(p * 6.0) * 0.3) * band;
+      col = mix(col, vec3(0.05, 0.14, 0.03) * (0.75 + 0.6 * noise(p * 8.0)), clover * 0.85);
+    }
     // tall grass shades the earth beside it
     col *= 1.0 - smoothstep(1.4, 0.0, abs(s - 0.5)) * 0.22 * (1.0 - bare * 0.4);
 
     // the wildflower patches: lusher ground, crowded with one flower above all (PATCH_HUES)
-    float fp = spot(p, 0.0) * (1.0 - bare);
+    float fp = bare < 1.0 ? spot(p, 0.0) * (1.0 - bare) : 0.0;
     int fpi = gSpot;
     float hue = mod(float(fpi), 5.0);
     vec3 patchCol = hue < 0.5 ? vec3(0.45, 0.2, 0.75) : hue < 1.5 ? vec3(0.8, 0.08, 0.04) : hue < 2.5 ? vec3(0.9, 0.65, 0.03) : hue < 3.5 ? vec3(0.88, 0.88, 0.82) : vec3(0.15, 0.28, 0.9);
@@ -498,138 +522,181 @@ const SHOALS_MAIN = /* glsl */ `
     vec2 pw = p + (vec2(fbm3(p * 0.11 + 11.0), fbm3(p * 0.11 + 27.0)) - 0.5) * 1.3 + (vec2(noise(p * 0.55), noise(p * 0.55 + 5.0)) - 0.5) * 0.35;
     float s = 1e3;
     int owner = 0;
+    float wander = fbm3(p * 0.07 + 3.0);     // the same field for every mat: once
     for (int i = 0; i < 4; i++) {
       if (i >= uMatCount) break;
-      float d = matShape(p, pw, i, 2.6, 4.5, fbm3(p * 0.07 + 3.0)) + 0.25 + uMatLost[i] * 7.0;
+      float d = matShape(p, pw, i, 2.6, 4.5, wander) + 0.25 + uMatLost[i] * 7.0;
       if (d < s) { s = d; owner = i; }
     }
-    // little sand islets out in the open water, kept well away from the mats (and from the rocks)
+    // the rocks' waterlines: ragged close to, plain circles farther off (where only the shelving depth reads them)
     float rockD = 1e3;
     for (int i = 0; i < 12; i++) {
       if (i >= uRockCount) break;
       vec4 r = uRocks[i];
-      rockD = min(rockD, length(p - r.xy) - r.z * (1.0 + (noise(p * 1.3 + r.xy) - 0.5) * 0.3));
+      float d0 = length(p - r.xy) - r.z;
+      if (d0 < 4.0) d0 -= r.z * (noise(p * 1.3 + r.xy) - 0.5) * 0.3 * smoothstep(4.0, 2.5, d0);
+      rockD = min(rockD, d0);
     }
-    float islet = (0.8 - fbm3(p * 0.045 + 50.0)) * 60.0;
-    s = min(s, max(max(islet, 9.0 - s), 6.0 - rockD));
-
-    // the surface: wave trains whose slopes light it and bend the floor seen through it
-    vec2 grad = vec2(0.0);
-    vec2 d1 = vec2(0.8, 0.6), d2 = vec2(-0.45, 0.89), d3 = vec2(0.97, -0.24);
-    grad += d1 * cos(dot(p, d1) * 0.9 + t * 1.1) * 0.9 * 0.08;
-    grad += d2 * cos(dot(p, d2) * 1.6 - t * 1.4) * 1.6 * 0.035;
-    grad += d3 * cos(dot(p, d3) * 2.9 + t * 1.9) * 2.9 * 0.012;
-    #ifndef LOW_DETAIL
-    float e = 0.15;
-    float n0 = noise(p * 1.3 + vec2(t * 0.35, -t * 0.22));
-    grad += vec2(noise(p * 1.3 + vec2(t * 0.35 + e * 1.3, -t * 0.22)) - n0, noise(p * 1.3 + vec2(t * 0.35, -t * 0.22 + e * 1.3)) - n0) / e * 0.06;
-    #endif
-    vec3 nrm = normalize(vec3(-grad.x, 1.0, -grad.y));
-
-    // the floor shelves up around a rock to a rubbly shallow skirt
-    float depth = min(clamp(s / 13.0, 0.0, 1.0), max(rockD, 0.0) / 9.0 + 0.05);
-    vec2 bp = p + grad * 1.4 * (0.2 + depth);
-    // the floor below: sand shelving down to darker ground, reefs and weed in the middle depths
-    vec3 bed = sand(bp) * mix(1.0, 0.5, smoothstep(0.0, 0.5, depth));
-    float reef = smoothstep(0.6, 0.72, fbm3(bp * 0.16 + 70.0)) * smoothstep(0.15, 0.4, depth);
-    vec3 reefCol = identity(owner, noise(bp * 0.35 + 60.0), mix(vec3(0.35, 0.12, 0.4), vec3(0.08, 0.3, 0.26), noise(bp * 0.8)));
-    bed = mix(bed, reefCol * (0.4 + 0.5 * noise(bp * 3.0)), reef * 0.85);
-    float weed = smoothstep(0.66, 0.72, noise(bp * 0.5 + 90.0)) * smoothstep(0.12, 0.25, depth) * smoothstep(0.55, 0.35, depth) * (0.6 + 0.4 * noise(bp * 4.0 + vec2(sin(t * 0.8), 0.0)));
-    bed = mix(bed, vec3(0.03, 0.12, 0.05), weed * 0.45);
-    // boulders and rubble tumbled about the rocks' feet
-    float rubble = smoothstep(2.6, 0.2, rockD + (noise(bp * 1.6) - 0.5) * 1.4);
-    bed = mix(bed, mix(vec3(0.07, 0.07, 0.06), vec3(0.2, 0.18, 0.14), noise(bp * 3.3)) * (0.6 + 0.4 * noise(bp * 9.0)), rubble * 0.8);
-    // seagrass beds: long ribbons streaming in the current, swaying
-    float sg = spot(bp, 0.0) * smoothstep(0.02, 0.1, depth);
-    float lush = 0.0;
-    vec3 sgCol = vec3(0.0);
-    if (sg > 0.0) {
-      // the current's direction wanders a little across the bed, the grass grows in clumps
-      vec2 cur = normalize(vec2(0.81, 0.59) + (vec2(noise(bp * 0.15), noise(bp * 0.15 + 7.0)) - 0.5) * 0.9);
-      vec2 sq = vec2(dot(bp, cur), dot(bp, vec2(-cur.y, cur.x)));
-      sq.y += sin(t * 1.1 + sq.x * 0.7 + noise(bp * 0.3) * 4.0) * 0.12;
-      float ribbons = noise(vec2(sq.x * 1.1, sq.y * 5.0)) * 0.55 + noise(vec2(sq.x * 2.3, sq.y * 11.0) + 3.0) * 0.45;
-      ribbons *= 0.7 + 0.45 * smoothstep(0.25, 0.7, noise(bp * 0.9 + 40.0));
-      lush = smoothstep(0.24, 0.52, ribbons) * sg;
-      sgCol = mix(vec3(0.02, 0.06, 0.015), vec3(0.11, 0.22, 0.04), smoothstep(0.4, 0.85, ribbons));
-      bed = mix(bed, sgCol, lush * 0.92);
+    // little sand islets out in the open water, kept well away from the mats (and from the rocks): within 4.5 of a
+    // sandbar they can never be nearer than it, and aren't worked out
+    if (s > 4.5) {
+      float islet = (0.8 - fbm3(p * 0.045 + 50.0)) * 60.0;
+      s = min(s, max(max(islet, 9.0 - s), 6.0 - rockD));
     }
 
-    // the water over it: clear and pale in the shallows, blue as it deepens
-    vec3 shallow = vec3(0.015, 0.3, 0.3), mid = vec3(0.004, 0.13, 0.25), deep = vec3(0.002, 0.04, 0.14);
-    vec3 wcol = mix(shallow, mid, smoothstep(0.0, 0.45, depth));
-    wcol = mix(wcol, deep, smoothstep(0.45, 1.0, depth));
-    float clarity = exp(-depth * 3.0);
-    // seen through clear shallow water the sand turns turquoise: red is the first light the water takes
-    vec3 water = mix(wcol, bed * vec3(0.1, 0.62, 0.6), clarity * 0.8);
-    // a seagrass bed shows from above as a dark meadow under the water, its ribbons catching the light
-    water = mix(water, water * 0.3 + sgCol * 0.45, lush * 0.7);
-    water += caustic(bp * 0.9, t) * (0.08 + clarity) * vec3(0.11, 0.25, 0.21) * smoothstep(0.8, 0.15, depth) * (1.0 - lush * 0.5);
-    // fish: dark shapes gliding through the water (seen through its bent surface), their shadows on the bed beneath,
-    // set off away from the sun; none over the sand
-    float fish = 0.0, fishShadow = 0.0;
-    vec2 shadowOff = vec2(0.42, -0.48) * (0.6 + depth * 3.0);
-    for (int i = 0; i < 16; i++) {
-      if (i >= uFishCount) break;
-      vec4 f = uFish[i];
-      float L = abs(f.w);
-      vec2 q = bp - f.xy, qs = q - shadowOff;
-      float reach = L * L * (f.w < 0.0 ? 1.2 : 0.4);
-      bool nearF = dot(q, q) < reach, nearS = dot(qs, qs) < reach;
-      if (!nearF && !nearS) continue;
-      vec2 dir = vec2(cos(f.z), sin(f.z)), side = vec2(-dir.y, dir.x);
-      float ph = t * (f.w < 0.0 ? 1.0 : 9.0) + float(i) * 1.7;
-      if (nearF) {
-        vec2 l = vec2(dot(q, dir), dot(q, side)) / L;
-        fish = max(fish, f.w < 0.0 ? raySil(l, ph) : fishSil(l, ph));
-      }
-      if (nearS) {
-        vec2 l = vec2(dot(qs, dir), dot(qs, side)) / L;
-        fishShadow = max(fishShadow, f.w < 0.0 ? raySil(l, ph) : fishSil(l, ph));
-      }
-    }
-    float swim = smoothstep(0.03, 0.12, depth);
-    water *= 1.0 - fishShadow * swim * clarity * 0.35;
-    water = mix(water, water * 0.22 + vec3(0.0, 0.01, 0.025), fish * swim * (0.88 - depth * 0.3));
-    // sun glints off the wave slopes, and a little sky at the grazing angles
-    vec3 view = normalize(cameraPosition - vWorld);
-    vec3 sun = normalize(vec3(-0.35, 0.85, 0.4));
-    float spec = pow(max(dot(nrm, normalize(sun + view)), 0.0), 900.0);
-    water += vec3(1.0, 0.97, 0.9) * spec * 2.5;
-    water += vec3(0.05, 0.12, 0.16) * pow(1.0 - max(dot(nrm, view), 0.0), 3.0);
-
-    // the shore: water lapping up the sand and back, wet sand behind it, foam at its edge and drifting out
+    // the waterline: water lapping up the sand and back (> 0: under water). The sea is worked out only where it
+    // shows, the beach only where the sand does
     float lap = 0.3 + 0.38 * sin(t * 0.55 + noise(p * 0.12) * 6.28);
-    float wl = s + lap;                    // > 0: under water
-    vec3 beach = sand(p);
-    // washed up along the shore: weed in dark green tangles, a bleached stick of driftwood now and then
-    float shore = smoothstep(-3.0, -0.8, s) * smoothstep(0.2, -0.6, s);
-    vec2 wc = floor(p * 0.7), wf = fract(p * 0.7) - 0.5;
-    vec2 wo = (vec2(hash(wc + 4.0), hash(wc + 6.0)) - 0.5) * 0.5;
-    float wrack = step(hash(wc + 12.0), 0.22) * smoothstep(0.22, 0.1, length((wf - wo) * vec2(1.0, 2.2))) * (0.6 + 0.4 * noise(p * 9.0)) * shore;
-    beach = mix(beach, vec3(0.05, 0.1, 0.035), wrack * 0.75);
-    vec2 dc = floor(p * 0.25), df = fract(p * 0.25) - 0.5;
-    float ang = hash(dc + 1.0) * 3.14;
-    vec2 dl = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * (df - (vec2(hash(dc + 2.0), hash(dc + 3.0)) - 0.5) * 0.4);
-    float drift = step(hash(dc + 7.0), 0.18) * smoothstep(0.05, 0.02, abs(dl.y)) * smoothstep(0.32, 0.26, abs(dl.x)) * smoothstep(-3.5, -1.0, s) * step(s, -0.4);
-    beach = mix(beach, mix(vec3(0.36, 0.3, 0.22), vec3(0.2, 0.15, 0.1), smoothstep(-0.02, 0.04, dl.y)), drift);
-    beach *= 1.0 - smoothstep(-1.8, 0.0, s + lap * 0.5) * 0.32;     // wet sand near the water
-    beach *= 1.0 - smoothstep(0.0, -0.3, wl - 0.0) * 0.0;
+    float wl = s + lap;
+    float depth = min(clamp(s / 13.0, 0.0, 1.0), max(rockD, 0.0) / 9.0 + 0.05);
+
+    vec3 water = vec3(0.0);
+    if (wl > -0.06) {
+      // the surface: wave trains whose slopes light it and bend the floor seen through it
+      vec2 grad = vec2(0.0);
+      vec2 d1 = vec2(0.8, 0.6), d2 = vec2(-0.45, 0.89), d3 = vec2(0.97, -0.24);
+      grad += d1 * cos(dot(p, d1) * 0.9 + t * 1.1) * 0.9 * 0.08;
+      grad += d2 * cos(dot(p, d2) * 1.6 - t * 1.4) * 1.6 * 0.035;
+      grad += d3 * cos(dot(p, d3) * 2.9 + t * 1.9) * 2.9 * 0.012;
+      #ifndef LOW_DETAIL
+      float e = 0.15;
+      float n0 = noise(p * 1.3 + vec2(t * 0.35, -t * 0.22));
+      grad += vec2(noise(p * 1.3 + vec2(t * 0.35 + e * 1.3, -t * 0.22)) - n0, noise(p * 1.3 + vec2(t * 0.35, -t * 0.22 + e * 1.3)) - n0) / e * 0.06;
+      #endif
+      vec3 nrm = normalize(vec3(-grad.x, 1.0, -grad.y));
+
+      // the floor shelves up around a rock to a rubbly shallow skirt
+      vec2 bp = p + grad * 1.4 * (0.2 + depth);
+      // the floor below: sand shelving down to darker ground, reefs and weed in the middle depths
+      // (in the deepest water the bed shows through at a few percent: its detail, a fraction of a shade there, gives
+      // way to the sand's plain colour)
+      float detail = smoothstep(0.92, 0.8, depth);
+      vec3 bed = vec3(0.49, 0.38, 0.22);
+      if (detail > 0.0) bed = mix(bed, sand(bp), detail);
+      bed *= mix(1.0, 0.5, smoothstep(0.0, 0.5, depth));
+      float reef = detail > 0.0 ? smoothstep(0.6, 0.72, fbm3(bp * 0.16 + 70.0)) * smoothstep(0.15, 0.4, depth) * detail : 0.0;
+      if (reef > 0.0) {
+        vec3 reefCol = identity(owner, noise(bp * 0.35 + 60.0), mix(vec3(0.35, 0.12, 0.4), vec3(0.08, 0.3, 0.26), noise(bp * 0.8)));
+        bed = mix(bed, reefCol * (0.4 + 0.5 * noise(bp * 3.0)), reef * 0.85);
+      }
+      float weedBand = smoothstep(0.12, 0.25, depth) * smoothstep(0.55, 0.35, depth);
+      if (weedBand > 0.0) {
+        float weed = smoothstep(0.66, 0.72, noise(bp * 0.5 + 90.0)) * weedBand * (0.6 + 0.4 * noise(bp * 4.0 + vec2(sin(t * 0.8), 0.0)));
+        bed = mix(bed, vec3(0.03, 0.12, 0.05), weed * 0.45);
+      }
+      // boulders and rubble tumbled about the rocks' feet
+      if (rockD < 3.4) {
+        float rubble = smoothstep(2.6, 0.2, rockD + (noise(bp * 1.6) - 0.5) * 1.4);
+        bed = mix(bed, mix(vec3(0.07, 0.07, 0.06), vec3(0.2, 0.18, 0.14), noise(bp * 3.3)) * (0.6 + 0.4 * noise(bp * 9.0)), rubble * 0.8);
+      }
+      // seagrass beds: long ribbons streaming in the current, swaying
+      float sg = spot(bp, 0.0) * smoothstep(0.02, 0.1, depth);
+      float lush = 0.0;
+      vec3 sgCol = vec3(0.0);
+      if (sg > 0.0) {
+        // the current's direction wanders a little across the bed, the grass grows in clumps
+        vec2 cur = normalize(vec2(0.81, 0.59) + (vec2(noise(bp * 0.15), noise(bp * 0.15 + 7.0)) - 0.5) * 0.9);
+        vec2 sq = vec2(dot(bp, cur), dot(bp, vec2(-cur.y, cur.x)));
+        sq.y += sin(t * 1.1 + sq.x * 0.7 + noise(bp * 0.3) * 4.0) * 0.12;
+        float ribbons = noise(vec2(sq.x * 1.1, sq.y * 5.0)) * 0.55 + noise(vec2(sq.x * 2.3, sq.y * 11.0) + 3.0) * 0.45;
+        ribbons *= 0.7 + 0.45 * smoothstep(0.25, 0.7, noise(bp * 0.9 + 40.0));
+        lush = smoothstep(0.24, 0.52, ribbons) * sg;
+        sgCol = mix(vec3(0.02, 0.06, 0.015), vec3(0.11, 0.22, 0.04), smoothstep(0.4, 0.85, ribbons));
+        bed = mix(bed, sgCol, lush * 0.92);
+      }
+
+      // the water over it: clear and pale in the shallows, blue as it deepens
+      vec3 shallow = vec3(0.015, 0.3, 0.3), mid = vec3(0.004, 0.13, 0.25), deep = vec3(0.002, 0.04, 0.14);
+      vec3 wcol = mix(shallow, mid, smoothstep(0.0, 0.45, depth));
+      wcol = mix(wcol, deep, smoothstep(0.45, 1.0, depth));
+      float clarity = exp(-depth * 3.0);
+      // seen through clear shallow water the sand turns turquoise: red is the first light the water takes
+      water = mix(wcol, bed * vec3(0.1, 0.62, 0.6), clarity * 0.8);
+      // a seagrass bed shows from above as a dark meadow under the water, its ribbons catching the light
+      water = mix(water, water * 0.3 + sgCol * 0.45, lush * 0.7);
+      if (depth < 0.8) water += caustic(bp * 0.9, t) * (0.08 + clarity) * vec3(0.11, 0.25, 0.21) * smoothstep(0.8, 0.15, depth) * (1.0 - lush * 0.5);
+      // fish: dark shapes gliding through the water (seen through its bent surface), their shadows on the bed
+      // beneath, set off away from the sun; none over the sand
+      float swim = smoothstep(0.03, 0.12, depth);
+      if (swim > 0.0) {
+        float fish = 0.0, fishShadow = 0.0;
+        vec2 shadowOff = vec2(0.42, -0.48) * (0.6 + depth * 3.0);
+        for (int i = 0; i < 16; i++) {
+          if (i >= uFishCount) break;
+          vec4 f = uFish[i];
+          float L = abs(f.w);
+          vec2 q = bp - f.xy, qs = q - shadowOff;
+          float reach = L * L * (f.w < 0.0 ? 1.2 : 0.4);
+          bool nearF = dot(q, q) < reach, nearS = dot(qs, qs) < reach;
+          if (!nearF && !nearS) continue;
+          vec2 dir = vec2(cos(f.z), sin(f.z)), side = vec2(-dir.y, dir.x);
+          float ph = t * (f.w < 0.0 ? 1.0 : 9.0) + float(i) * 1.7;
+          if (nearF) {
+            vec2 l = vec2(dot(q, dir), dot(q, side)) / L;
+            fish = max(fish, f.w < 0.0 ? raySil(l, ph) : fishSil(l, ph));
+          }
+          if (nearS) {
+            vec2 l = vec2(dot(qs, dir), dot(qs, side)) / L;
+            fishShadow = max(fishShadow, f.w < 0.0 ? raySil(l, ph) : fishSil(l, ph));
+          }
+        }
+        water *= 1.0 - fishShadow * swim * clarity * 0.35;
+        water = mix(water, water * 0.22 + vec3(0.0, 0.01, 0.025), fish * swim * (0.88 - depth * 0.3));
+      }
+      // sun glints off the wave slopes, and a little sky at the grazing angles
+      vec3 view = normalize(cameraPosition - vWorld);
+      vec3 sun = normalize(vec3(-0.35, 0.85, 0.4));
+      float spec = pow(max(dot(nrm, normalize(sun + view)), 0.0), 900.0);
+      water += vec3(1.0, 0.97, 0.9) * spec * 2.5;
+      water += vec3(0.05, 0.12, 0.16) * pow(1.0 - max(dot(nrm, view), 0.0), 3.0);
+    }
+
+    // the shore: wet sand behind the water's edge, foam at it and drifting out
+    vec3 beach = vec3(0.0);
+    if (wl < 0.06) {
+      beach = sand(p);
+      // washed up along the shore: weed in dark green tangles, a bleached stick of driftwood now and then
+      float shore = smoothstep(-3.0, -0.8, s) * smoothstep(0.2, -0.6, s);
+      if (shore > 0.0) {
+        vec2 wc = floor(p * 0.7), wf = fract(p * 0.7) - 0.5;
+        vec2 wo = (vec2(hash(wc + 4.0), hash(wc + 6.0)) - 0.5) * 0.5;
+        float wrack = step(hash(wc + 12.0), 0.22) * smoothstep(0.22, 0.1, length((wf - wo) * vec2(1.0, 2.2))) * (0.6 + 0.4 * noise(p * 9.0)) * shore;
+        beach = mix(beach, vec3(0.05, 0.1, 0.035), wrack * 0.75);
+      }
+      vec2 dc = floor(p * 0.25), df = fract(p * 0.25) - 0.5;
+      float ang = hash(dc + 1.0) * 3.14;
+      vec2 dl = mat2(cos(ang), -sin(ang), sin(ang), cos(ang)) * (df - (vec2(hash(dc + 2.0), hash(dc + 3.0)) - 0.5) * 0.4);
+      float drift = step(hash(dc + 7.0), 0.18) * smoothstep(0.05, 0.02, abs(dl.y)) * smoothstep(0.32, 0.26, abs(dl.x)) * smoothstep(-3.5, -1.0, s) * step(s, -0.4);
+      beach = mix(beach, mix(vec3(0.36, 0.3, 0.22), vec3(0.2, 0.15, 0.1), smoothstep(-0.02, 0.04, dl.y)), drift);
+      beach *= 1.0 - smoothstep(-1.8, 0.0, s + lap * 0.5) * 0.32;     // wet sand near the water
+    }
     vec3 col = mix(beach, water, smoothstep(-0.06, 0.06, wl));
     // a thin sheet of water running up over the sand shows lighter
     col = mix(col, beach * vec3(0.75, 0.9, 0.9), smoothstep(-0.5, 0.0, wl) * smoothstep(0.06, -0.06, wl) * 0.5);
-    float lace = smoothstep(0.32, 0.62, noise(p * 2.4 - vec2(t * 0.15, 0.0)) * 0.7 + noise(p * 6.5 + t * 0.2) * 0.3);
-    float foam = smoothstep(0.22, 0.0, abs(wl - 0.06)) * (0.55 + 0.45 * lace);
-    float out1 = fract(t * 0.07 + noise(p * 0.2) * 0.25);
-    float lace2 = smoothstep(0.5, 0.75, noise(p * 1.7 + vec2(0.0, t * 0.1)));
-    foam += smoothstep(0.14, 0.0, abs(s - 0.35 - out1 * 2.6)) * (1.0 - out1) * lace2 * 0.45;
+    // foam, each layer worked out only in the band where it can show
+    float foam = 0.0;
+    float edge = smoothstep(0.22, 0.0, abs(wl - 0.06));
+    if (edge > 0.0) {
+      float lace = smoothstep(0.32, 0.62, noise(p * 2.4 - vec2(t * 0.15, 0.0)) * 0.7 + noise(p * 6.5 + t * 0.2) * 0.3);
+      foam = edge * (0.55 + 0.45 * lace);
+    }
+    bool outBand = s > 0.2 && s < 3.1;
+    float lace2 = outBand || rockD < 2.2 ? smoothstep(0.5, 0.75, noise(p * 1.7 + vec2(0.0, t * 0.1))) : 0.0;
+    if (outBand) {
+      float out1 = fract(t * 0.07 + noise(p * 0.2) * 0.25);
+      foam += smoothstep(0.14, 0.0, abs(s - 0.35 - out1 * 2.6)) * (1.0 - out1) * lace2 * 0.45;
+    }
     foam *= smoothstep(9.0, 2.0, s);
     // the swell breaking white about the rocks, and a ring of it spreading off them
-    float surge = 0.12 + 0.12 * sin(t * 1.3 + noise(p * 0.5) * 6.28);
-    float rockLace = smoothstep(0.3, 0.7, noise(p * 3.1 + vec2(t * 0.3, -t * 0.2)) * 0.6 + noise(p * 0.9 - t * 0.1) * 0.4);
-    foam += smoothstep(0.3, 0.0, abs(rockD - surge + (noise(p * 1.7) - 0.5) * 0.5)) * rockLace;
-    float out2 = fract(t * 0.12 + noise(p * 0.3) * 0.3);
-    foam += smoothstep(0.12, 0.0, abs(rockD - 0.2 - out2 * 1.8)) * (1.0 - out2) * lace2 * 0.4;
+    if (rockD < 0.9) {
+      float surge = 0.12 + 0.12 * sin(t * 1.3 + noise(p * 0.5) * 6.28);
+      float rockLace = smoothstep(0.3, 0.7, noise(p * 3.1 + vec2(t * 0.3, -t * 0.2)) * 0.6 + noise(p * 0.9 - t * 0.1) * 0.4);
+      foam += smoothstep(0.3, 0.0, abs(rockD - surge + (noise(p * 1.7) - 0.5) * 0.5)) * rockLace;
+    }
+    if (rockD < 2.2) {
+      float out2 = fract(t * 0.12 + noise(p * 0.3) * 0.3);
+      foam += smoothstep(0.12, 0.0, abs(rockD - 0.2 - out2 * 1.8)) * (1.0 - out2) * lace2 * 0.4;
+    }
     col = mix(col, vec3(0.86, 0.9, 0.9), clamp(foam, 0.0, 1.0) * 0.9);
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
