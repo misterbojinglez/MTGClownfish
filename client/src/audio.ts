@@ -228,6 +228,7 @@ class AudioEngine {
 
   setFx(on: boolean): void {
     this.fx = on;
+    if (!on) this.stopEnding(300);
     if (this.ctx) {
       this.sfxBus.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.05);
       this.sfxSend.gain.setTargetAtTime(on ? 1 : 0, this.ctx.currentTime, 0.05);
@@ -284,15 +285,17 @@ class AudioEngine {
   }
 
   /**
-   * The game is over: the game's track fades out and the end-of-game theme plays once, at the music level. Returns
-   * false when it won't play (music off or muted), so the synthesized victory / defeat sting can play instead.
+   * The game is over: the game's track fades out and the end-of-game theme plays once, at the music level. It's a
+   * short sting for the moment (it replaces the synthesized victory / defeat one), so it follows Sound effects, not
+   * Music: turning the background tracks off doesn't silence it. Returns false when it won't play (effects off or
+   * muted).
    */
   playEnding(): boolean {
     const wasOn = this.gameMusic;
     this.gameMusic = false;
     this.applyMusic();
     if (wasOn) this.trackListeners.forEach((f) => f());
-    if (!this.music || this.muted) {
+    if (!this.fx || this.muted) {
       this.duckAmbient();
       return false;
     }
@@ -318,7 +321,7 @@ class AudioEngine {
     return true;
   }
 
-  /** Fade the end-of-game theme out (a new game, leaving the table, music switched off). */
+  /** Fade the end-of-game theme out (a new game, leaving the table, effects switched off). */
   private stopEnding(ms = 600): void {
     const el = this.endingEl;
     if (!this.ending || !el) return;
@@ -449,7 +452,7 @@ class AudioEngine {
    *  The idle one is only ever on its way out. */
   private applyMusic(ms = 1200): void {
     if (this.ending && this.endingEl) {
-      if (!this.music || this.muted) this.stopEnding(300);
+      if (this.muted) this.stopEnding(300);
       else this.endingEl.volume = this.volume * MUSIC_LEVEL;
     }
     const el = this.musicEls[this.activeEl];
