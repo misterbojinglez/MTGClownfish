@@ -2048,3 +2048,19 @@ textarea {
     animation: start-fade-out 0.15s ease-in forwards;
   }
 }
+
+/* floating mana in a player's pool: twice the base pip, so what you have floating is easy to see */
+.mana {
+  gap: 6px;
+}
+
+.mana .pip {
+  min-width: 36px;
+  height: 36px;
+  border-radius: 18px;
+  padding: 0 6px;
+  box-sizing: border-box;
+  font: 800 21px var(--display);
+  font-variant-numeric: lining-nums tabular-nums;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55), inset 0 -2px 0 rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}

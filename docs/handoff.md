@@ -62,7 +62,8 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   (`WIND_GLSL` gusts shared with the 3D blades in `meadowGrass.ts`), cloud shadows. Shoals: sandbars with lapping
   foam, turquoise-to-blue depth, caustics, sun glints. Mat outlines go through `matShape` (rounded, wandering only
   where no other mat is near). Defeat in the meadow: grasping vines (`scene/vines.ts`, from `Table.overgrown`)
-  burst from the soil beside every card and the library, rear, coil along it (a helix round its long axis; the floor
+  (giant lime brambles, two per target, coiling opposite ways, studded with instanced cone thorns and nodules, rubble
+  heaving up where they break out) burst from the soil beside every card and the library, rear, coil along it (a helix round its long axis; the floor
   hides the turns below ground), cinch and drag it under, then the clearing grows back (`setMatLost`, 2.6 s in).
   Each vine is one tube with loose and tight paths blended in the vertex shader, a growth front, and thorns as tube
   vertices. The shoals' defeat is still a stand-in (under the tide, cards dissolve); the ritual mat collapses.
