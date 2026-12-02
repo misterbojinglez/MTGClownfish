@@ -1018,38 +1018,58 @@ export class Hud {
     hide.onclick = () => this.toggleStack();
     head.append(h('span', 'stack-title', 'The Stack'), h('span', 'stack-count', String(items.length)), hide);
     const row = h('div', 'stack-cards');
-    const shown = items.slice(0, 8);
-    shown.forEach((item, i) => {
+    // an overlapping row: the next to resolve leftmost and whole, each one after it tucked behind its neighbour
+    // with a strip showing; the card under the pointer lifts to the front and the caption below reads it out
+    const shown = items.slice(0, 12);
+    const caption = h('div', 'stack-caption');
+    const capHead = h('div', 'stack-cap-head');
+    const capText = h('div', 'stack-text');
+    caption.append(capHead, capText);
+    const describe = (i: number) => {
+      const item = items[i];
       const card = item.source != null ? state.cards[item.source] : undefined;
       const name = card?.name ?? item.text.split(' - ')[0] ?? 'Effect';
       const kind = item.trigger ? 'Trigger' : item.ability ? 'Ability' : 'Spell';
       const who = item.controller === localId ? 'You' : state.players.find((p) => p.id === item.controller)?.name ?? '';
-      const text = effectText(tidyMessage(item.text), name);
+      return { item, card, name, kind, who, text: effectText(tidyMessage(item.text), card?.name ?? '') };
+    };
+    const showCaption = (i: number) => {
+      const d = describe(i);
+      capHead.replaceChildren(h('span', 'stack-cap-name', d.name), h('span', 'stack-cap-kind', d.who ? `${d.kind} · ${d.who}` : d.kind));
+      if (i === 0) capHead.append(h('span', 'stack-cap-next', 'Resolves next'));
+      capText.textContent = d.text && d.text !== d.name ? d.text : '';
+      caption.classList.toggle('top', i === 0);
+    };
+    shown.forEach((_, i) => {
+      const { item, card, name, kind, who } = describe(i);
       const el = h('div', `stack-card ${item.trigger || item.ability ? 'ability' : 'spell'}${i === 0 ? ' top' : ''}`);
       el.dataset.item = String(item.id);
-      el.title = `${name} · ${kind}${who ? ` · ${who}` : ''}${text && text !== name ? `\n${text}` : ''}`;
+      // later cards sit lower in the pile, so the one resolving next is always on top
+      el.style.zIndex = String(shown.length - i);
+      el.setAttribute('aria-label', `${name} · ${kind}${who ? ` · ${who}` : ''}`);
       const face = h('div', 'stack-face');
       if (card?.visible) void cardImageUrl(card).then((url) => { if (url) face.style.backgroundImage = `url("${url}")`; });
       else face.textContent = name;
-      el.append(face, h('div', 'stack-tag', who ? `${kind} · ${who}` : kind));
-      // hovering an item shows what it targets (the table draws its tethers), and its card's full view
+      el.append(face);
+      // hovering an item lifts it out of the row, shows what it targets (the table draws its tethers), its card's
+      // full view, and what it does in the caption
       el.onmouseenter = () => {
+        el.classList.add('lift');
+        showCaption(i);
         if (card) this.showZoom(card, 'left');
         this.onStackHover?.(item.id);
       };
       el.onmouseleave = () => {
+        el.classList.remove('lift');
+        showCaption(0);
         if (card) this.showZoom(null);
         this.onStackHover?.(null);
       };
       row.append(el);
     });
     if (items.length > shown.length) row.append(h('div', 'stack-more', `+${items.length - shown.length}`));
-    // what the next item to resolve does
-    const top = items[0];
-    const topCard = top.source != null ? state.cards[top.source] : undefined;
-    const topText = effectText(tidyMessage(top.text), topCard?.name ?? '');
-    this.stackPanel.append(head, row);
-    if (topText) this.stackPanel.append(h('div', 'stack-text', topText));
+    showCaption(0);
+    this.stackPanel.append(head, row, caption);
     this.placeStack();
   }
 
@@ -1065,7 +1085,11 @@ export class Hud {
     const el = this.stackPanel.querySelector<HTMLElement>(`.stack-card[data-item="${itemId}"]`) ?? this.stackPanel.querySelector<HTMLElement>('.stack-tab');
     if (!el) return null;
     const r = el.getBoundingClientRect();
-    return r.width > 0 ? { x: r.left + 4, y: r.top + r.height / 2 } : null;
+    if (r.width <= 0) return null;
+    // a tucked card shows only the strip past its neighbour: anchor there, not under the card in front
+    const prev = el.previousElementSibling?.classList.contains('stack-card') ? el.previousElementSibling.getBoundingClientRect() : null;
+    const left = prev && !el.classList.contains('lift') ? Math.max(r.left, prev.right) : r.left;
+    return { x: left + 4, y: r.top + r.height / 2 };
   }
 
   /**

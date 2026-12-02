@@ -870,18 +870,38 @@
 
 .stack-cards {
   display: flex;
-  gap: 16px;
-  padding: 18px 20px 12px;
+  /* the top padding leaves room for a card lifting out of the row (it can't spill: the row scrolls) */
+  padding: 24px 20px 10px;
   overflow-x: auto;
+  overflow-y: hidden;
 }
 
+/* an overlapping row: each card after the first tucks behind its neighbour with about a third of it showing */
 .stack-card {
+  position: relative;
   flex: none;
   width: var(--stack-card);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   cursor: default;
+  transition: transform 0.16s ease-out, filter 0.16s ease-out;
+}
+
+.stack-card + .stack-card {
+  margin-left: calc(var(--stack-card) * -0.66);
+}
+
+/* the tucked cards read as further down the pile */
+.stack-card:not(.top):not(.lift) .stack-face {
+  filter: brightness(0.82);
+}
+
+.stack-card.lift {
+  z-index: 50 !important;
+  transform: translateY(-12px) scale(1.04);
+}
+
+.stack-card.lift .stack-face {
+  border-color: var(--gilt);
+  box-shadow: 0 0 16px rgba(230, 190, 110, 0.7), 0 14px 26px rgba(0, 0, 0, 0.7);
 }
 
 .stack-face {
@@ -910,32 +930,52 @@
   box-shadow: 0 0 16px rgba(80, 170, 255, 0.85), 0 6px 14px rgba(0, 0, 0, 0.6);
 }
 
-.stack-tag {
-  font-size: 14px;
-  font-weight: 600;
-  color: #b4abcc;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.stack-card.top .stack-tag {
-  color: var(--arc-blue-hi);
-}
-
 .stack-more {
   align-self: center;
-  padding: 0 8px;
+  padding: 0 8px 0 14px;
   font-family: var(--display);
   font-size: 26px;
   font-weight: 700;
   color: #a99fc4;
 }
 
-.stack-text {
-  padding: 0 22px 18px;
+.stack-caption {
+  padding: 2px 22px 18px;
   max-width: 760px;
+}
+
+.stack-cap-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-bottom: 4px;
+}
+
+.stack-cap-name {
+  font-family: var(--display);
+  font-size: 19px;
+  font-weight: 700;
+  color: #efe9fa;
+}
+
+.stack-cap-kind {
+  font-size: 14px;
+  font-weight: 600;
+  color: #b4abcc;
+}
+
+.stack-cap-next {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--arc-blue-hi);
+}
+
+.stack-caption.top .stack-cap-name {
+  color: var(--arc-blue-hi);
+}
+
+.stack-text {
   font-size: 17px;
   line-height: 1.4;
   color: #e4def0;
@@ -949,10 +989,13 @@
    it wraps in a column under the card, rather than stretching the panel across the table. The column is at
    least 340px, or a panel whose card had to shrink would narrow, wrap the text taller and shrink the card
    further. It's narrow, so it gets more lines before it's cut short */
-.stack-panel.single .stack-text {
+.stack-panel.single .stack-caption {
   box-sizing: border-box;
   width: 0;
   min-width: max(100%, 340px);
+}
+
+.stack-panel.single .stack-text {
   font-size: 16px;
   -webkit-line-clamp: 9;
   text-wrap: pretty;
