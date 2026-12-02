@@ -750,4 +750,59 @@ export default function cases(h) {
     expect(o && !o.creature, 'Overlord is not a creature'); eq(counter(o, 'TIME'), 4, 'time counters');
     eq(field().filter((c) => c.token).length, 2, 'Insect tokens');
   });
+
+  // ======================================================================= hit counters (Mari, the Killing Quill)
+  const aiExile = () => zoneOf(aiP(), 'Exile');
+  const hits = () => aiExile().filter((c) => counter(c, 'HIT') > 0);
+  test('Mari: an opponent creature that dies is exiled with a hit counter, and an Assassin cashes it in', async () => {
+    await setup({ human: `Mari, the Killing Quill;Changeling Outcast;${L(2)}`, hand: 'Lightning Bolt', ai: 'Grizzly Bears' });
+    await cast('Lightning Bolt', { targets: [on('Grizzly Bears', false).id] });
+    eq(hits().length, 1, 'cards in the AI\'s exile with a hit counter');
+    const handBefore = hand().length;
+    await attack(['Changeling Outcast']);
+    eq(hits().length, 0, 'hit counters left after the trigger');
+    eq(hand().length, handBefore + 1, 'cards in hand (drew one)');
+    eq(field().filter((c) => c.token && /Treasure/.test(c.name)).length, 2, 'Treasures');
+  });
+  test('Mari: hit counters from an earlier Mari still count after she leaves and comes back twice', async () => {
+    await setup({
+      human: `Mari, the Killing Quill;Changeling Outcast;${L(6, 'Swamp')};${L(4, 'Island')};${L(3)}`,
+      hand: 'Lightning Bolt;Lightning Bolt;Lightning Bolt;Unsummon;Unsummon',
+      ai: 'Grizzly Bears;Hill Giant;Gray Ogre',
+    });
+    // the first Mari sees the Bears die
+    await cast('Lightning Bolt', { targets: [on('Grizzly Bears', false).id] });
+    eq(hits().length, 1, 'hit counters after the first kill');
+    // back to hand, cast again: the second Mari sees the Hill Giant die
+    await cast('Unsummon', { targets: [on('Mari, the Killing Quill').id] });
+    await cast('Mari, the Killing Quill');
+    expect(on('Mari, the Killing Quill'), 'Mari back (second time)');
+    await cast('Lightning Bolt', { targets: [on('Hill Giant', false).id] });
+    eq(hits().length, 2, 'hit counters after the second kill');
+    // and a third time, then the Ogre
+    await cast('Unsummon', { targets: [on('Mari, the Killing Quill').id] });
+    await cast('Mari, the Killing Quill');
+    expect(on('Mari, the Killing Quill'), 'Mari back (third time)');
+    await cast('Lightning Bolt', { targets: [on('Gray Ogre', false).id] });
+    eq(hits().length, 3, 'hit counters after the third kill');
+    // the Assassin connects: any of the three is a card to take a counter from (the Bears, from the first Mari, first)
+    let offered = [];
+    answer(/hit counter|remove/i, (req) => {
+      offered = (req.options ?? []).map((o) => (typeof o === 'string' ? o : o.label ?? o.name ?? ''));
+      if (req.kind === 'confirm') return 0;
+      const i = offered.findIndex((o) => /Grizzly Bears/.test(o));
+      return [i < 0 ? 0 : i];
+    }, false);
+    const handBefore = hand().length;
+    await attack(['Changeling Outcast']);
+    eq(hits().length, 2, 'hit counters left after the trigger');
+    expect(!counter(aiExile().find((c) => c.name === 'Grizzly Bears'), 'HIT'), 'the first Mari\'s Bears gave up their counter');
+    eq(hand().length, handBefore + 1, 'cards in hand (drew one)');
+  });
+  test('Mari: dying alongside an opponent creature, she still exiles it with a hit counter (leaves-the-battlefield look-back)', async () => {
+    await setup({ human: `Mari, the Killing Quill;${L(2)}`, hand: 'Pyroclasm', ai: 'Grizzly Bears' });
+    await cast('Pyroclasm');
+    expect(!on('Mari, the Killing Quill'), 'Mari died');
+    eq(hits().length, 1, 'the Bears in exile with a hit counter');
+  });
 }
