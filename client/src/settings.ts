@@ -15,6 +15,9 @@ export type StackHold = '0' | '1' | '2' | '3';
 export type OnOff = 'on' | 'off';
 /** the battlefield's surroundings (scene/environments.ts) */
 export type Environment = 'ritual' | 'meadow' | 'shoals';
+/** the interface's size relative to Auto (which fits it to the window), in percent (uiScale.ts) */
+export type UiSize = '80' | '90' | '100' | '115' | '130' | '150';
+export const UI_SIZES: readonly UiSize[] = ['80', '90', '100', '115', '130', '150'];
 
 export interface Settings {
   environment: Environment;
@@ -36,9 +39,10 @@ export interface Settings {
   confirmCosts: OnOff;
   /** clicking a stack of creatures while declaring attackers asks how many of them attack */
   attackCount: OnOff;
+  uiSize: UiSize;
 }
 
-export const DEFAULT_SETTINGS: Settings = { environment: 'ritual', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on' };
+export const DEFAULT_SETTINGS: Settings = { environment: 'ritual', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on', uiSize: '100' };
 
 const STORE_KEY = 'mtgclownfish.settings';
 const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
@@ -55,6 +59,7 @@ const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
   warnings: ['off', 'on'],
   confirmCosts: ['off', 'on'],
   attackCount: ['off', 'on'],
+  uiSize: UI_SIZES,
 };
 
 function load(): Settings {

@@ -7,6 +7,7 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createPalmPass, PALM_DURATION, PALM_IMPACT } from './counterPalm';
 import { onSettings, settings } from '../settings';
+import { uiZoom } from '../uiScale';
 import { envInfo, floorFragment, type EnvId } from './environments';
 import { MeadowGrass } from './meadowGrass';
 import { ShoalsLife } from './shoalsLife';
@@ -61,6 +62,16 @@ const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
 /** Camera layer for screen-space cards, rendered after post-processing. */
 export const OVERLAY_LAYER = 1;
 
+/**
+ * Canvas pixels per CSS pixel. High: the screen's full sharpness, up to 2 pixels per screen point; Standard: 1 per
+ * point. Counted in screen points, not CSS pixels: the interface size zooms the page (uiScale.ts), which raises
+ * devicePixelRatio without adding any pixels to the screen.
+ */
+function pixelRatio(resolution = settings.resolution): number {
+  const zoom = uiZoom();
+  return Math.min(window.devicePixelRatio, (resolution === 'high' ? 2 : 1) * zoom);
+}
+
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -108,7 +119,7 @@ export class Stage {
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(pixelRatio());
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // shadows are drawn only on frames where something may have moved (see frame())
@@ -180,11 +191,7 @@ export class Stage {
     // anything the player does may move something: draw at the full rate for a moment
     for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const) window.addEventListener(ev, () => this.wake(), { passive: true });
     onSettings((st) => {
-      const ratio = st.resolution === 'high' ? Math.min(window.devicePixelRatio, 2) : 1;
-      if (this.renderer.getPixelRatio() !== ratio) {
-        this.renderer.setPixelRatio(ratio);
-        this.resize();
-      }
+      if (this.renderer.getPixelRatio() !== pixelRatio(st.resolution)) this.resize();
       this.setEnvironment(st.environment);
       const low = st.floorDetail === 'low';
       if (('LOW_DETAIL' in this.tableMaterial.defines) !== low) {
@@ -497,6 +504,9 @@ export class Stage {
   }
 
   private resize(): void {
+    // the interface size zooms the page, which changes the pixels behind each CSS pixel: keep the canvas sharp
+    const ratio = pixelRatio();
+    if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);

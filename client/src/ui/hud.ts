@@ -4,6 +4,7 @@ import { cardArtUrl, cardImageUrl, cardZoomUrl } from '../scene/textures';
 import { STEPS, fullControl, onStops, resetStops, setFullControl, setStop, stopsNow } from '../stops';
 import { sfx } from '../audio';
 import { fullscreenSupported, isFullscreen, onFullscreen, setFullscreen } from '../fullscreen';
+import { uiScaleSupported } from '../uiScale';
 import { startTour } from './tour';
 import type { RadialAction } from './radial';
 
@@ -601,6 +602,16 @@ export class Hud {
       ['high', 'High'],
       ['standard', 'Standard'],
     ]);
+    if (uiScaleSupported) {
+      row('uiSize', 'Interface size', 'Auto keeps buttons, panels and text in proportion to the table at any window size. Go larger or smaller from there (' + (/Mac/i.test(navigator.platform) ? '⌘+ / ⌘−' : 'Ctrl + / Ctrl −') + ').', [
+        ['80', '80%'],
+        ['90', '90%'],
+        ['100', 'Auto'],
+        ['115', '115%'],
+        ['130', '130%'],
+        ['150', '150%'],
+      ]);
+    }
     // fullscreen belongs to the window, not to saved settings: it shows whatever the window is doing
     let stopFullscreen = () => {};
     if (fullscreenSupported) {

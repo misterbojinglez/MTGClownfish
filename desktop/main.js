@@ -199,7 +199,19 @@ function buildMenu() {
     { role: 'editMenu' },
     {
       label: 'View',
-      submenu: [{ role: 'reload' }, { role: 'togglefullscreen' }, { type: 'separator' }, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'toggleDevTools' }],
+      // the interface size is the page's own setting (it fits the window, then this adjusts it): the zoom
+      // shortcuts step that setting rather than the browser zoom, which the page would override on the next resize
+      submenu: [
+        { role: 'reload' },
+        { role: 'togglefullscreen' },
+        { type: 'separator' },
+        { label: 'Interface Size: Auto', accelerator: 'CmdOrCtrl+0', click: (_i, w) => w?.webContents.send('zoom:step', 0) },
+        { label: 'Larger Interface', accelerator: 'CmdOrCtrl+=', click: (_i, w) => w?.webContents.send('zoom:step', 1) },
+        { label: 'Larger Interface', accelerator: 'CmdOrCtrl+Plus', visible: false, click: (_i, w) => w?.webContents.send('zoom:step', 1) },
+        { label: 'Smaller Interface', accelerator: 'CmdOrCtrl+-', click: (_i, w) => w?.webContents.send('zoom:step', -1) },
+        { type: 'separator' },
+        { role: 'toggleDevTools' },
+      ],
     },
     {
       label: 'Help',

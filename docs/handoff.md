@@ -63,6 +63,14 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
     (the real resolution stalled too, and the table can't draw thousands), and keeps 31+ doublers from overflowing
     int to zero. Tests: `RunawayEffectTest` (Forge) and the keyword suite's "token cap" case.
   Prefer fixing in the bridge when possible; patch Forge only for bugs the bridge can't reach from outside.
+- **Interface size** (`client/src/uiScale.ts`): the HUD is laid out in CSS pixels tuned at the desktop window's
+  default 1600×1000, while the 3D table fills any window. In the desktop app the page zoom (Electron `webFrame`,
+  through the preload) scales the whole page so the HUD keeps that proportion: Auto = min(w/1600, h/970), never
+  below 1, times the Settings "Interface size" (80–150%), capped so the page never lays out smaller than the
+  1100×700 minimum window, in 5% steps. Page zoom (not CSS `zoom`) keeps the pointer, rects and the labels pinned
+  over 3D cards in one coordinate space; the camera frames by aspect only. The View menu's ⌘+ / ⌘− / ⌘0 step that
+  setting. The stage counts its pixel ratio in screen points (`2 × zoom`), so zooming doesn't blur the table. In a
+  browser there's no setting: the browser's own zoom does the same.
 - **Environments** (`client/src/scene/environments.ts`, chosen on the setup screen, `settings.environment`): each is
   one floor fragment shader over the shared table uniforms (mat boxes, circle, commander colours, `uMatLost`), so it
   fits every seat layout. Ritual: the floor painting, lava cracks, embers. Meadow: earth clearings at the mat edges

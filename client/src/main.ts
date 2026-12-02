@@ -1,6 +1,8 @@
 import { fullControl, onStops, setFullControl, setStop, stopsNow } from './stops';
 import './style.css';
 import './theme.css';
+// the interface size: applied before anything is laid out, so the page doesn't open small and then jump
+import './uiScale';
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { Bridge } from './net';
