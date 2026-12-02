@@ -16,6 +16,8 @@ export interface CardState {
   foil?: 'foil' | 'etched';
   imageKey?: string;
   faceDown?: boolean;
+  /** face down, but you may look at it (Gonti's exiled card, your morph): its real face is sent to you alone */
+  peek?: boolean;
   state?: string;
   token?: boolean;
   commander?: boolean;

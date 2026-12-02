@@ -155,7 +155,7 @@ public class SocketGuiGame extends AbstractGuiGame {
         }
         final JsonObject state;
         try {
-            state = Serializer.game(getGameView(), this::mayView);
+            state = Serializer.game(getGameView(), this::mayView, this::mayPeek);
         } catch (RuntimeException e) {
             // the engine is mid-mutation on another thread; the next event re-sends everything
             return;
@@ -1244,6 +1244,15 @@ public class SocketGuiGame extends AbstractGuiGame {
             for (final T t : all) if (!ordered.contains(t)) ordered.add(t);
         }
         return new OrderResult<>(ordered, remember);
+    }
+
+    /** A face-down card whose real face this player may look at (it's theirs to look at: Gonti, a morph they control). */
+    boolean mayPeek(final CardView c) {
+        try {
+            return c.isFaceDown() && hasLocalPlayers() && c.canFaceDownBeShownToAny(getLocalPlayers());
+        } catch (final RuntimeException e) {
+            return false;
+        }
     }
 
     @Override

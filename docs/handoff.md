@@ -108,6 +108,12 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   - `chooseSpellAbilityToPlay()` runs on the game thread at every priority. It decides whether auto-pass may skip
     (Forge's own "anything to do?" scan undercounts), and it offers Zemo's boast.
   - `playChosenSpellAbility()` refuses abilities whose costs can't be paid.
+  - `confirmPayment()` pays your own abilities' costs without asking (fetchlands, Treasures, life) unless Confirm
+    activation costs is on, except a nonland permanent sacrificing itself for a non-mana ability (Dauthi
+    Voidwalker): that always asks, since Undo can't bring the card back.
+- **Face-down cards you may look at** (Gonti's exile, an impulse draw exiled face down, your morph): the state is
+  serialized per viewer with `SocketGuiGame.mayPeek`, which sends the real face but keeps `faceDown: true` and adds
+  `peek: true`. Only then do they reach your playable-from-exile band; the client shows them face up in exile only.
 - **The client:**
   - `main.ts` routes messages and wires handlers.
   - `game/table.ts` holds card objects, the update pipeline and animations.

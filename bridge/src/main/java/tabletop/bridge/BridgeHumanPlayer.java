@@ -182,7 +182,7 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
         /**
          * Costs of an ability you activate yourself (a fetchland's life and sacrifice, a Horizon land's life) are
          * paid without "Pay 1 life?" / "Sacrifice Polluted Delta?" first: clicking it was the decision, and Undo
-         * takes it back. Only the ability's own costs: a cost an effect asks of you ("unless you pay 2 life", an
+         * takes it back. Except a nonland permanent sacrificing itself for a non-mana ability: see ownActivationCost. Only the ability's own costs: a cost an effect asks of you ("unless you pay 2 life", an
          * opponent's tax) is a real choice and still asks, as does everything with Confirm activation costs on.
          */
         @Override
@@ -197,6 +197,13 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
         private boolean ownActivationCost(final forge.game.cost.CostPart part, final SpellAbility sa) {
             if (part == null || sa == null || sa.isTrigger() || sa.getActivatingPlayer() != getPlayer()
                     || !(sa.isActivatedAbility() || sa.isManaAbility()) || sa.getPayCosts() == null) {
+                return false;
+            }
+            // a permanent sacrificing itself for an ability that isn't mana (Dauthi Voidwalker, Sakura-Tribe Elder,
+            // a Clue... but not a fetchland or a Treasure) is a card lost for good on one click, which Undo can't
+            // bring back: that one still asks
+            if (part instanceof forge.game.cost.CostSacrifice && part.payCostFromSource() && !sa.isManaAbility()
+                    && sa.getHostCard() != null && !sa.getHostCard().isLand()) {
                 return false;
             }
             // (what's paid is an adjusted copy of the ability's cost, so its parts are matched by kind and wording)

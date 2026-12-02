@@ -3,7 +3,7 @@
 // (`Name|Id:901|AttachedTo:901|Counters:P1P1=2|Tapped`). Creatures set up on the battlefield aren't summoning sick.
 export default function cases(h) {
   const { test, setup, cast, play, resolve, attack, defend, toMain2, find, all, counter, meP, aiP, S, P, AI, ME, expect, eq, asked,
-    answer, click, settle, zoneOf, passUntil, sel, act, priority, answerBoard, until, sleep, decline } = h;
+    answer, click, settle, zoneOf, passUntil, sel, act, priority, answerBoard, until, sleep, decline, requests } = h;
   const L = (n, land = 'Mountain') => Array(n).fill(land).join(';');
   const hand = () => zoneOf(meP(), 'Hand');
   const grave = () => zoneOf(meP(), 'Graveyard');
@@ -804,5 +804,36 @@ export default function cases(h) {
     await cast('Pyroclasm');
     expect(!on('Mari, the Killing Quill'), 'Mari died');
     eq(hits().length, 1, 'the Bears in exile with a hit counter');
+  });
+  test('Gonti: the card it exiles face down can be cast (it shows in your playable-from-exile band)', async () => {
+    await setup({ human: `${L(4, 'Swamp')};${L(4)}`, hand: 'Gonti, Lord of Luxury', ailibrary: 'Grizzly Bears;Grizzly Bears;Grizzly Bears;Grizzly Bears;Plains;Plains' });
+    await cast('Gonti, Lord of Luxury');
+    const ex = zoneOf(aiP(), 'Exile');
+    eq(ex.length, 1, 'cards Gonti exiled');
+    const id = ex[0].id;
+    console.log('      exiled card:', JSON.stringify({ name: ex[0].name, visible: ex[0].visible, faceDown: ex[0].faceDown }), 'band:', JSON.stringify(meP().exilePlayable));
+    expect((meP().exilePlayable ?? []).includes(id), 'the exiled card is in your playable band');
+    await play(id);
+    await resolve();
+    expect(on('Grizzly Bears'), 'cast it: Grizzly Bears on your battlefield');
+  });
+  test('sacrifice: a creature sacrificing itself for its ability asks first, and saying no keeps it (Dauthi Voidwalker)', async () => {
+    await setup({ human: `Dauthi Voidwalker;${L(2)}` });
+    let asked = '';
+    answer(/sacrifice/i, (req) => { asked = req.message ?? req.title ?? 'asked'; return req.kind === 'confirm' ? 1 : []; });
+    await click(on('Dauthi Voidwalker').id);
+    await settle(600);
+    // Forge may ask on the board instead of in a dialog
+    if (!asked && /sacrifice/i.test(P().message ?? '')) { asked = P().message; act('cancel'); await settle(600); }
+    expect(asked, 'asked before sacrificing');
+    await resolve();
+    expect(on('Dauthi Voidwalker'), 'Voidwalker still on the battlefield after declining');
+  });
+  test('sacrifice: a fetchland still cracks without asking', async () => {
+    await setup({ human: 'Polluted Delta', library: 'Island;Swamp;Plains;Plains' });
+    await click(on('Polluted Delta').id);
+    await resolve();
+    expect(!on('Polluted Delta'), 'Delta sacrificed');
+    expect(!requests().some((r) => /sacrifice/i.test(r.text)), 'no sacrifice question');
   });
 }

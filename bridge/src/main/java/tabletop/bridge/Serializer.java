@@ -39,6 +39,26 @@ public final class Serializer {
     private Serializer() { }
 
     public static JsonObject game(final GameView gv, final Predicate<CardView> mayView) {
+        return game(gv, mayView, c -> false);
+    }
+
+    /**
+     * The game as one player sees it. mayPeek: face-down cards whose real face this player may look at (Gonti's and
+     * other "exile it face down, you may look at and cast it" cards, a morph they control): those are sent with
+     * their real face, still marked face down, so the player can see and cast them and nobody else learns them.
+     */
+    public static JsonObject game(final GameView gv, final Predicate<CardView> mayView, final Predicate<CardView> mayPeek) {
+        PEEK.set(mayPeek);
+        try {
+            return gameInner(gv, mayView);
+        } finally {
+            PEEK.remove();
+        }
+    }
+
+    private static final ThreadLocal<Predicate<CardView>> PEEK = new ThreadLocal<>();
+
+    private static JsonObject gameInner(final GameView gv, final Predicate<CardView> mayView) {
         final JsonObject o = new JsonObject();
         o.addProperty("turn", gv.getTurn());
         o.addProperty("phase", gv.getPhase() == null ? null : gv.getPhase().name());
@@ -187,7 +207,7 @@ public final class Serializer {
         if (c == null || cards.has(String.valueOf(c.getId())) || halfMoved(c)) {
             return;
         }
-        cards.add(String.valueOf(c.getId()), card(c, mayView.test(c)));
+        cards.add(String.valueOf(c.getId()), cardFor(c, mayView.test(c)));
         if (c.getAttachedCards() != null) {
             for (final CardView a : c.getAttachedCards()) {
                 putCard(cards, a, mayView);
@@ -207,6 +227,21 @@ public final class Serializer {
 
     public static JsonObject card(final CardView c, final boolean visible) {
         return card(c, visible, null);
+    }
+
+    /** A card in the game state: a face-down card its viewer may look at goes with its real face (see game). */
+    private static JsonObject cardFor(final CardView c, final boolean visible) {
+        final Predicate<CardView> peek = PEEK.get();
+        if (visible && c.isFaceDown() && peek != null && peek.test(c)) {
+            final CardStateView real = c.getAlternateState();
+            if (real != null && real.getName() != null && !real.getName().isEmpty()) {
+                final JsonObject o = card(c, true, real);
+                o.addProperty("faceDown", true);
+                o.addProperty("peek", true);
+                return o;
+            }
+        }
+        return card(c, visible);
     }
 
     /**
