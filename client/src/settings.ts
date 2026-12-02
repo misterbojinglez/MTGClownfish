@@ -5,7 +5,7 @@
 export type FrameRate = 'auto' | '30' | '60' | 'max';
 /** spell and combat effects, sparks and the floor's rising embers */
 export type ParticleLevel = 'full' | 'reduced' | 'off';
-/** the table's procedural stone and lava cracks */
+/** the battlefield floor's detail (its noise layers, the grass and flowers) */
 export type FloorDetail = 'high' | 'low';
 /** high: up to 2 pixels per point on high-density (Retina) screens; standard: 1 */
 export type Resolution = 'high' | 'standard';

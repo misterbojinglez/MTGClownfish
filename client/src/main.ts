@@ -305,9 +305,11 @@ async function handle(msg: ServerMsg): Promise<void> {
       talk.add(msg);
       break;
     case 'starting':
+      stage.setAttract(false);
       hud.loading(`Shuffling up…\n${msg.decks.join('  vs  ')}`);
       break;
     case 'gameStarted':
+      stage.setAttract(false);
       inGame = true;
       restarting = false;
       resolving = null;
@@ -587,6 +589,8 @@ function backToLobbyOrMenu(): void {
 
 function showMenu(): void {
   if (onRelay) return showJoin(null);
+  // the chosen battlefield drifts slowly behind the menus (and the setup screen, where it can be changed)
+  stage.setAttract(true);
   hud.menu(
     async (format, players, title) => {
       const setup = await deckSetup.open(format, players, title);

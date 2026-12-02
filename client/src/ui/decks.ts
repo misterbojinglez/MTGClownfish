@@ -279,8 +279,10 @@ export class DeckSetup {
               badge.textContent = (input.value.trim()[0] ?? 'A').toUpperCase();
               this.saveNames(names);
             };
-            const die = h('button', 'seat-reroll', '↻');
+            const die = h('button', 'seat-reroll');
+            die.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.6-3.7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12.4 1.6v3.2H9.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
             die.title = 'Another name';
+            die.setAttribute('aria-label', 'Another name');
             die.onclick = () => {
               names[i - 1] = randomNames(1, names)[0] ?? names[i - 1];
               input.value = names[i - 1];

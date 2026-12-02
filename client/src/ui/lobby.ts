@@ -405,7 +405,7 @@ export function onlineChooser(root: HTMLElement, relay: string | null, onHost: (
     const hostRow = h('div', 'online-row');
     for (const [label, format, players] of [['Host a Duel', 'constructed', 2], ['Host Commander', 'commander', 4]] as const) {
       const b = h('button', 'menu-card');
-      b.append(h('div', 'menu-title', label), h('div', 'menu-desc', format === 'commander' ? 'Up to 4 players; AI fills empty seats' : '1 v 1 with a friend'));
+      b.append(h('div', 'menu-title', label), h('div', 'menu-desc', format === 'commander' ? 'Up to 4 players; AI fills empty seats' : 'One on one with a friend'));
       b.onclick = () => {
         close();
         onHost(format, players);

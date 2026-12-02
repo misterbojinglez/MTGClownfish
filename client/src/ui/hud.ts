@@ -158,6 +158,43 @@ export interface HudHandlers {
   soloTable(): boolean;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function svg(w: number, hgt: number, body: string, cls: string): SVGSVGElement {
+  const el = document.createElementNS(SVG_NS, 'svg');
+  el.setAttribute('viewBox', `0 0 ${w} ${hgt}`);
+  el.setAttribute('class', cls);
+  el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = body;
+  return el;
+}
+
+/**
+ * A mode's table seen from above, for the menu: a round table with its seats, yours at the bottom in red and the
+ * opponents' in their seat colours; commander seats are drawn as gems.
+ */
+function tablePlan(players: number, commander: boolean): SVGSVGElement {
+  const seats: [number, number, string][] =
+    players === 2 ? [[40, 47, '#ec4a32'], [40, 9, '#4fd16d']] : [[40, 47, '#ec4a32'], [9, 28, '#4fd16d'], [40, 9, '#4c9dff'], [71, 28, '#a565ff']];
+  const pip = ([x, y, c]: [number, number, string]) =>
+    commander
+      ? `<path d="M${x} ${y - 6.5}L${x + 5.5} ${y}L${x} ${y + 6.5}L${x - 5.5} ${y}Z" fill="${c}" stroke="#f5dc9a" stroke-width="1.2" stroke-linejoin="round"/>`
+      : `<circle cx="${x}" cy="${y}" r="5.2" fill="${c}" stroke="#f5dc9a" stroke-width="1.2"/>`;
+  const table = '<ellipse cx="40" cy="28" rx="23" ry="13" fill="rgba(217,180,95,0.08)" stroke="rgba(217,180,95,0.55)" stroke-width="1.2"/>';
+  return svg(80, 56, table + seats.map(pip).join(''), 'menu-plan');
+}
+
+/** Online play's mark: two seats with a link arcing between them. */
+function onlineMark(): SVGSVGElement {
+  return svg(
+    40,
+    24,
+    '<path d="M9 17 C 12 5, 28 5, 31 17" fill="none" stroke="rgba(127,196,255,0.85)" stroke-width="1.4" stroke-dasharray="2.2 2.4" stroke-linecap="round"/>' +
+      '<circle cx="8" cy="18" r="4.2" fill="#ec4a32" stroke="#f5dc9a" stroke-width="1.1"/><circle cx="32" cy="18" r="4.2" fill="#4c9dff" stroke="#f5dc9a" stroke-width="1.1"/>',
+    'menu-online-mark',
+  );
+}
+
 export class Hud {
   private readonly root = document.getElementById('hud')!;
   private readonly promptBox = h('div', 'prompt');
@@ -426,16 +463,17 @@ export class Hud {
     logo.sizes = 'min(560px, 72vw)';
     logo.alt = 'MTGClownfish';
     title.append(logo);
-    ov.append(title, h('p', 'sub tagline', 'Test your deck against Forge-Driven Competition'));
+    ov.append(title, h('p', 'sub tagline', 'Test your deck against Forge-driven competition'));
+    // the ways to play against the AI, each with a little plan of its table; online play beneath, apart
     const opts: [string, string, 'constructed' | 'commander', number][] = [
-      ['Duel', '1 v 1 with a precon or your own deck', 'constructed', 2],
+      ['Duel', 'One on one, with a precon or your own deck', 'constructed', 2],
       ['Commander', 'Free-for-all against three AI opponents', 'commander', 4],
-      ['Commander duel', '1 v 1 commander', 'commander', 2],
+      ['Commander duel', 'One on one, with commanders', 'commander', 2],
     ];
     const row = h('div', 'menu-row');
     for (const [title, desc, format, players] of opts) {
       const b = h('button', 'menu-card');
-      b.append(h('div', 'menu-title', title), h('div', 'menu-desc', desc));
+      b.append(tablePlan(players, format === 'commander'), h('div', 'menu-title', title), h('div', 'menu-desc', desc));
       b.onclick = () => {
         if (ov.classList.contains('leaving')) return;
         ov.classList.add('leaving');
@@ -454,13 +492,13 @@ export class Hud {
       };
       row.append(b);
     }
-    if (onOnline) {
-      const b = h('button', 'menu-card online');
-      b.append(h('div', 'menu-title', 'Online'), h('div', 'menu-desc', 'Host a game for friends, or join one with a code'));
-      b.onclick = () => onOnline();
-      row.append(b);
-    }
     ov.append(row);
+    if (onOnline) {
+      const b = h('button', 'menu-online');
+      b.append(onlineMark(), h('span', 'menu-online-title', 'Play online'), h('span', 'menu-online-desc', 'Host a game for friends, or join one with a code'));
+      b.onclick = () => onOnline();
+      ov.append(b);
+    }
     const settingsChip = h('button', 'chip menu-settings', 'Settings');
     settingsChip.title = 'Frame rate, effects and graphics detail';
     settingsChip.onclick = () => this.openSettings();
@@ -470,6 +508,7 @@ export class Hud {
     const credits = h('button', 'menu-link', 'Credits');
     credits.onclick = () => this.openCredits();
     links.append(tutorial, h('span', 'menu-link-sep', '·'), credits);
+    links.setAttribute('aria-label', 'More');
     ov.append(settingsChip, links);
     this.root.append(ov);
   }
@@ -548,12 +587,12 @@ export class Hud {
       ['60', '60'],
       ['max', 'Max'],
     ]);
-    row('particles', 'Effects', 'Spell and combat effects, sparks, and the embers rising off the floor.', [
+    row('particles', 'Effects', 'Spell and combat effects, sparks, and what drifts over the battlefield: embers, thistledown.', [
       ['full', 'Full'],
       ['reduced', 'Reduced'],
       ['off', 'Off'],
     ]);
-    row('floorDetail', 'Table detail', 'The carved stone and lava cracks around each player’s mat.', [
+    row('floorDetail', 'Battlefield detail', 'The ground, grass and water of the battlefield, and the edges of each player’s mat.', [
       ['high', 'High'],
       ['low', 'Low'],
     ]);

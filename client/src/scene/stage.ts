@@ -55,6 +55,9 @@ export function cameraPosition(v: CameraView, out = new THREE.Vector3()): THREE.
   return out.set(v.target.x + Math.sin(v.yaw) * flat, v.target.y + Math.sin(v.pitch) * v.dist, v.target.z + Math.cos(v.yaw) * flat);
 }
 
+/** the visitor's motion preference (the menus' camera drift holds still for it) */
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
+
 /** Camera layer for screen-space cards, rendered after post-processing. */
 export const OVERLAY_LAYER = 1;
 
@@ -86,6 +89,9 @@ export class Stage {
   private shoals!: ShoalsLife;
   private lastMats: THREE.Vector4[] = [];
   private shake = 0;
+  /** the view the menus' slow camera drift started from (null: not drifting), and how long it has drifted */
+  private attractFrom: CameraView | null = null;
+  private attractT = 0;
   /** the current camera view; tweened by setView */
   readonly view: CameraView = { ...HOME_VIEW, target: HOME_VIEW.target.clone() };
   private viewTween: gsap.core.Tween | null = null;
@@ -262,6 +268,22 @@ export class Stage {
     this.spotAmt = Math.max(0, Math.min(1, amount));
     if (tint !== undefined) this.hitPass.uniforms.uSpotTint.value.set(tint);
     this.wake();
+  }
+
+  /**
+   * Behind the menus: the camera pulls back a little and sways slowly over the empty battlefield, so the menus
+   * stand over a living table. Turned off, the view it started from comes back.
+   */
+  setAttract(on: boolean): void {
+    if (on && !this.attractFrom) {
+      this.viewTween?.kill();
+      this.attractFrom = { ...this.view, target: this.view.target.clone() };
+      this.attractT = 0;
+    } else if (!on && this.attractFrom) {
+      const from = this.attractFrom;
+      this.attractFrom = null;
+      this.setView(from, 0);
+    }
   }
 
   /** Glide the camera to a view (seconds; 0 = cut). Yaw takes the short way round. */
@@ -535,6 +557,15 @@ export class Stage {
         this.palmPass.uniforms.uT.value = this.palmT;
         this.palmPass.enabled = true;
       }
+    }
+    if (this.attractFrom) {
+      const a = this.attractFrom;
+      this.attractT += REDUCED_MOTION.matches ? 0 : dt;
+      const k = this.attractT;
+      this.view.target.copy(a.target);
+      this.view.yaw = a.yaw + Math.sin(k * 0.045) * 0.32;
+      this.view.dist = a.dist * (1.12 + Math.sin(k * 0.031) * 0.04);
+      this.view.pitch = a.pitch - 0.06 + Math.sin(k * 0.037) * 0.03;
     }
     cameraPosition(this.view, this.basePos);
     // fog starts beyond whatever the camera is framing, however far back it has pulled
