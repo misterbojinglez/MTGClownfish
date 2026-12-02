@@ -49,6 +49,9 @@ const PUNCHES = ['/sfx/punch-1.mp3', '/sfx/punch-2.mp3', '/sfx/punch-3.mp3'];
 /** per-recording gain, evening out their loudness */
 const PUNCH_TRIM = [1, 1.07, 1.2];
 const PUNCH_LEVEL = 0.5;
+/** the end-of-game theme, played as the Victory / Defeat screen opens (alexzavesa, Pixabay; credited on the start
+ *  screen's Credits). Loudness-matched to the game tracks (-12.3 LUFS), so it plays at the same MUSIC_LEVEL. */
+const ENDING = '/music/ending.mp3';
 /** seconds of overlap when one track runs into the next */
 const XFADE_END = 6;
 /** ms to blend over when the track is switched by hand */
@@ -102,6 +105,9 @@ class AudioEngine {
   /** play() was refused (no gesture yet): retried on the next one */
   private musicPending = false;
   private trackListeners = new Set<() => void>();
+  /** the end-of-game theme's player, and whether it is playing (the ambient bed waits for it) */
+  private endingEl: HTMLAudioElement | undefined;
+  private ending = false;
   /** the damage recordings (public/sfx), decoded once the context exists */
   private punches: (AudioBuffer | undefined)[] = [];
   private lastPunch = -1;
@@ -261,6 +267,7 @@ class AudioEngine {
 
   /** A game began: the next track from the rotation. */
   startMusic(): void {
+    this.stopEnding();
     this.gameMusic = true;
     this.duckAmbient();
     this.playTrack(this.nextFromBag());
@@ -268,11 +275,56 @@ class AudioEngine {
 
   /** The game is over or left: the music fades out and the ambient bed comes back. */
   stopMusic(): void {
+    this.stopEnding();
     if (!this.gameMusic) return;
     this.gameMusic = false;
     this.duckAmbient();
     this.applyMusic();
     this.trackListeners.forEach((f) => f());
+  }
+
+  /**
+   * The game is over: the game's track fades out and the end-of-game theme plays once, at the music level. Returns
+   * false when it won't play (music off or muted), so the synthesized victory / defeat sting can play instead.
+   */
+  playEnding(): boolean {
+    const wasOn = this.gameMusic;
+    this.gameMusic = false;
+    this.applyMusic();
+    if (wasOn) this.trackListeners.forEach((f) => f());
+    if (!this.music || this.muted) {
+      this.duckAmbient();
+      return false;
+    }
+    let el = this.endingEl;
+    if (!el) {
+      el = this.endingEl = new Audio(ENDING);
+      el.preload = 'auto';
+      // the ambient bed comes back once the theme is over
+      el.addEventListener('ended', () => {
+        this.ending = false;
+        this.duckAmbient();
+      });
+    }
+    this.ending = true;
+    this.duckAmbient();
+    clearInterval(this.musicFades.get(el));
+    el.currentTime = 0;
+    el.volume = this.volume * MUSIC_LEVEL;
+    el.play().catch(() => {
+      this.ending = false;
+      this.duckAmbient();
+    });
+    return true;
+  }
+
+  /** Fade the end-of-game theme out (a new game, leaving the table, music switched off). */
+  private stopEnding(ms = 600): void {
+    const el = this.endingEl;
+    if (!this.ending || !el) return;
+    this.ending = false;
+    this.fadeEl(el, 0, ms, () => el.pause());
+    this.duckAmbient();
   }
 
   /** Switch to the previous (-1) or next (+1) track in the list. */
@@ -287,7 +339,7 @@ class AudioEngine {
   }
 
   private ambLevel(): number {
-    return this.music && !this.gameMusic ? 0.55 : 0;
+    return this.music && !this.gameMusic && !this.ending ? 0.55 : 0;
   }
 
   private duckAmbient(): void {
@@ -396,6 +448,10 @@ class AudioEngine {
   /** Bring the active player in line with the settings: playing at the music level, or faded out and paused.
    *  The idle one is only ever on its way out. */
   private applyMusic(ms = 1200): void {
+    if (this.ending && this.endingEl) {
+      if (!this.music || this.muted) this.stopEnding(300);
+      else this.endingEl.volume = this.volume * MUSIC_LEVEL;
+    }
     const el = this.musicEls[this.activeEl];
     if (!el || !el.src) return;
     if (this.gameMusic && this.music) {

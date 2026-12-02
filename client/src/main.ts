@@ -536,7 +536,12 @@ function showGameOver(): void {
   const won = !!me && s.winner === me.name;
   // the loser's mat collapses first (a few seconds), however the game's end reached us
   void table.settled().then(() => {
-    setTimeout(() => (won ? sfx.victory() : sfx.defeat()), 700);
+    // the end-of-game theme comes in with the screen; with music off, the synthesized sting plays instead
+    setTimeout(() => {
+      if (sfx.playEnding()) return;
+      if (won) sfx.victory();
+      else sfx.defeat();
+    }, 700);
     setTimeout(() => hud.gameOver(won, s.winner, () => startGame(lastSetup)), 900);
   });
 }

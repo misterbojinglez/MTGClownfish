@@ -531,6 +531,7 @@ export class Hud {
     group('Card images', 'Scryfall', 'The images that power the cards');
     group('Random decks', 'EDHREC', 'Its commander rankings and average decks');
     group('Music', 'leberch · delosound · sonican', 'For their work, licensed from Pixabay');
+    group('End-of-game theme', 'alexzavesa', '“Inspiring Epic Logo”, licensed from Pixabay');
     group('Sound effects', 'universfield · olivia_parker', 'Punch and impact sounds, licensed from Pixabay');
     panel.append(list);
     const buttons = h('div', 'modal-buttons');
