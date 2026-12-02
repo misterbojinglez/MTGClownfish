@@ -124,6 +124,10 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   - `ui/hud.ts` holds all HTML UI: prompt, buttons, The Stack, zoom, dialogs, menus, Settings, player badges.
   - `ui/decks.ts` is deck setup, `ui/lobby.ts` is online play, `ui/buildin.ts` the menus' build-in/out helpers.
   - `audio.ts` synthesizes every sound and the music bed (see "Starting points for the next session").
+- **Piles fan out on hover** (`layout.ts` `fanAround`, `Table.hoverFan`): a pile of identical lands or tokens under
+  the pointer opens up the table, each card overlapping the one below with a strip showing, lifted over the board,
+  so each can be tapped or picked (Planetary Annihilation's six lands). It fans upward, not sideways, so the piles
+  beside it stay reachable; it closes 280 ms after the pointer leaves it.
 - **The client's card cache:** each update sends only the cards still in play; the client merges them over the
   last known copies, so a card that stops existing keeps its last report. A card missing from every zone list is
   kept where it is while its last zone says it's between zones, except tokens (copies count), which go at once.

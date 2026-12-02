@@ -1024,6 +1024,8 @@ const input = new Input(stage, table, {
     // your commander by the hand grows in place, so it needs no zoom either
     const inCommand = id != null && table.isLocalCommand(id);
     table.hoveredCommand = inCommand ? id : null;
+    // a pile of lands or tokens under the pointer fans out to pick from
+    table.hoverFan(id);
     table.relayout(0.16);
     const card = id != null ? table.cards.get(id)?.state ?? null : null;
     hud.showZoom(inHand || inCommand ? null : card, 'left', card ? stackNotes(card) : []);

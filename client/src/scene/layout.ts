@@ -256,7 +256,8 @@ export function computeLayout(
   state: GameState,
   localId: number,
   /** liftedHand: hand cards picked in a choice (mulligan bottom, discard), raised out of the fan */
-  opts: { hoveredHand: number | null; handOrder: number[]; liftedHand?: Set<number>; hoveredCommand?: number | null },
+  /** fanAround: a battlefield card the pointer is on; the pile it's in fans out into a row of cards to pick from */
+  opts: { hoveredHand: number | null; handOrder: number[]; liftedHand?: Set<number>; hoveredCommand?: number | null; fanAround?: number | null },
 ): Map<number, Placement> {
   const out = new Map<number, Placement>();
   const cards = state.cards;
@@ -316,6 +317,25 @@ export function computeLayout(
       const zMid = region.rect.z + region.rect.h / 2;
       for (const col of cols) {
         const colW = (col.width + stackExtra(col)) * scale;
+        // the pile under the pointer opens up the table (toward the middle), each card overlapping the one below
+        // with enough of it showing to pick it, lifted over everything there. Not sideways: the piles beside it
+        // stay uncovered, so sliding along the row moves straight from one pile to the next
+        if (col.ids.length > 1 && opts.fanAround != null && col.ids.includes(opts.fanAround)) {
+          const n = col.ids.length;
+          const depth = (CARD_W + CARD_H - col.width) * scale; // a card's extent up the table (tapped: its width)
+          const step = Math.min(depth * 0.45, (CARD_H * scale * 2.6) / Math.max(1, n - 1));
+          const cx = x + (col.width * scale) / 2;
+          // toward the middle of the table: up for your side, down for those across (in seat space, -z is forward)
+          col.ids.forEach((id, i) => {
+            const c = cards[id];
+            const local = new THREE.Vector3(cx, 0.55 + i * 0.03, zMid - i * step);
+            const rot = flat.clone();
+            rot.y = seat.rotY + (c.tapped ? -Math.PI / 2 : 0);
+            out.set(id, { space: 'table', pos: seatToWorld(seat, local), rot, scale, faceUp: c.visible, order: 20 + i });
+          });
+          x += colW + gutter;
+          continue;
+        }
         col.ids.forEach((id, i) => {
           const c = cards[id];
           const off = Math.min(i, 3) * 0.32 * scale;

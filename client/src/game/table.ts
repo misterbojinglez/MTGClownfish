@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import type { CardState, GameEvent, GameState, Prompt, Ref, Selection, StackItem, UpdateMsg, ZoneName } from '../protocol';
 import { CARD_H, CARD_W, CardObject, type Highlight } from '../scene/cardMesh';
-import { avatarAnchor, computeLayout, libraryAnchor, libraryHeight, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, tableMats, type Placement } from '../scene/layout';
+import { avatarAnchor, computeLayout, libraryAnchor, libraryHeight, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, tableMats, type Placement, stackKey } from '../scene/layout';
 import { Arrows, colorFor, floatText, Fx, type LinkMark } from '../scene/fx';
 import { CommandAura } from '../scene/commandAura';
 import { GhostSkulls } from '../scene/ghostSkull';
@@ -66,6 +66,9 @@ export class Table {
   hoveredHand: number | null = null;
   /** your commander in its slot by the hand, while hovered (it grows in place) */
   hoveredCommand: number | null = null;
+  /** the battlefield card whose pile is fanned out (layout's fanAround), and the timer that closes it */
+  private fanAround: number | null = null;
+  private fanClose = 0;
   handOrder: number[] = [];
   /** >1 when the update queue is backed up and animations should hurry. */
   timeScale = 1;
@@ -1469,9 +1472,49 @@ export class Table {
 
   // ---- highlights & arrows ------------------------------------------------------------------------
 
-  private layoutOpts(): { hoveredHand: number | null; handOrder: number[]; liftedHand: Set<number>; hoveredCommand: number | null } {
+  private layoutOpts(): { hoveredHand: number | null; handOrder: number[]; liftedHand: Set<number>; hoveredCommand: number | null; fanAround: number | null } {
     const picked = new Set(this.selection.chosen.map((r) => r?.card).filter((x): x is number => x != null));
-    return { hoveredHand: this.hoveredHand, handOrder: this.handOrder, liftedHand: picked, hoveredCommand: this.hoveredCommand };
+    const fan = this.fanAround != null && this.state?.cards[this.fanAround]?.zone === 'Battlefield' ? this.fanAround : null;
+    return { hoveredHand: this.hoveredHand, handOrder: this.handOrder, liftedHand: picked, hoveredCommand: this.hoveredCommand, fanAround: fan };
+  }
+
+  /**
+   * The pointer is on a card (or nothing): a pile of battlefield cards under it fans out into a row, so each land
+   * or token in it can be tapped or picked on its own. Moving onto another card of the fanned row keeps it open;
+   * leaving it closes it a moment later (crossing the small gaps between its cards doesn't). Returns whether the
+   * layout changed.
+   */
+  hoverFan(id: number | null): boolean {
+    const onField = id != null && this.state?.cards[id]?.zone === 'Battlefield' && this.cards.get(id)?.root.parent === this.stage.scene;
+    if (onField) {
+      clearTimeout(this.fanClose);
+      if (this.fanAround === id || (this.fanAround != null && this.samePile(this.fanAround, id))) return false;
+      this.fanAround = id;
+      return this.inPile(id);
+    }
+    if (this.fanAround == null) return false;
+    clearTimeout(this.fanClose);
+    this.fanClose = window.setTimeout(() => {
+      this.fanAround = null;
+      this.relayout(0.16);
+    }, 280);
+    return false;
+  }
+
+  /** Whether a battlefield card shares its spot with others (a pile of the same land or token). */
+  private inPile(id: number): boolean {
+    const p = this.layout.get(id);
+    if (!p) return false;
+    for (const [other, q] of this.layout) if (other !== id && q.space === 'table' && Math.abs(q.pos.x - p.pos.x) < 1.2 && Math.abs(q.pos.z - p.pos.z) < 1.2 && this.state?.cards[other]?.zone === 'Battlefield') return true;
+    return false;
+  }
+
+  /** Two cards in the same pile: same look, controller and tapped state (layout's stackKey). */
+  private samePile(a: number, b: number): boolean {
+    const ca = this.state?.cards[a];
+    const cb = this.state?.cards[b];
+    if (!ca || !cb) return false;
+    return ca.controller === cb.controller && stackKey(ca, 0) != null && stackKey(ca, 0) === stackKey(cb, 0);
   }
 
   refreshHighlights(): void {
