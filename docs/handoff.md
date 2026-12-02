@@ -54,6 +54,14 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   - `0008-auto-pays-emerge-and-offering.patch`: Auto (and so the client's auto-pay) pays what an emerge or offering
     spell still costs. Working out the Auto plan, a test payment, reset the chosen creature on the spell, and Auto
     then refused to pay ("nothing was chosen"), leaving the last mana to tap by hand.
+  - `0009-ai-look-ahead-stops-runaway-effects-and-token-cap.patch`: the AI's deadlines were only checked in AI code,
+    between its decisions, so one expensive action played out in a simulated copy (Second Harvest under ten Adrix
+    and Nev: 9 × 1024 tokens) ran for as long as it took and the AI hung for good. `Game.checkSimulationBudget()`,
+    called from zone changes, static-ability passes, each token made and each resolution, now stops a copy at the
+    rollout's deadline or the AI's (`Game.SimulationTimeUp` / `AITimeoutTracker.Expired`); it does nothing in the
+    real game. Also caps tokens at `TokenEffectBase.MAX_TOKENS_PER_PLAYER` (500) per player, logged when it cuts
+    (the real resolution stalled too, and the table can't draw thousands), and keeps 31+ doublers from overflowing
+    int to zero. Tests: `RunawayEffectTest` (Forge) and the keyword suite's "token cap" case.
   Prefer fixing in the bridge when possible; patch Forge only for bugs the bridge can't reach from outside.
 - **Environments** (`client/src/scene/environments.ts`, chosen on the setup screen, `settings.environment`): each is
   one floor fragment shader over the shared table uniforms (mat boxes, circle, commander colours, `uMatLost`), so it

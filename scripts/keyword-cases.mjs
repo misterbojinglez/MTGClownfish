@@ -836,4 +836,19 @@ export default function cases(h) {
     expect(!on('Polluted Delta'), 'Delta sacrificed');
     expect(!requests().some((r) => /sacrifice/i.test(r.text)), 'no sacrifice question');
   });
+
+  // ======================================================================= runaway effects
+  test('token cap: Second Harvest under ten token doublers resolves capped at 500, and the AI does not hang thinking about it', async () => {
+    // a real game hung here: ten Adrix and Nev (copies made non-legendary) make it 9 x 1024 tokens, and the AI's
+    // look-ahead resolved that in its simulation with nothing to stop it (Giant Growth: something else to weigh, so
+    // the look-ahead plays the Harvest out while it is on the stack, as it did in that game)
+    const n = (k, s) => Array(k).fill(s).join(';');
+    await setup({ active: 'ai', phase: 'MAIN1', ai: `${n(10, 'Parallel Lives')};${n(9, 'T:g_1_1_saproling')};${L(5, 'Forest')}`, aihand: 'Second Harvest;Giant Growth' });
+    const t0 = Date.now();
+    const harvested = () => zoneOf(aiP(), 'Graveyard').some((c) => c.name === 'Second Harvest') && S().stack.length === 0;
+    await passUntil(harvested, 200);
+    const tokens = field(aiP()).filter((c) => c.token).length;
+    console.log(`      ${tokens} tokens, ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+    eq(tokens, 500, 'AI tokens after Second Harvest');
+  });
 }
