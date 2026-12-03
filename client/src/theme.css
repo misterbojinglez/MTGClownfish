@@ -217,12 +217,35 @@
     linear-gradient(180deg, #55a6ff 0%, #2162dc 55%, #133b88 100%);
   color: #fff;
   box-shadow: 0 0 26px rgba(70, 160, 255, 0.8), 0 0 6px rgba(255, 220, 150, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.4);
-  animation: arcane-breathe 1.8s ease-in-out infinite;
+  position: relative;
+  animation: none;
 }
 
-@keyframes arcane-breathe {
+/* The breath is the extra glow on a layer of its own, faded in and out: animating box-shadow itself repaints the
+   button on every display refresh (120 Hz on ProMotion) and recomposites the whole window over the 3D table with
+   it, about a third of the GPU's work at an idle prompt. Even an opacity fade keeps the window compositing at the
+   display's rate (about a fifth of the power at an idle prompt), so it breathes a few times as your move comes
+   round and then holds its steady glow. */
+.main-btn.glow:not(:disabled):not(.skip)::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 38px rgba(90, 175, 255, 0.75), 0 0 10px rgba(255, 220, 150, 0.45);
+  opacity: 0;
+  animation: glow-breathe 1.8s ease-in-out 4;
+}
+
+@keyframes glow-breathe {
   50% {
-    box-shadow: 0 0 38px rgba(90, 175, 255, 1), 0 0 10px rgba(255, 220, 150, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .main-btn.glow:not(:disabled):not(.skip)::after {
+    animation: none;
   }
 }
 
@@ -605,13 +628,38 @@
   box-shadow: 0 0 0 2px #07080c, 0 0 0 4px var(--arc-blue-hi), 0 0 26px rgba(70, 160, 255, 0.85), inset 0 0 16px rgba(0, 0, 0, 0.75);
 }
 
-.badge.targetable .medal {
-  animation: medal-call 1.2s ease-in-out infinite;
+/* who can be picked: a gilt ring, and a glow that breathes on a layer of its own (an opacity fade, like OK's:
+   a box-shadow animation would repaint and recomposite the whole window at the display's refresh rate) */
+.badge.targetable .medal,
+.you-panel.targetable .medal {
+  box-shadow: 0 0 0 2px #07080c, 0 0 0 4px var(--gilt-hi), 0 0 18px rgba(245, 220, 154, 0.6), inset 0 0 16px rgba(0, 0, 0, 0.75);
 }
 
-@keyframes medal-call {
-  0%, 100% { box-shadow: 0 0 0 2px #07080c, 0 0 0 4px var(--gilt-hi), 0 0 18px rgba(245, 220, 154, 0.6), inset 0 0 16px rgba(0, 0, 0, 0.75); }
-  50% { box-shadow: 0 0 0 2px #07080c, 0 0 0 5px var(--gilt-hi), 0 0 34px rgba(245, 220, 154, 0.95), inset 0 0 16px rgba(0, 0, 0, 0.75); }
+.badge.targetable .medal::after,
+.you-panel.targetable .medal::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  pointer-events: none;
+  box-shadow: 0 0 34px rgba(245, 220, 154, 0.75), 0 0 0 5px rgba(255, 236, 180, 0.35);
+  opacity: 0;
+  animation: glow-breathe 1.2s ease-in-out infinite;
+}
+
+.badge.defending .medal::after,
+.badge.aim .medal::after,
+.you-panel.attacked .medal::after,
+.you-panel.aim .medal::after {
+  content: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge.targetable .medal::after,
+  .you-panel.targetable .medal::after {
+    animation: none;
+    opacity: 0.6;
+  }
 }
 
 .badge.defending .medal,
@@ -752,8 +800,9 @@
   box-shadow: 0 0 0 2px #07080c, 0 0 0 4px var(--arc-blue-hi), 0 0 26px rgba(70, 160, 255, 0.85), inset 0 0 16px rgba(0, 0, 0, 0.75);
 }
 
+/* (being pickable shows over holding priority; its breathing glow is with the badges') */
 .you-panel.targetable .medal {
-  animation: medal-call 1.2s ease-in-out infinite;
+  box-shadow: 0 0 0 2px #07080c, 0 0 0 4px var(--gilt-hi), 0 0 18px rgba(245, 220, 154, 0.6), inset 0 0 16px rgba(0, 0, 0, 0.75);
 }
 
 .you-panel.attacked .medal,
