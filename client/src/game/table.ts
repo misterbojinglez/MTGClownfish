@@ -673,10 +673,11 @@ export class Table {
     }
     const lib = this.libraries.get(pid);
     if (lib?.visible) targets.push({ obj: lib });
-    const gone = this.vines.play(targets);
+    const gone = this.vines.play(targets, this.matOf(pid, state));
     objs.forEach((obj, i) => this.buried.set(obj.id, gone[i]));
+    // the grass grows back round the grave as the board goes under
     const regrown = new Promise<void>((resolve) => {
-      setTimeout(() => void this.lostMat(pid, state, true).then(resolve), 2600);
+      setTimeout(() => void this.lostMat(pid, state, true).then(resolve), 2400);
     });
     const done = Promise.all([...gone, regrown]).then(() => undefined);
     this.collapsing.add(done);
@@ -684,11 +685,19 @@ export class Table {
     return done;
   }
 
+  /** A player's mat as a world box (tableMats), if they have a seat. */
+  private matOf(pid: number, state: GameState): THREE.Vector4 | undefined {
+    const i = seatsFor(state, this.localId).findIndex((s) => s.player.id === pid);
+    return i < 0 ? undefined : tableMats(state, this.localId)[i];
+  }
+
   /** The collapse (or, with animate false, its scar) on a player's mat. */
   private lostMat(pid: number, state: GameState, animate: boolean): Promise<void> {
     const i = seatsFor(state, this.localId).findIndex((s) => s.player.id === pid);
     const mat = tableMats(state, this.localId)[i];
     if (!mat) return Promise.resolve();
+    // joined after a loss in the meadow: its grave is already there
+    if (!animate && this.stage.environment() === 'meadow') this.vines.grave(mat, false);
     if (this.stage.environment() !== 'ritual') return this.stage.setMatLost(i, animate ? 4 : 0);
     if (!animate) {
       this.collapse.scar(mat);

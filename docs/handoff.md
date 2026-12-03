@@ -77,12 +77,21 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   (a strip of meadow parts duel mats, ~1.3 apart), clover and flower fringe in commander colours, wind-swept grass
   (`WIND_GLSL` gusts shared with the 3D blades in `meadowGrass.ts`), cloud shadows. Shoals: sandbars with lapping
   foam, turquoise-to-blue depth, caustics, sun glints. Mat outlines go through `matShape` (rounded, wandering only
-  where no other mat is near). Defeat in the meadow: grasping vines (`scene/vines.ts`, from `Table.overgrown`)
-  (giant lime brambles, two per target, coiling opposite ways, studded with instanced cone thorns and nodules, rubble
-  heaving up where they break out) burst from the soil beside every card and the library, rear, coil along it (a helix round its long axis; the floor
-  hides the turns below ground), cinch and drag it under, then the clearing grows back (`setMatLost`, 2.6 s in).
-  Each vine is one tube with loose and tight paths blended in the vertex shader, a growth front, and thorns as tube
-  vertices. The shoals' defeat is still a stand-in (under the tide, cards dissolve); the ritual mat collapses.
+  where no other mat is near). Defeat in the meadow (`scene/vines.ts`, from `Table.overgrown`): one orchestrated beat. The lost board is read
+  as clusters (cards closer than `MERGE_GAP` are bound together, so neighbouring clusters' brambles never meet);
+  over each, parallel lime brambles slanted across its short side break from the soil at the same moment, arch over
+  and dive back in on the far side (neighbours alternating sides), each spanning just the cards in its slice and
+  rooting outside them, so nothing passes through a card. They cinch onto the cards together (loose and tight paths
+  blended in the vertex shader; all of a defeat's brambles are one tube mesh plus instanced thorns, which only point
+  outward), the board shudders, and everything sinks as one, deep enough for the tallest (flyers hover). As the last of it goes under, the
+  whole area consumed heaves up as one heap of dark fresh-dug soil (`Heap`: a smooth union of the cards' padded footprints, so its
+  outline is the board's own, easing up from a mossy foot, value-noise relief), and headstones (extruded, carved
+  R.I.P. canvas face, leaning back to read from the overhead camera) pop out along its crest, 1-4 by its length; the
+  grass regrows round it (`setMatLost`, 2.4 s in). Then one or two crows (`scene/crows.ts`, primitive-built like the
+  goat) fly in from one side, glide down, flare and land on the heap, and keep working it: pecking in bursts,
+  hopping to fresh spots (`Perch.ok`: on the heap, clear of the headstones), cocking their heads. The grave stays until the next game; for a loss before you joined
+  (`grave(mat, false)`) it's heaped over the mat's middle, since the board it took is unknown.
+  The shoals' defeat is still a stand-in (under the tide, cards dissolve); the ritual mat collapses.
   Each open-air table has life of its own, placed on open ground the camera sees (`envLife.ts`: clear of the mats
   and of every card, since piles sit just outside the mats; placed 1 s after a layout so the camera has settled).
   The places go to the floor as `uSpots` (x, z, r, kind). Meadow: wildflower patches (painted blooms plus 3D flowers
