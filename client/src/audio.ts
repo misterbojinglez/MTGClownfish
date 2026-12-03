@@ -5,6 +5,8 @@
  * music tracks (public/music) take over from the ambient bed: one per game, drawn without replacement.
  */
 
+import { settings, type Environment } from './settings';
+
 type Color = 'W' | 'U' | 'B' | 'R' | 'G' | 'M' | 'C';
 
 interface ToneOpts {
@@ -60,15 +62,36 @@ const XFADE_SWITCH = 2500;
 export interface Track {
   id: string;
   artist: string;
+  title?: string;
   src: string;
+  /** the battlefield surroundings it plays in (settings.environment) */
+  envs: readonly Environment[];
 }
 
-/** Background music for games, licensed from Pixabay (credited on the start screen's Credits). */
+/**
+ * Background music for games, licensed from Pixabay (credited on the start screen's Credits). Each surrounding has
+ * its own playlist (the meadow shares the ritual circle's until it has one). The Shoals tracks were trimmed of
+ * their silent ends and loudness-matched to -12.3 LUFS (-1 dBTP), like the end-of-game theme.
+ */
 export const TRACKS: Track[] = [
-  { id: 'leberch', artist: 'leberch', src: '/music/leberch.mp3' },
-  { id: 'delosound', artist: 'delosound', src: '/music/delosound.mp3' },
-  { id: 'sonican', artist: 'sonican', src: '/music/sonican.mp3' },
+  { id: 'leberch', artist: 'leberch', src: '/music/leberch.mp3', envs: ['ritual', 'meadow'] },
+  { id: 'delosound', artist: 'delosound', src: '/music/delosound.mp3', envs: ['ritual', 'meadow'] },
+  { id: 'sonican', artist: 'sonican', src: '/music/sonican.mp3', envs: ['ritual', 'meadow'] },
+  { id: 'ebunny-pirate-adventure', artist: 'ebunny', title: 'Pirate Adventure (Acoustic)', src: '/music/ebunny-pirate-adventure.mp3', envs: ['shoals'] },
+  { id: 'ebunny-epic-pirate-story', artist: 'ebunny', title: 'Epic Pirate Story', src: '/music/ebunny-epic-pirate-story.mp3', envs: ['shoals'] },
+  { id: 'davix2006-hail-pirate-map', artist: 'davix2006', title: 'Hail Pirate Map', src: '/music/davix2006-hail-pirate-map.mp3', envs: ['shoals'] },
 ];
+
+/** The playlist for the current surroundings, as indexes into TRACKS. */
+function playlist(): number[] {
+  const env = settings.environment;
+  return TRACKS.flatMap((t, i) => (t.envs.includes(env) ? [i] : []));
+}
+
+/** Where a playlist's rotation is kept: each surrounding's own (the ritual circle's under the original key). */
+function bagKey(): string {
+  return settings.environment === 'ritual' ? MUSIC_KEY : `${MUSIC_KEY}.${settings.environment}`;
+}
 
 function colorOf(colors: string | undefined): Color {
   const cs = (colors ?? '').replace(/[^WUBRG]/g, '');
@@ -330,11 +353,14 @@ class AudioEngine {
     this.duckAmbient();
   }
 
-  /** Switch to the previous (-1) or next (+1) track in the list. */
+  /** Switch to the previous (-1) or next (+1) track in the surroundings' playlist. */
   stepTrack(dir: 1 | -1): void {
     if (!this.gameMusic) return;
-    const n = TRACKS.length;
-    const idx = ((this.trackIdx < 0 ? 0 : this.trackIdx) + dir + n) % n;
+    const list = playlist();
+    const n = list.length;
+    if (!n) return;
+    const at = Math.max(0, list.indexOf(this.trackIdx));
+    const idx = list[(at + dir + n) % n];
     // a track picked by hand counts as played in the rotation, so the next game won't repeat it
     const st = this.loadBag();
     this.saveBag(st.bag.filter((id) => id !== TRACKS[idx].id), TRACKS[idx].id);
@@ -351,8 +377,8 @@ class AudioEngine {
 
   private loadBag(): { bag: string[]; last: string | null } {
     try {
-      const saved = JSON.parse(localStorage.getItem(MUSIC_KEY) ?? '{}');
-      const ids = new Set(TRACKS.map((t) => t.id));
+      const saved = JSON.parse(localStorage.getItem(bagKey()) ?? '{}');
+      const ids = new Set(playlist().map((i) => TRACKS[i].id));
       const bag = Array.isArray(saved.bag) ? (saved.bag as unknown[]).filter((id): id is string => typeof id === 'string' && ids.has(id)) : [];
       return { bag, last: typeof saved.last === 'string' ? saved.last : null };
     } catch {
@@ -362,7 +388,7 @@ class AudioEngine {
 
   private saveBag(bag: string[], last: string | null): void {
     try {
-      localStorage.setItem(MUSIC_KEY, JSON.stringify({ bag, last }));
+      localStorage.setItem(bagKey(), JSON.stringify({ bag, last }));
     } catch {
       /* ignore */
     }
@@ -373,14 +399,15 @@ class AudioEngine {
   private nextFromBag(): number {
     let { bag, last } = this.loadBag();
     if (bag.length === 0) {
-      bag = TRACKS.map((t) => t.id);
+      bag = playlist().map((i) => TRACKS[i].id);
       for (let i = bag.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
         [bag[i], bag[j]] = [bag[j], bag[i]];
       }
       if (bag.length > 1 && bag[0] === last) [bag[0], bag[1]] = [bag[1], bag[0]];
     }
-    const id = bag.shift()!;
+    const id = bag.shift();
+    if (!id) return -1;
     this.saveBag(bag, id);
     return TRACKS.findIndex((t) => t.id === id);
   }
