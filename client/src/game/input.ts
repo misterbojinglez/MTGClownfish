@@ -119,6 +119,8 @@ export class Input {
       if (prev) prev.hovered = false;
     }
     this.hovered = id;
+    // the hover glow fades in or out over a few frames: smooth at the full rate
+    this.stage.wake(0.3);
     if (id != null) {
       const obj = this.table.cards.get(id);
       if (obj) obj.hovered = true;

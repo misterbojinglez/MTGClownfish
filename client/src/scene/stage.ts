@@ -188,8 +188,12 @@ export class Stage {
     this.composer.addPass(new OutputPass());
 
     window.addEventListener('resize', () => this.resize());
-    // anything the player does may move something: draw at the full rate for a moment
-    for (const ev of ['pointermove', 'pointerdown', 'wheel', 'keydown'] as const) window.addEventListener(ev, () => this.wake(), { passive: true });
+    // anything the player does may move something: draw at the full rate for a moment. A pointer merely moving
+    // doesn't: nothing follows it unless a button is held (dragging a card, aiming an attacker), hovering onto a
+    // card wakes the table itself (input.ts) and the hand's hover lift is a gsap tween, which counts by itself.
+    // Waking on every move kept the table at 60 fps the whole time the mouse was in use, for no visible gain.
+    for (const ev of ['pointerdown', 'wheel', 'keydown'] as const) window.addEventListener(ev, () => this.wake(), { passive: true });
+    window.addEventListener('pointermove', (e) => e.buttons !== 0 && this.wake(), { passive: true });
     onSettings((st) => {
       if (this.renderer.getPixelRatio() !== pixelRatio(st.resolution)) this.resize();
       this.setEnvironment(st.environment);
