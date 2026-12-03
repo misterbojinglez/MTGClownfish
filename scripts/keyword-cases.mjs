@@ -151,6 +151,23 @@ export default function cases(h) {
     await cast('Lightning Bolt', { targets: [on('Waterfall Aerialist', false).id] });
     expect(on('Waterfall Aerialist', false), 'Aerialist survived (Bolt countered)');
   });
+  test('counterspell: a countered spell gets the palm (SpellCountered)', async () => {
+    await setup({ human: 'Forest;Forest;Forest;Island;Island', hand: "Nature's Lore;Counterspell", library: 'Forest;Forest;Forest' });
+    await cast("Nature's Lore", { noResolve: true });
+    const lore = find("Nature's Lore", { zone: 'Stack', mine: true });
+    expect(lore, "Nature's Lore on the stack");
+    await cast('Counterspell', { targets: [lore.id] });
+    expect(zoneOf(meP(), 'Graveyard').some((c) => c.name === "Nature's Lore"), "Nature's Lore countered");
+    expect(h.events().some((e) => e.event === 'SpellCountered'), 'no SpellCountered event: ' + h.events().map((e) => e.event).filter((e) => /Spell/.test(e)).join(','));
+  });
+  test('counterspell: the AI countering a spell gets the palm too', async () => {
+    // a spell the AI's removal judge counters at once (high salt), into its open Counterspell
+    await setup({ human: 'Plains;Plains;Plains;Plains', hand: 'Armageddon', ai: 'Island;Island', aihand: 'Counterspell' });
+    await cast('Armageddon');
+    expect(zoneOf(meP(), 'Graveyard').some((c) => c.name === 'Armageddon'), 'Armageddon in the graveyard');
+    expect(field().some((c) => c.name === 'Plains'), 'Armageddon was countered (the lands are still there)');
+    expect(h.events().some((e) => e.event === 'SpellCountered'), 'no SpellCountered event: ' + h.events().map((e) => e.event).filter((e) => /Spell/.test(e)).join(','));
+  });
   test('protection: can\'t be targeted by that colour', async () => {
     await setup({ human: 'White Knight;Swamp;Swamp', hand: 'Doom Blade', ai: 'Grizzly Bears' });
     await click(find('Doom Blade').id);

@@ -96,8 +96,12 @@ function noteStack(msg: UpdateMsg, shown: number): void {
   for (const id of stackShownAt.keys()) if (!ids.has(id)) stackShownAt.delete(id);
 }
 
-/** events the player should see happen: updates carrying them are never folded into a catch-up */
-const SHOWN_EVENTS = new Set(['PlayerDamaged', 'CardDamaged', 'PlayerLivesChanged', 'SpellAbilityCast', 'TurnBegan']);
+/**
+ * events the player should see happen: updates carrying them are never folded into a catch-up (which keeps only the
+ * newest update's events). A counter is one: its update otherwise looks routine (a card off the stack into a
+ * graveyard), so with the table catching up after a run of AI turns the palm was dropped.
+ */
+const SHOWN_EVENTS = new Set(['PlayerDamaged', 'CardDamaged', 'PlayerLivesChanged', 'SpellAbilityCast', 'TurnBegan', 'SpellCountered']);
 
 /** Whether an update shows something happening, rather than routine bookkeeping. */
 function worthSeeing(m: UpdateMsg): boolean {
