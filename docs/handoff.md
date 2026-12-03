@@ -78,12 +78,20 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   (`WIND_GLSL` gusts shared with the 3D blades in `meadowGrass.ts`), cloud shadows. Shoals: sandbars with lapping
   foam, turquoise-to-blue depth, caustics, sun glints. Mat outlines go through `matShape` (rounded, wandering only
   where no other mat is near). Defeat in the meadow (`scene/vines.ts`, from `Table.overgrown`): one orchestrated beat. The lost board is read
-  as clusters (cards closer than `MERGE_GAP` are bound together, so neighbouring clusters' brambles never meet);
-  over each, parallel lime brambles slanted across its short side break from the soil at the same moment, arch over
-  and dive back in on the far side (neighbours alternating sides), each spanning just the cards in its slice and
-  rooting outside them, so nothing passes through a card. They cinch onto the cards together (loose and tight paths
-  blended in the vertex shader; all of a defeat's brambles are one tube mesh plus instanced thorns, which only point
-  outward), the board shudders, and everything sinks as one, deep enough for the tallest (flyers hover). As the last of it goes under, the
+  as clusters (cards closer than `MERGE_GAP` are bound together, so neighbouring clusters' brambles never meet).
+  Over each, crossings are laid side by side, slanted across its short side, and threaded by thick brambles in the
+  manner of tentacles (`GIRTH` 0.6, up to `SERPENT` crossings each; smooth broad arches, the growing tip tapered to a
+  point, dark olive with a fluted, slowly twisting fibrous grain, sparse amber thorns) that coil round the cards: out
+  of the soil at the origin, over the cards, back under them through the soil, over again, into the exit; neighbours
+  coil opposite ways. A collar of heaped soil rises round each hole as a bramble breaks through (so the floor's cut
+  never shows) and falls in at the second tug. All start together. They constrict: each arch draws down to a low
+  round superellipse just high enough to clear its tallest card edge to edge (`tightHeight`), the body drawing in
+  with a slow swell along it; the board shudders (mostly a twist, so no corner dips under the floor). Then they drag
+  it under in three tugs (`T.tugs`: a strain that still clears the cards, the cards dragged under ahead of them,
+  then the brambles), each with a squeeze pulse, a thud and a jolt, the cards leaning into the pull, thorns folding
+  away as their stretch of body passes under the soil. The body slides along its course like a snake: the tube stays put, but its thorns ride along it (each has a distance along the body, placed by the shader at that distance plus `uFlow` from `uPath`, a float texture of each bramble's resampled course: loose and tight centres and an outward direction) and the fluted grain is laid on by distance less the flow; the flow runs while they grow, crawls while they hold, and surges with each tug. Thorns come up out of the origin holes and dive into the exits. The tube is wound outward (ring n → b = t × n); an inside-out
+  tube shows its far wall and looks hollow where it meets the floor. Loose and tight paths are blended in the vertex
+  shader; all of a defeat's brambles, thorns and nodules included, are one mesh: each stud vertex is tied to the tube point it grows from, so studs ride the writhe, constriction and squeeze, and grow and go with the tube (thorns only point outward). As the last of it goes under, the
   whole area consumed heaves up as one heap of dark fresh-dug soil (`Heap`: a smooth union of the cards' padded footprints, so its
   outline is the board's own, easing up from a mossy foot, value-noise relief), and headstones (extruded, carved
   R.I.P. canvas face, leaning back to read from the overhead camera) pop out along its crest, 1-4 by its length; the

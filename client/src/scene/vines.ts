@@ -6,21 +6,25 @@ import { sfx } from '../audio';
 import { Crow } from './crows';
 
 /**
- * The meadow's defeat: brambles bind the lost player's board and pull it under, and a grave is left where it was.
+ * The meadow's defeat: brambles bind the lost player's board and drag it under, and a grave is left where it was.
  *
- * One orchestrated beat, not a wave: the board is read as clusters (cards that overlap or nearly touch, such as a
- * pile of lands, an aura on its creature, a row of creatures, are bound together), and over each cluster a row of
- * parallel brambles breaks from the soil along one edge at the same moment, arches high over it and dives back into
- * the ground on the far side, neighbours alternating sides so they read as woven. Together they cinch down onto
- * the cards, the board shudders in their grip, and everything sinks into the earth together. Each arch lies in its
- * own vertical plane across its cluster and roots just outside it, and clusters are kept far enough apart that
- * their brambles never meet, so no bramble passes through a card or another bramble. Then a mound of turned soil
- * heaves up in the middle of the mat and gravestones push up out of it. The grass grows back round it
- * (Stage.setMatLost, started by the table); the grave stays until the next game.
+ * One orchestrated beat: the board is read as clusters (cards that overlap or nearly touch, such as a pile of
+ * lands, an aura on its creature, a row of creatures, are bound together, and clusters are kept far enough apart
+ * that their brambles never meet). Over each cluster, crossings are laid side by side, slanted across its short
+ * side, and threaded by thick serpent-like brambles, smooth broad arches like tentacles: each breaks from the soil at its
+ * origin, arches over the cards, dives, tunnels back under them to rise for the next crossing, coiling round them,
+ * and so on until it dives into its exit. All of them start together. They constrict: each arch draws down round
+ * and low over its cards (never boxing them in), a squeeze rippling along the body; the board shudders in their
+ * grip; then they drag it under in three tugs, writhing and squeezing as they go, the cards jolting and tilting
+ * into the pull a little ahead of them. Then the whole area consumed heaves
+ * up as a heap of fresh soil and headstones push up out of it (the grass grows back round it: Stage.setMatLost,
+ * started by the table); the grave stays until the next game.
  *
- * All the brambles of one defeat are one tube mesh plus instanced thorns and nodules. Each arch is built along
- * two paths sampled at the same points, loose (a high arch) and tight (a rounded box hugging the cluster), so
- * cinching is a blend in the vertex shader, and growth is a front running along it from the root.
+ * Every arch roots just outside its cards and clears the tallest of them, so no bramble passes through a card. All
+ * the brambles of one defeat, thorns included, are one mesh (each stud tied to the tube point it grows
+ * from, so it moves with the body). Each bramble is built along two
+ * paths sampled at the same points, loose (tall arches) and tight (low round arches), so constricting is a blend
+ * in the vertex shader, as are growth (a front running along it from the origin, its tip tapered to a point) and being dragged.
  */
 
 export interface VineTarget {
@@ -35,51 +39,85 @@ export interface VineTarget {
 /** A mat as a world box (minX, minZ, maxX, maxZ), as tableMats gives it. */
 export type MatBox = THREE.Vector4;
 
-const RADIAL = 12;
-/** samples along each arch */
-const SAMPLES = 140;
+const RADIAL = 24;
+/** samples along each arch, each tunnel between arches, and each end (origin and exit, below the soil) */
+const ARCH_SAMPLES = 64;
+const LINK_SAMPLES = 18;
+const END_SAMPLES = 8;
 /** a bramble's girth (radius) */
-const GIRTH = 0.3;
-/** how far apart neighbouring arches over a cluster are */
-const RIB_SPACING = 1.75;
-/** how far a bramble roots outside its cluster's edge (in girths) */
-const ROOT_OUT = 1.15;
+const GIRTH = 0.6;
+/** how far apart neighbouring crossings over a cluster are */
+const RIB_SPACING = 2.9;
+/** how far a bramble roots outside its cards (in girths): room for a round arch to clear them */
+const ROOT_OUT = 2.2;
 /** clusters closer than this are bound together, so brambles of neighbouring clusters (thorns and all) never meet */
 const MERGE_GAP = 2 * GIRTH * (ROOT_OUT + 1) + 0.25;
-/** the part of each arch below the soil, at either end (as a fraction along it), and how deep it goes */
-const UNDER = 0.1;
-const DEPTH = 1.6;
+/** at most this many crossings threaded by one bramble */
+const SERPENT = 3;
+/** how deep a bramble tunnels between crossings */
+const DEPTH = 1.9;
 /** the tight arch's clearance over the highest card under it (room for the shudder) */
-const CLEAR = 0.16;
-/** how far the arches slant from square across their cluster (radians) */
+const CLEAR = 0.25;
+/** the arches' fullness (superellipse exponents: 2 is an ellipse) */
+const LOOSE_P = 2;
+const TIGHT_P = 2.4;
+/** how far the crossings slant from square across their cluster (radians) */
 const SLANT = 0.5;
-/** how far below the floor the board is pulled, past its highest point (the floor hides it on the way) */
-const SINK = 1.6;
+/** how far below the floor everything is dragged, past its highest point (the floor hides it on the way) */
+const SINK = 1.0;
+/** how finely a bramble's course is resampled for the shader (world units between samples) */
+const PATH_STEP = 0.1;
+/** how far the body slides along its course over the whole beat (thorns start this far back, below the soil) */
+const FLOW_MAX = 10;
+/** the first tug only strains: the brambles give this much (under CLEAR, so they still clear the cards) */
+const STRAIN = 0.2;
 
 /** the beats, in seconds from the start */
 const T = {
-  grow: 1.15,
-  cinch: 1.15,
-  cinchFor: 0.32,
-  shudder: 1.45,
-  sink: 2.05,
-  sinkFor: 1.35,
-  consume: 2.45,
-  mound: 3.25,
+  grow: 1.8,
+  cinch: 1.8,
+  cinchFor: 0.45,
+  shudder: 2.2,
+  /**
+   * dragged under in three tugs: when each starts, how far down it takes them (world units; the last, all the way:
+   * a hovering flyer goes deeper than the rest), how long it pulls
+   */
+  tugs: [[2.5, STRAIN, 0.3], [2.95, 1.1, 0.3], [3.4, Infinity, 0.75]] as const,
+  consume: 3.2,
+  mound: 4.2,
   heave: 1.0,
-  stones: 4.2,
+  stones: 5.15,
+  end: 4.3,
 };
 
-type Uniforms = { uGrow: THREE.IUniform<number>; uTight: THREE.IUniform<number>; uTime: THREE.IUniform<number> };
+type Uniforms = {
+  uGrow: THREE.IUniform<number>;
+  uTight: THREE.IUniform<number>;
+  uTime: THREE.IUniform<number>;
+  uTail: THREE.IUniform<number>;
+  uSqueeze: THREE.IUniform<number>;
+  uSink: THREE.IUniform<number>;
+  /** how far the body has slid along its course (world units) */
+  uFlow: THREE.IUniform<number>;
+  /** each bramble's course, resampled: per bramble four rows (loose centre, tight centre, loose outward, tight outward) */
+  uPath: THREE.IUniform<THREE.DataTexture | null>;
+};
 
-/** where a point on a bramble has writhed to: alive until it cinches, still where it meets the soil */
+/** where a point on a bramble has stirred to (barely: the arches stay smooth), and how far it's been dragged down */
 const WRITHE_GLSL = /* glsl */ `
   uniform float uGrow;
   uniform float uTight;
   uniform float uTime;
-  vec3 writhe(vec3 c, float along, float seed) {
-    float w = (1.0 - uTight) * smoothstep(0.1, 0.3, along) * (1.0 - smoothstep(0.7, 0.9, along)) * 0.09;
-    return c + vec3(sin(uTime * 2.6 + along * 17.0 + seed), cos(uTime * 2.1 + along * 13.0 + seed) * 0.5, cos(uTime * 2.4 + along * 15.0 + seed)) * w;
+  uniform float uTail;
+  uniform float uSqueeze;
+  uniform float uSink;
+  uniform float uFlow;
+  uniform sampler2D uPath;
+  vec3 writhe(vec3 c, float dist, float seed) {
+    float w = (1.0 - 0.7 * uTight) * 0.03;
+    c += vec3(sin(uTime * 1.6 + dist * 0.5 + seed), cos(uTime * 1.3 + dist * 0.4 + seed) * 0.5, cos(uTime * 1.4 + dist * 0.45 + seed)) * w;
+    c.y -= uSink;
+    return c;
   }
 `;
 
@@ -87,44 +125,88 @@ const TUBE_HEAD = /* glsl */ `
   attribute vec3 centerTight;
   attribute vec3 normalTight;
   attribute float along;
+  attribute float len;
   attribute float radius;
   attribute float seed;
+  attribute float ring;   // round the tube (radians), for the grain
+  // a thorn's vertex: its shape's point and size (size 0 on the tube itself), and its shape's normal
+  attribute vec4 spike;
+  attribute vec3 spikeNormal;
+  // a thorn: its bramble's first row in uPath, how far along the body it sits, its turn off straight out, its rake
+  attribute vec4 thorn;
   ${WRITHE_GLSL}
-`;
-
-const TUBE_BEGIN = /* glsl */ `
-  vec3 c = writhe(mix(position, centerTight, uTight), along, seed);
-  vec3 nr = normalize(mix(normal, normalTight, uTight));
-  // the growing front: full girth behind it, a rounded tip at it, nothing beyond
-  float f = clamp((uGrow - along) / 0.035, 0.0, 1.0);
-  vec3 transformed = c + nr * radius * sqrt(f * (2.0 - f));
-`;
-
-/** a stud (thorn or nodule): placed on both paths, pointing out along each, sprouting as the front passes */
-const STUD_HEAD = /* glsl */ `
-  attribute vec3 aPos;
-  attribute vec3 aPosT;
-  attribute vec3 aDir;
-  attribute vec3 aDirT;
-  attribute vec3 aStud;   // along, size, seed
-  ${WRITHE_GLSL}
-  mat3 studBasis(vec3 d) {
+  mat3 spikeBasis(vec3 d) {
     vec3 h = abs(d.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
     vec3 x = normalize(cross(h, d));
     vec3 z = cross(d, x);
     return mat3(x, d, z);
   }
+  /** a bramble's course at distance d along it, from one of its rows (linearly between samples, held at its ends) */
+  vec3 course(float row, float d) {
+    float x = clamp(d / ${PATH_STEP.toFixed(2)}, 0.0, len / ${PATH_STEP.toFixed(2)} - 1.0);
+    float i = floor(x);
+    vec3 a = texelFetch(uPath, ivec2(int(i), int(row)), 0).xyz;
+    vec3 b = texelFetch(uPath, ivec2(int(i) + 1, int(row)), 0).xyz;
+    return mix(a, b, x - i);
+  }
+  /** the girth at distance d: the head tapering to a point ahead, the tail rounded, the body drawing in as it constricts */
+  float girthAt(float base, float d) {
+    float head = clamp((uGrow * len - d) / 1.6, 0.0, 1.0);
+    float tail = clamp((d - uTail * len) / 0.45, 0.0, 1.0);
+    float r = base * pow(head, 0.7) * sqrt(tail * (2.0 - tail));
+    return r * (1.0 - uSqueeze * 0.07 + uSqueeze * 0.05 * sin(d * 0.9 - uTime * 3.0));
+  }
+  varying float vGrain;
 `;
 
-const STUD_NORMAL = /* glsl */ `
-  vec3 sDir = normalize(mix(aDir, aDirT, uTight));
-  mat3 sBasis = studBasis(sDir);
-  vec3 objectNormal = sBasis * normal;
+/**
+ * A thorn rides the body as it slides along its course: it sits at its own distance along it plus the flow, found
+ * in the course texture, pointing out from the arch (away from the cards) on whichever path the bramble is on.
+ */
+const TUBE_NORMAL = /* glsl */ `
+  vec3 objectNormal = normalize(mix(normal, normalTight, uTight));
+  vec3 tC = vec3(0.0);
+  vec3 tOut = vec3(0.0, 1.0, 0.0);
+  vec3 tDir = vec3(0.0, 1.0, 0.0);
+  float tD = 0.0;
+  if (spike.w > 0.0) {
+    tD = thorn.y + uFlow;
+    tC = mix(course(thorn.x, tD), course(thorn.x + 1.0, tD), uTight);
+    vec3 ahead = mix(course(thorn.x, tD + 0.15), course(thorn.x + 1.0, tD + 0.15), uTight);
+    vec3 behind = mix(course(thorn.x, tD - 0.15), course(thorn.x + 1.0, tD - 0.15), uTight);
+    vec3 t = normalize(ahead - behind + vec3(0.0, 1e-5, 0.0));
+    vec3 o = mix(course(thorn.x + 2.0, tD), course(thorn.x + 3.0, tD), uTight);
+    o = normalize(o - t * dot(o, t) + vec3(1e-5, 0.0, 0.0));
+    tOut = o * cos(thorn.z) + cross(t, o) * sin(thorn.z);
+    tDir = normalize(tOut + t * thorn.w);
+    objectNormal = spikeBasis(tDir) * spikeNormal;
+  }
 `;
 
-const STUD_BEGIN = /* glsl */ `
-  float sGrow = smoothstep(aStud.x, aStud.x + 0.05, uGrow);
-  vec3 transformed = writhe(mix(aPos, aPosT, uTight), aStud.x, aStud.z) + sBasis * (position * aStud.y * sGrow);
+/**
+ * The tube, and the thorns on it, as one body. The tube stays on its course; what's on it slides along: thorns ride
+ * the course (TUBE_NORMAL) and the fluted grain is laid on by distance less the flow, so the body reads as moving
+ * through its tunnels, over and under, like a snake.
+ */
+const TUBE_BEGIN = /* glsl */ `
+  float dist = along * len;
+  vec3 transformed;
+  if (spike.w > 0.0) {
+    vec3 c = writhe(tC, tD, seed);
+    float r = girthAt(radius, tD);
+    // folding away as the body it grows from goes under the soil (so no thorn pokes up from a sunken bramble)
+    float above = smoothstep(-0.1, 0.35, c.y + r);
+    transformed = c + tOut * r * 0.88 + spikeBasis(tDir) * (spike.xyz * spike.w * min(1.0, r / radius) * above);
+    vGrain = 1.0;
+  } else {
+    vec3 c = writhe(mix(position, centerTight, uTight), dist, seed);
+    vec3 nr = normalize(mix(normal, normalTight, uTight));
+    float slid = dist - uFlow;
+    float grain = 0.5 + 0.5 * sin(ring * 8.0 + slid * 0.55 + seed);
+    float fine = 0.5 + 0.5 * sin(ring * 23.0 + slid * 1.4 + seed * 2.0);
+    vGrain = (0.42 + 0.58 * pow(grain, 1.6)) * (0.86 + 0.14 * fine) * (0.95 + 0.05 * sin(slid * 0.7 + seed));
+    transformed = c + nr * girthAt(radius, dist) * (1.0 + 0.045 * (grain - 0.5));
+  }
 `;
 
 /**
@@ -133,7 +215,7 @@ const STUD_BEGIN = /* glsl */ `
  */
 const FILL_GLSL = /* glsl */ `
   #include <emissivemap_fragment>
-  totalEmissiveRadiance += diffuseColor.rgb * 0.38;
+  totalEmissiveRadiance += diffuseColor.rgb * 0.16;
 `;
 
 function tubeMaterial(u: Uniforms): THREE.MeshStandardMaterial {
@@ -141,48 +223,56 @@ function tubeMaterial(u: Uniforms): THREE.MeshStandardMaterial {
   mat.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, u);
     sh.vertexShader = TUBE_HEAD + sh.vertexShader
-      .replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normalize(mix(normal, normalTight, uTight));')
-      .replace('#include <begin_vertex>', TUBE_BEGIN);
+      .replace('#include <beginnormal_vertex>', TUBE_NORMAL)
+      .replace('#include <begin_vertex>', TUBE_BEGIN)
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vColor *= vGrain;');
     sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', FILL_GLSL);
   };
-  mat.customProgramCacheKey = () => 'bramble-tube-2';
+  mat.customProgramCacheKey = () => 'bramble-8';
   return mat;
 }
 
-function studMaterial(u: Uniforms): THREE.MeshStandardMaterial {
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 });
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
-    sh.vertexShader = STUD_HEAD + sh.vertexShader
-      .replace('#include <beginnormal_vertex>', STUD_NORMAL)
-      .replace('#include <begin_vertex>', STUD_BEGIN);
-    sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', FILL_GLSL);
-  };
-  mat.customProgramCacheKey = () => 'bramble-stud-2';
-  return mat;
-}
-
-/** A thorn: a cone standing on its base at the origin, pointing up +y; pale toward its point. */
+/** A thorn: a slender cone standing on its base at the origin, pointing up +y; amber, paling to gold at its point. */
 function thornGeometry(): THREE.BufferGeometry {
-  const g = new THREE.ConeGeometry(0.42, 1.25, 10, 1);
-  g.translate(0, 0.6, 0);
+  const g = new THREE.ConeGeometry(0.3, 1.5, 10, 1);
+  g.translate(0, 0.72, 0);
   const pos = g.attributes.position;
   const col: number[] = [];
   for (let i = 0; i < pos.count; i++) {
-    const k = Math.min(1, Math.max(0, pos.getY(i) / 1.25));
-    col.push(0.24 + 0.36 * k, 0.52 + 0.2 * k, 0.05 + 0.14 * k);
+    const k = Math.min(1, Math.max(0, pos.getY(i) / 1.5));
+    col.push(0.5 + 0.42 * k, 0.33 + 0.43 * k, 0.1 + 0.28 * k);
   }
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   return g;
 }
 
-/** A nodule: a little rounded knob. */
-function noduleGeometry(): THREE.BufferGeometry {
-  const g = new THREE.IcosahedronGeometry(1, 2);
-  g.scale(1, 0.75, 1);
+/**
+ * A collar of heaped soil round the hole a bramble comes up through: a low lumpy ring, its hole just the bramble's
+ * girth, dark fresh earth paling to moss at its outer foot.
+ */
+function collarGeometry(): THREE.BufferGeometry {
+  const g = new THREE.TorusGeometry(GIRTH * 1.25, GIRTH * 0.62, 10, 28);
+  g.rotateX(Math.PI / 2);
+  const pos = g.attributes.position;
   const col: number[] = [];
-  for (let i = 0; i < g.attributes.position.count; i++) col.push(0.32, 0.62, 0.08);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const a = Math.atan2(v.z, v.x);
+    const n = Math.sin(a * 5) * 0.5 + Math.sin(a * 11 + 1.3) * 0.3 + Math.sin(a * 23 + 0.4) * 0.2;
+    // squat and lumpy, tucked a little under the floor
+    v.y = v.y * (0.55 + 0.2 * n) + 0.02;
+    const rr = Math.hypot(v.x, v.z);
+    const out = rr * (1 + 0.08 * n);
+    v.x *= out / rr;
+    v.z *= out / rr;
+    pos.setXYZ(i, v.x, v.y, v.z);
+    const foot = THREE.MathUtils.smoothstep(rr, GIRTH * 1.5, GIRTH * 1.9);
+    const shade = 0.85 + 0.15 * n;
+    col.push((0.085 * (1 - foot) + 0.13 * foot) * shade, (0.058 * (1 - foot) + 0.17 * foot) * shade, (0.04 * (1 - foot) + 0.06 * foot) * shade);
+  }
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  g.computeVertexNormals();
   return g;
 }
 
@@ -416,6 +506,63 @@ interface Rib {
   seed: number;
 }
 
+/** One bramble's way: its points on both paths, which arch each is on, how far along it each is. */
+interface Serpent {
+  pl: THREE.Vector3[];
+  pt: THREE.Vector3[];
+  rib: (Rib | null)[];
+  along: number[];
+  len: number;
+  /** the crossings' plane normal (its frame starts square to it), and their across */
+  normal: THREE.Vector3;
+  across: THREE.Vector3;
+  /** where (and how far along) it comes up out of the soil */
+  rises: { at: THREE.Vector3; along: number }[];
+  /** every place it goes through the soil (out and back in), and how far along that is */
+  holes: { at: THREE.Vector3; along: number }[];
+  exit: THREE.Vector3;
+}
+
+/** The vertex data of the brambles' one mesh, tube and studs alike. */
+class BodyBuffers {
+  private readonly a: Record<string, number[]> = {
+    position: [], centerTight: [], normal: [], normalTight: [], along: [], len: [], radius: [], seed: [], color: [],
+    ring: [], spike: [], spikeNormal: [], thorn: [],
+  };
+  readonly index: number[] = [];
+  count = 0;
+
+  /** a vertex of the tube (spike/thorn left zero), or of a thorn (its place found by the shader) */
+  vertex(
+    p: THREE.Vector3, pt: THREE.Vector3, n: THREE.Vector3, nt: THREE.Vector3, along: number, len: number, radius: number,
+    seed: number, color: number[], ring = 0, spike = [0, 0, 0, 0], spikeNormal: THREE.Vector3 = n, thorn = [0, 0, 0, 0],
+  ): void {
+    const a = this.a;
+    a.position.push(p.x, p.y, p.z);
+    a.centerTight.push(pt.x, pt.y, pt.z);
+    a.normal.push(n.x, n.y, n.z);
+    a.normalTight.push(nt.x, nt.y, nt.z);
+    a.along.push(along);
+    a.len.push(len);
+    a.radius.push(radius);
+    a.seed.push(seed);
+    a.color.push(color[0], color[1], color[2]);
+    a.ring.push(ring);
+    a.spike.push(spike[0], spike[1], spike[2], spike[3]);
+    a.spikeNormal.push(spikeNormal.x, spikeNormal.y, spikeNormal.z);
+    a.thorn.push(thorn[0], thorn[1], thorn[2], thorn[3]);
+    this.count++;
+  }
+
+  geometry(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    const sizes: Record<string, number> = { along: 1, len: 1, radius: 1, seed: 1, ring: 1, spike: 4, thorn: 4 };
+    for (const [k, v] of Object.entries(this.a)) g.setAttribute(k, new THREE.Float32BufferAttribute(v, sizes[k] ?? 3));
+    g.setIndex(this.count > 65535 ? new THREE.Uint32BufferAttribute(this.index, 1) : new THREE.Uint16BufferAttribute(this.index, 1));
+    return g;
+  }
+}
+
 interface Grave {
   group: THREE.Group;
   textures: THREE.Texture[];
@@ -426,8 +573,8 @@ export class VineDefeat {
   private readonly clodGeo = new THREE.DodecahedronGeometry(0.16, 0);
   private readonly clodMat = new THREE.MeshStandardMaterial({ color: '#4a3220', roughness: 1 });
   private readonly thornGeo = thornGeometry();
-  private readonly noduleGeo = noduleGeometry();
   private readonly moundMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 });
+  private readonly collarGeo = collarGeometry();
   private readonly stoneSideMat = new THREE.MeshStandardMaterial({ color: '#8f908a', roughness: 0.92 });
   private readonly clods: { mesh: THREE.Mesh; v: THREE.Vector3; spin: THREE.Vector3; life: number }[] = [];
   private readonly graves: Grave[] = [];
@@ -450,9 +597,11 @@ export class VineDefeat {
       return [];
     }
     const boxes = targets.map((t) => new THREE.Box3().setFromObject(t.obj));
-    const ribs = this.clusters(boxes).flatMap((c) => this.ribsOver(c));
-    const uniforms: Uniforms = { uGrow: { value: 0 }, uTight: { value: 0 }, uTime: { value: 0 } };
-    const group = this.build(ribs, uniforms);
+    const serpents = this.clusters(boxes).flatMap((c) => this.serpentsOver(c)).map((ribs) => this.path(ribs));
+    const uniforms: Uniforms = {
+      uGrow: { value: 0 }, uTight: { value: 0 }, uTime: { value: 0 }, uTail: { value: -0.1 }, uSqueeze: { value: 0 }, uSink: { value: 0 }, uFlow: { value: 0 }, uPath: { value: null },
+    };
+    const group = this.build(serpents, uniforms);
     this.stage.scene.add(group);
 
     const middle = boxes.reduce((a, b) => a.add(b.getCenter(new THREE.Vector3())), new THREE.Vector3()).multiplyScalar(1 / boxes.length);
@@ -463,16 +612,70 @@ export class VineDefeat {
       const wobble = t.wobble ?? t.obj;
       return { t, wobble, y: t.obj.position.y, rot: wobble.rotation.clone() };
     });
-    // deep enough that the tallest thing bound (and its bramble) goes wholly under
-    const depth = SINK + Math.max(GIRTH * 4, ...ribs.map((r) => r.top + GIRTH * 3), ...boxes.map((b) => b.max.y));
+    // deep enough that the tallest card, and the brambles over it, go wholly under (the brambles sink at least
+    // 0.76 of the way: their descent ripples)
+    const arches = serpents.flatMap((sp) => sp.rib.filter((r): r is Rib => r !== null));
+    const highest = Math.max(0.5, ...arches.map((r) => VineDefeat.tightHeight(r) + GIRTH * 2.2));
+    const depth = Math.max(SINK + Math.max(0.5, ...boxes.map((b) => b.max.y)), (highest + 0.3) / 0.76);
+    // each card's lean as it's dragged (a little ahead of the brambles, so it never meets them)
+    const lean = targets.map(() => ({ x: (Math.random() - 0.5) * 0.14, z: (Math.random() - 0.5) * 0.14 }));
+    // the cards: jolted in the brambles' grip at each tug, and from the second on dragged under ahead of them
+    const jolt = { a: 1 };
+    const place = () => {
+      const down = Math.max(0, sink.y - STRAIN) * 1.15;
+      const k = Math.min(1, down / depth);
+      const j = Math.sin(jolt.a * Math.PI) * 0.045;
+      held.forEach((h, i) => {
+        h.t.obj.position.y = h.y + lift - down;
+        const p = i * 2.3;
+        h.wobble.rotation.set(
+          h.rot.x + lean[i].x * k + Math.sin(jolt.a * 40 + p) * j * 0.3,
+          h.rot.y + lean[i].z * k * 0.5 + Math.cos(jolt.a * 31 + p) * j,
+          h.rot.z + lean[i].z * k + Math.sin(jolt.a * 37 + p) * j * 0.3,
+        );
+      });
+    };
     const sink = { y: 0 };
+    let lift = 0;
     const wob = { a: 0 };
     const consume = { v: 0 };
+    // a collar of heaped soil round every hole a bramble goes through, heaped up as it breaks through there (so the
+    // floor's cut across it never shows), and falling in when the brambles are dragged under
+    const holes = serpents.flatMap((sp) => sp.holes);
+    const collars = new THREE.InstancedMesh(this.collarGeo, this.moundMat, holes.length);
+    collars.frustumCulled = false;
+    collars.receiveShadow = true;
+    const spin = holes.map(() => Math.random() * Math.PI * 2);
+    const m4 = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const sc = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
+    const clock = { t: 0 };
+    // the collars fall in as the brambles start to go under (the second tug): by then what reaches the floor has
+    // moved in off their holes
+    const fallIn = T.tugs[1][0];
+    const heap = () => {
+      holes.forEach((h, i) => {
+        const out = THREE.MathUtils.clamp((clock.t - h.along * T.grow + 0.05) / 0.25, 0, 1);
+        const gone = THREE.MathUtils.clamp((clock.t - fallIn) / 0.3, 0, 1);
+        const k = (out < 1 ? 1 - (1 - out) ** 3 : 1) * (1 - gone);
+        sc.set(k, k * (0.6 + 0.4 * out), k);
+        q.setFromAxisAngle(up, spin[i]);
+        m4.compose(h.at, q, sc.lengthSq() > 0 ? sc : sc.setScalar(1e-4));
+        collars.setMatrixAt(i, m4);
+      });
+      collars.instanceMatrix.needsUpdate = true;
+    };
+    heap();
+    this.stage.scene.add(collars);
 
     const gone = new Promise<void>((resolve) => {
       const tl = gsap.timeline({
         onComplete: () => {
           group.removeFromParent();
+          collars.removeFromParent();
+          collars.dispose();
+          uniforms.uPath.value?.dispose();
           group.traverse((o) => {
             const m = o as THREE.Mesh;
             if (!m.isMesh) return;
@@ -483,16 +686,25 @@ export class VineDefeat {
           resolve();
         },
       });
-      // all at once: the soil breaks along every cluster's edge and the brambles arch over
+      // all at once: every bramble breaks from the soil at its origin, then threads its crossings at an even pace,
+      // the soil bursting each time it comes up again
       tl.call(() => {
         sfx.rumble(pan);
         this.stage.addShake(0.3);
-        for (const r of ribs) this.spray(r.mid.clone().addScaledVector(r.across, r.from * r.half), 3);
       }, [], 0);
-      tl.to(uniforms.uGrow, { value: 1, duration: T.grow, ease: 'power2.inOut' }, 0);
-      tl.to(uniforms.uTime, { value: 4, duration: T.sink, ease: 'none' }, 0);
-      // they cinch down onto the cards together; the board shudders in their grip
-      tl.to(uniforms.uTight, { value: 1, duration: T.cinchFor, ease: 'power3.in' }, T.cinch);
+      for (const sp of serpents) {
+        for (const r of sp.rises) tl.call(() => this.spray(r.at, 3), [], r.along * T.grow);
+      }
+      tl.to(uniforms.uGrow, { value: 1, duration: T.grow, ease: 'none' }, 0);
+      tl.to(clock, { t: T.end, duration: T.end, ease: 'none', onUpdate: heap }, 0);
+      // the body slides along its course: steadily as it comes, slowing as it holds, surging with each tug
+      tl.to(uniforms.uFlow, { value: 4.5, duration: T.grow, ease: 'none' }, 0);
+      tl.to(uniforms.uFlow, { value: 5.4, duration: T.tugs[0][0] - T.grow, ease: 'none' }, T.grow);
+      for (const [at] of T.tugs) tl.to(uniforms.uFlow, { value: '+=1.2', duration: 0.45, ease: 'power2.out' }, at);
+      tl.to(uniforms.uTime, { value: 13, duration: T.end, ease: 'none' }, 0);
+      // they constrict together, round and low over the cards, a squeeze rippling along them; the board shudders
+      tl.to(uniforms.uTight, { value: 1, duration: T.cinchFor, ease: 'sine.inOut' }, T.cinch);
+      tl.to(uniforms.uSqueeze, { value: 1, duration: 0.35, ease: 'sine.out' }, T.cinch);
       tl.call(() => {
         sfx.thunk(pan);
         this.stage.addShake(0.25);
@@ -501,21 +713,32 @@ export class VineDefeat {
         a: 1, duration: 0.6, ease: 'none',
         onUpdate: () => {
           const k = Math.sin(wob.a * Math.PI) * 0.05;
+          // mostly a twist in their grip: tipping far would dip a corner under the floor; lifted a hair to clear it
+          lift = Math.sin(wob.a * Math.PI) * 0.05;
           held.forEach((h, i) => {
             const p = i * 1.7;
-            h.wobble.rotation.set(h.rot.x + Math.sin(wob.a * 60 + p) * k, h.rot.y + Math.cos(wob.a * 47 + p) * k, h.rot.z + Math.sin(wob.a * 53 + p) * k);
+            h.wobble.rotation.set(h.rot.x + Math.sin(wob.a * 60 + p) * k * 0.35, h.rot.y + Math.cos(wob.a * 47 + p) * k, h.rot.z + Math.sin(wob.a * 53 + p) * k * 0.35);
+            h.t.obj.position.y = h.y + lift - sink.y;
           });
         },
         onComplete: () => held.forEach((h) => void h.wobble.rotation.copy(h.rot)),
       }, T.shudder);
-      // and everything is pulled down into the earth as one, going green as it goes
-      tl.to(sink, {
-        y: depth, duration: T.sinkFor, ease: 'power2.in',
-        onUpdate: () => {
-          group.position.y = -sink.y;
-          for (const h of held) h.t.obj.position.y = h.y - sink.y;
-        },
-      }, T.sink);
+      // then they drag it all under in three tugs, writhing as they go: each a squeeze, a thud, a jolt
+      for (const [at, to, pull] of T.tugs) {
+        tl.call(() => {
+          sfx.thunk(pan);
+          this.stage.addShake(0.16);
+        }, [], at);
+        tl.to(uniforms.uSqueeze, { value: 1.8, duration: 0.14, yoyo: true, repeat: 1, ease: 'sine.inOut' }, at);
+        tl.fromTo(jolt, { a: 0 }, { a: 1, duration: 0.3, ease: 'none', immediateRender: false, onUpdate: place }, at);
+        tl.to(sink, {
+          y: Math.min(depth, to), duration: pull, ease: to < depth ? 'power3.out' : 'power2.in',
+          onUpdate: () => {
+            uniforms.uSink.value = sink.y;
+            place();
+          },
+        }, at);
+      }
       tl.to(consume, {
         v: 1, duration: 0.9, ease: 'power1.in',
         onUpdate: () => {
@@ -611,199 +834,224 @@ export class VineDefeat {
     return ribs;
   }
 
-  /** A point on an arch's loose path (a tall half-ellipse) at s (0..1 over the arch), as (across, up). */
-  private static loose(r: Rib, s: number): [number, number] {
-    const rise = r.top + THREE.MathUtils.clamp(r.half * 0.7, 1.5, 3.4);
+  /** A cluster's crossings, threaded in runs of up to SERPENT by one bramble each (runs as even as can be). */
+  private serpentsOver(c: Cluster): Rib[][] {
+    const ribs = this.ribsOver(c);
+    const runs = Math.ceil(ribs.length / SERPENT);
+    const size = Math.ceil(ribs.length / Math.max(1, runs));
+    const out: Rib[][] = [];
+    for (let i = 0; i < ribs.length; i += size) {
+      // each bramble coils one way round its cards (over, then back under them through the soil, and over again);
+      // neighbours coil the other way
+      const run = ribs.slice(i, i + size);
+      for (const r of run) r.from = out.length % 2 ? 1 : -1;
+      out.push(run);
+    }
+    return out;
+  }
+
+  /** An arch at s (0..1, origin root to exit root) as (across, up): a superellipse of height b. */
+  private static arch(r: Rib, s: number, b: number, p: number): [number, number] {
     const th = Math.PI * s;
-    return [r.from * r.half * Math.cos(th), rise * Math.sin(th)];
+    const c = Math.cos(th);
+    const sn = Math.sin(th);
+    return [r.from * r.half * Math.sign(c) * Math.abs(c) ** (2 / p), b * Math.abs(sn) ** (2 / p)];
   }
 
-  /** A point on an arch's tight path (a rounded box hugging its cards) at s, by length along it. */
-  private static tight(r: Rib, s: number): [number, number] {
-    const h = r.top + GIRTH + CLEAR;
-    const rc = Math.min(0.5, h * 0.8, r.half * 0.5);
-    const side = h - rc;
-    const quarter = (Math.PI * rc) / 2;
-    const flat = 2 * (r.half - rc);
-    const total = 2 * side + 2 * quarter + flat;
-    let d = s * total;
-    const f = r.from;
-    if (d < side) return [f * r.half, d];
-    d -= side;
-    if (d < quarter) {
-      const a = d / rc;
-      return [f * (r.half - rc + rc * Math.cos(a)), side + rc * Math.sin(a)];
-    }
-    d -= quarter;
-    if (d < flat) return [f * (r.half - rc - d), h];
-    d -= flat;
-    if (d < quarter) {
-      const a = Math.PI / 2 + d / rc;
-      return [f * (-(r.half - rc) + rc * Math.cos(a)), side + rc * Math.sin(a)];
-    }
-    d -= quarter;
-    return [-f * r.half, Math.max(0, side - d)];
+  /** The tight arch's height: as low as lets it clear the tallest card under it, edge to edge, while staying round. */
+  private static tightHeight(r: Rib): number {
+    const need = r.top + GIRTH + CLEAR;
+    const e = Math.max(0, r.half - GIRTH * ROOT_OUT) / r.half;
+    return need / Math.max(0.25, (1 - e ** TIGHT_P) ** (1 / TIGHT_P));
   }
 
-  /** A point on an arch at t (0..1 along the whole bramble, root to tip), in the world. */
-  private static point(r: Rib, t: number, tightPath: boolean, out: THREE.Vector3): THREE.Vector3 {
-    let w: number;
-    let h: number;
-    if (t < UNDER) {
-      w = r.from * r.half;
-      h = -DEPTH * (1 - t / UNDER);
-    } else if (t > 1 - UNDER) {
-      w = -r.from * r.half;
-      h = -DEPTH * ((t - (1 - UNDER)) / UNDER);
-    } else {
-      const s = (t - UNDER) / (1 - 2 * UNDER);
-      [w, h] = tightPath ? VineDefeat.tight(r, s) : VineDefeat.loose(r, s);
-    }
-    return out.copy(r.mid).addScaledVector(r.across, w).setY(h);
-  }
-
-  /** Every arch as one tube mesh, with thorns and nodules: the whole defeat's brambles in three draws. */
-  private build(ribs: Rib[], uniforms: Uniforms): THREE.Group {
-    const ring = SAMPLES + 1;
-    const nv = ribs.length * ring * RADIAL;
-    const pos = new Float32Array(nv * 3);
-    const posT = new Float32Array(nv * 3);
-    const nrm = new Float32Array(nv * 3);
-    const nrmT = new Float32Array(nv * 3);
-    const along = new Float32Array(nv);
-    const radius = new Float32Array(nv);
-    const seed = new Float32Array(nv);
-    const color = new Float32Array(nv * 3);
-    const idx: number[] = [];
-    const thorns: number[][] = [[], [], [], [], []];
-    const nodules: number[][] = [[], [], [], [], []];
+  /**
+   * A bramble's way, loose and tight, sampled at the same points: up from under its origin, over each crossing,
+   * down and tunnelling to the next (these are below the soil, so loose and tight agree), and down into its exit.
+   */
+  private path(ribs: Rib[]): Serpent {
     const pl: THREE.Vector3[] = [];
     const pt: THREE.Vector3[] = [];
-    const tl: THREE.Vector3[] = [];
-    const tt: THREE.Vector3[] = [];
+    const rib: (Rib | null)[] = [];
+    const riseAt: number[] = [];
+    const root = (r: Rib, exit: boolean) => r.mid.clone().addScaledVector(r.across, (exit ? -1 : 1) * r.from * r.half);
+    const both = (p: THREE.Vector3, q: THREE.Vector3 = p, of: Rib | null = null) => {
+      pl.push(p);
+      pt.push(q);
+      rib.push(of);
+    };
+    const first = root(ribs[0], false);
+    for (let i = 0; i < END_SAMPLES; i++) both(first.clone().setY(-DEPTH * (1 - i / END_SAMPLES)));
+    ribs.forEach((r, k) => {
+      riseAt.push(pl.length);
+      const bt = VineDefeat.tightHeight(r);
+      const bl = bt + THREE.MathUtils.clamp(r.half * 0.55, 1.3, 3);
+      for (let i = 0; i <= ARCH_SAMPLES; i++) {
+        const sv = i / ARCH_SAMPLES;
+        const [wl, hl] = VineDefeat.arch(r, sv, bl, LOOSE_P);
+        const [wt, ht] = VineDefeat.arch(r, sv, bt, TIGHT_P);
+        both(r.mid.clone().addScaledVector(r.across, wl).setY(hl), r.mid.clone().addScaledVector(r.across, wt).setY(ht), r);
+      }
+      const from = root(r, true);
+      if (k < ribs.length - 1) {
+        // tunnelling back under the cards to the next crossing's root, on the side it set out from
+        const to = root(ribs[k + 1], false);
+        for (let i = 1; i < LINK_SAMPLES; i++) {
+          const u = i / LINK_SAMPLES;
+          both(from.clone().lerp(to, THREE.MathUtils.smootherstep(u, 0, 1)).setY(-DEPTH * Math.sin(Math.PI * u)));
+        }
+      } else {
+        for (let i = 1; i <= END_SAMPLES; i++) both(from.clone().setY(-DEPTH * (i / END_SAMPLES)));
+      }
+    });
+    // how far along it each point is (by the loose path, so the head runs at an even pace)
+    const along = [0];
+    for (let i = 1; i < pl.length; i++) along.push(along[i - 1] + pl[i].distanceTo(pl[i - 1]));
+    const len = along[along.length - 1];
+    for (let i = 0; i < along.length; i++) along[i] /= len;
+    const last = ribs[ribs.length - 1];
+    return {
+      pl, pt, rib, along, len, normal: ribs[0].normal, across: ribs[0].across,
+      rises: riseAt.map((i) => ({ at: pl[i].clone().setY(0.05), along: along[i] })),
+      holes: riseAt.flatMap((i) => [i, i + ARCH_SAMPLES]).map((i) => ({ at: pl[i].clone().setY(0), along: along[i] })),
+      exit: root(last, true).setY(0.05),
+    };
+  }
+
+  /** Tangents and a twist-free frame along a path (each normal carried on from the last). */
+  private static frames(p: THREE.Vector3[], plane: THREE.Vector3): { t: THREE.Vector3[]; n: THREE.Vector3[]; b: THREE.Vector3[] } {
+    const t: THREE.Vector3[] = [];
+    const n: THREE.Vector3[] = [];
+    const b: THREE.Vector3[] = [];
+    for (let i = 0; i < p.length; i++) {
+      t.push(new THREE.Vector3().subVectors(p[Math.min(p.length - 1, i + 1)], p[Math.max(0, i - 1)]).normalize());
+    }
+    for (let i = 0; i < p.length; i++) {
+      const prev = i === 0 ? new THREE.Vector3().crossVectors(plane, t[0]) : n[i - 1].clone();
+      prev.addScaledVector(t[i], -prev.dot(t[i]));
+      if (prev.lengthSq() < 1e-8) prev.copy(plane);
+      n.push(prev.normalize());
+      b.push(new THREE.Vector3().crossVectors(t[i], n[i]));
+    }
+    return { t, n, b };
+  }
+
+  /**
+   * Every bramble, with its thorns, as one mesh (one draw), and the course texture the thorns ride along (handed to
+   * the shader as uPath).
+   */
+  private build(serpents: Serpent[], uniforms: Uniforms): THREE.Mesh {
+    const b = new BodyBuffers();
     const v = new THREE.Vector3();
-    const nl = new THREE.Vector3();
-    const nt = new THREE.Vector3();
-    let base = 0;
-    for (const r of ribs) {
-      for (let i = 0; i <= SAMPLES; i++) {
-        pl[i] = VineDefeat.point(r, i / SAMPLES, false, pl[i] ?? new THREE.Vector3());
-        pt[i] = VineDefeat.point(r, i / SAMPLES, true, pt[i] ?? new THREE.Vector3());
-      }
-      for (let i = 0; i <= SAMPLES; i++) {
-        const a = Math.max(0, i - 1);
-        const b = Math.min(SAMPLES, i + 1);
-        tl[i] = (tl[i] ?? new THREE.Vector3()).subVectors(pl[b], pl[a]).normalize();
-        tt[i] = (tt[i] ?? new THREE.Vector3()).subVectors(pt[b], pt[a]).normalize();
-      }
-      for (let i = 0; i <= SAMPLES; i++) {
-        const u = i / SAMPLES;
-        // the arch is planar: its plane's normal is a twist-free binormal all along it
-        nl.crossVectors(r.normal, tl[i]).normalize();
-        nt.crossVectors(r.normal, tt[i]).normalize();
-        const g = GIRTH * (1 + 0.07 * Math.sin(u * 31 + r.seed));
-        // soil-stained where it comes out of the ground and goes back in, fresh lime between
-        const soil = 1 - THREE.MathUtils.smoothstep(Math.min(u, 1 - u), UNDER - 0.01, UNDER + 0.07);
+    const width = Math.max(...serpents.map((sp) => Math.ceil(sp.len / PATH_STEP) + 2));
+    const tex = new Float32Array(width * serpents.length * 4 * 4);
+    serpents.forEach((sp, si) => {
+      const fl = VineDefeat.frames(sp.pl, sp.normal);
+      const ft = VineDefeat.frames(sp.pt, sp.normal);
+      const sd = Math.random() * 10;
+      const n = sp.pl.length;
+      const base = b.count;
+      for (let i = 0; i < n; i++) {
+        const d = sp.along[i] * sp.len;
+        const g = GIRTH * (1 + 0.05 * Math.sin(d * 0.8 + sd));
+        // soil-stained where it comes up out of the ground and goes back in, olive between (the grain is laid on by
+        // the shader, sliding with the body)
+        const soil = 1 - THREE.MathUtils.smoothstep(sp.pl[i].y, -0.05, 0.45);
+        const colour = [0.22 * (1 - soil) + 0.15 * soil, 0.29 * (1 - soil) + 0.13 * soil, 0.085 * (1 - soil) + 0.05 * soil];
         for (let j = 0; j < RADIAL; j++) {
           const ang = (j / RADIAL) * Math.PI * 2;
           const ca = Math.cos(ang);
           const sa = Math.sin(ang);
-          const o = base + i * RADIAL + j;
-          v.copy(nl).multiplyScalar(ca).addScaledVector(r.normal, sa);
-          nrm.set([v.x, v.y, v.z], o * 3);
-          v.copy(nt).multiplyScalar(ca).addScaledVector(r.normal, sa);
-          nrmT.set([v.x, v.y, v.z], o * 3);
-          pos.set([pl[i].x, pl[i].y, pl[i].z], o * 3);
-          posT.set([pt[i].x, pt[i].y, pt[i].z], o * 3);
-          along[o] = u;
-          radius[o] = g;
-          seed[o] = r.seed;
-          const k = (1.05 + 0.1 * Math.sin(u * 9 + r.seed)) * (0.92 + 0.08 * Math.sin(u * 47 + ang * 3));
-          color.set([(0.24 * (1 - soil) + 0.16 * soil) * k, (0.55 * (1 - soil) + 0.15 * soil) * k, (0.05 * (1 - soil) + 0.06 * soil) * k], o * 3);
+          const nl = v.copy(fl.n[i]).multiplyScalar(ca).addScaledVector(fl.b[i], sa).clone();
+          const nt = v.copy(ft.n[i]).multiplyScalar(ca).addScaledVector(ft.b[i], sa).clone();
+          b.vertex(sp.pl[i], sp.pt[i], nl, nt, sp.along[i], sp.len, g, sd, colour, ang);
         }
       }
-      for (let i = 0; i < SAMPLES; i++) {
+      for (let i = 0; i < n - 1; i++) {
         for (let j = 0; j < RADIAL; j++) {
           const a = base + i * RADIAL + j;
-          const b = base + i * RADIAL + ((j + 1) % RADIAL);
-          idx.push(a, a + RADIAL, b, b, a + RADIAL, b + RADIAL);
+          const c = base + i * RADIAL + ((j + 1) % RADIAL);
+          // wound so the outside faces out (the ring runs n → b = t × n, the right-handed way round the tangent)
+          b.index.push(a, c, a + RADIAL, c, c + RADIAL, a + RADIAL);
         }
       }
-      base += ring * RADIAL;
-      // thorns, big and raking back toward the root; nodules, small knobs between; above ground only, and only on
-      // the outside of the arch, so none points into the cards it binds
-      const span = Math.PI * r.half + 2 * r.top + 2;
-      this.studs(thorns, r, Math.round(span / 0.75), pl, pt, tl, tt, () => GIRTH * (0.9 + Math.random() * 0.5), -0.35);
-      this.studs(nodules, r, Math.round(span / 0.7), pl, pt, tl, tt, () => GIRTH * (0.12 + Math.random() * 0.1), 0);
-    }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute('centerTight', new THREE.BufferAttribute(posT, 3));
-    geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
-    geo.setAttribute('normalTight', new THREE.BufferAttribute(nrmT, 3));
-    geo.setAttribute('along', new THREE.BufferAttribute(along, 1));
-    geo.setAttribute('radius', new THREE.BufferAttribute(radius, 1));
-    geo.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
-    geo.setAttribute('color', new THREE.BufferAttribute(color, 3));
-    geo.setIndex(nv > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
-    const tube = new THREE.Mesh(geo, tubeMaterial(uniforms));
-    tube.castShadow = true;
-    tube.frustumCulled = false;
-    const group = new THREE.Group();
-    group.add(tube, this.studMesh(this.thornGeo, thorns, uniforms), this.studMesh(this.noduleGeo, nodules, uniforms));
-    return group;
-  }
-
-  /** Studs scattered over one arch: each knowing its place and heading on both paths. */
-  private studs(
-    out: number[][], r: Rib, n: number, pl: THREE.Vector3[], pt: THREE.Vector3[], tl: THREE.Vector3[], tt: THREE.Vector3[],
-    size: () => number, rake: number,
-  ): void {
-    const [aPos, aPosT, aDir, aDirT, aStud] = out;
-    const o = new THREE.Vector3();
-    const side = new THREE.Vector3();
-    const d = new THREE.Vector3();
-    const centre = new THREE.Vector3();
-    for (let k = 0; k < n; k++) {
-      const u = UNDER + 0.02 + Math.random() * (1 - 2 * UNDER - 0.04);
-      const i = Math.round(u * SAMPLES);
-      // round from straight out, at most ~65 degrees to either side
-      const b = (Math.random() * 2 - 1) * 1.15;
-      for (const [p, t, outP, outD] of [[pl, tl, aPos, aDir], [pt, tt, aPosT, aDirT]] as const) {
-        // straight out from the arch: away from the middle of the cards under it, square to the bramble
-        centre.copy(r.mid).setY(Math.min(r.top * 0.5, p[i].y));
-        o.subVectors(p[i], centre);
-        o.addScaledVector(t[i], -o.dot(t[i])).normalize();
-        side.crossVectors(t[i], o);
-        d.copy(o).multiplyScalar(Math.cos(b)).addScaledVector(side, Math.sin(b));
-        const at = p[i].clone().addScaledVector(d, GIRTH * 0.88);
-        // raked along the bramble (thorns lean back toward the root)
-        d.addScaledVector(t[i], rake).normalize();
-        outP.push(at.x, at.y, at.z);
-        outD.push(d.x, d.y, d.z);
-      }
-      aStud.push(u, size(), r.seed);
-    }
-  }
-
-  private studMesh(base: THREE.BufferGeometry, data: number[][], uniforms: Uniforms): THREE.Mesh {
-    const [aPos, aPosT, aDir, aDirT, aStud] = data;
-    // its own copy of the (small) base shape, so it can be disposed with the brambles
-    const g = new THREE.InstancedBufferGeometry();
-    if (base.index) g.setIndex(base.index.clone());
-    g.setAttribute('position', base.attributes.position.clone());
-    g.setAttribute('normal', base.attributes.normal.clone());
-    g.setAttribute('color', base.attributes.color.clone());
-    g.setAttribute('aPos', new THREE.InstancedBufferAttribute(new Float32Array(aPos), 3));
-    g.setAttribute('aPosT', new THREE.InstancedBufferAttribute(new Float32Array(aPosT), 3));
-    g.setAttribute('aDir', new THREE.InstancedBufferAttribute(new Float32Array(aDir), 3));
-    g.setAttribute('aDirT', new THREE.InstancedBufferAttribute(new Float32Array(aDirT), 3));
-    g.setAttribute('aStud', new THREE.InstancedBufferAttribute(new Float32Array(aStud), 3));
-    g.instanceCount = aStud.length / 3;
-    const mesh = new THREE.Mesh(g, studMaterial(uniforms));
+      this.course(tex, width, si * 4, sp, fl, ft);
+      this.thorns(b, sp, si * 4, sd);
+    });
+    const data = new THREE.DataTexture(tex, width, serpents.length * 4, THREE.RGBAFormat, THREE.FloatType);
+    data.minFilter = data.magFilter = THREE.NearestFilter;
+    data.needsUpdate = true;
+    uniforms.uPath.value = data;
+    const mesh = new THREE.Mesh(b.geometry(), tubeMaterial(uniforms));
     mesh.castShadow = true;
     mesh.frustumCulled = false;
     return mesh;
+  }
+
+  /**
+   * One bramble's course, resampled every PATH_STEP along it into its four rows: loose and tight centres, and loose
+   * and tight "outward" (on an arch, straight out away from the middle of the cards under it; below the soil, the
+   * tube's frame).
+   */
+  private course(
+    tex: Float32Array, width: number, row: number, sp: Serpent,
+    fl: { t: THREE.Vector3[]; n: THREE.Vector3[] }, ft: { t: THREE.Vector3[]; n: THREE.Vector3[] },
+  ): void {
+    const centre = new THREE.Vector3();
+    const outward = (p: THREE.Vector3[], f: { t: THREE.Vector3[]; n: THREE.Vector3[] }, i: number) => {
+      const r = sp.rib[i];
+      if (!r) return f.n[i].clone();
+      centre.copy(r.mid).setY(Math.min(r.top * 0.5, p[i].y));
+      const o = new THREE.Vector3().subVectors(p[i], centre);
+      o.addScaledVector(f.t[i], -o.dot(f.t[i]));
+      return o.lengthSq() > 1e-8 ? o.normalize() : f.n[i].clone();
+    };
+    const oL = sp.pl.map((_, i) => outward(sp.pl, fl, i));
+    const oT = sp.pt.map((_, i) => outward(sp.pt, ft, i));
+    const put = (r: number, x: number, q: THREE.Vector3) => tex.set([q.x, q.y, q.z, 1], ((row + r) * width + x) * 4);
+    let seg = 0;
+    const q = new THREE.Vector3();
+    for (let x = 0; x < width; x++) {
+      const d = Math.min(1, (x * PATH_STEP) / sp.len);
+      while (seg < sp.along.length - 2 && sp.along[seg + 1] < d) seg++;
+      const span = sp.along[seg + 1] - sp.along[seg];
+      const f = span > 0 ? THREE.MathUtils.clamp((d - sp.along[seg]) / span, 0, 1) : 0;
+      put(0, x, q.lerpVectors(sp.pl[seg], sp.pl[seg + 1], f));
+      put(1, x, q.lerpVectors(sp.pt[seg], sp.pt[seg + 1], f));
+      put(2, x, q.lerpVectors(oL[seg], oL[seg + 1], f).normalize());
+      put(3, x, q.lerpVectors(oT[seg], oT[seg + 1], f).normalize());
+    }
+  }
+
+  /**
+   * A bramble's thorns, built into its body: strewn along its whole length and back below its origin (they come up
+   * out of the soil there as the body slides on), each pointing out from the arch, turned up to ~50 degrees off
+   * straight, raked back toward the origin. The shader places them (TUBE_NORMAL).
+   */
+  private thorns(b: BodyBuffers, sp: Serpent, row: number, sd: number): void {
+    const shape = this.thornGeo;
+    const pos = shape.attributes.position;
+    const nrm = shape.attributes.normal;
+    const col = shape.attributes.color;
+    const idx = shape.index;
+    const n = Math.round((sp.len + FLOW_MAX) / 0.7);
+    const local = new THREE.Vector3();
+    const ln = new THREE.Vector3();
+    const zero = new THREE.Vector3();
+    for (let k = 0; k < n; k++) {
+      const d0 = -FLOW_MAX + Math.random() * (sp.len + FLOW_MAX);
+      const turn = (Math.random() * 2 - 1) * 0.9;
+      const size = GIRTH * (0.7 + Math.random() * 0.3);
+      const first = b.count;
+      for (let q = 0; q < pos.count; q++) {
+        local.fromBufferAttribute(pos, q);
+        ln.fromBufferAttribute(nrm, q);
+        b.vertex(zero, zero, ln, ln, 0, sp.len, GIRTH, sd, [col.getX(q), col.getY(q), col.getZ(q)], 0,
+          [local.x, local.y, local.z, size], ln.clone(), [row, d0, turn, -0.3]);
+      }
+      if (idx) for (let q = 0; q < idx.count; q++) b.index.push(first + idx.getX(q));
+      else for (let q = 0; q < pos.count; q++) b.index.push(first + q);
+    }
   }
 
   /**
