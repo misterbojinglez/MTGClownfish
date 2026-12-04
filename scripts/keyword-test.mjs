@@ -344,7 +344,7 @@ const test = (name, fn) => T.push({ name, fn });
 import('./keyword-cases.mjs').then(async (mod) => {
   mod.default({ decline: () => { declining = true; }, answerBoard, test, setup, cast, play, resolve, attack, defend, toMain2, passUntil, click, target, act, settle, until,
     find, all, zoneOf, counter, meP, aiP, S, P, sel, AI, ME, expect, eq, asked, requests: () => requests, events: () => events,
-    answer: (match, value, once = true) => answers.push({ match, value, once }), priority, notices: () => notices, sleep });
+    answer: (match, value, once = true) => answers.push({ match, value, once }), priority, notices: () => notices, sleep, over: () => gameOver });
   await new Promise((r) => (ws.readyState === 1 ? r() : (ws.onopen = r)));
   await startGame();
   const results = [];

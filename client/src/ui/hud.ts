@@ -1793,11 +1793,36 @@ export class Hud {
 
   // ---- toasts -------------------------------------------------------------------------------------
 
-  toast(text: string, kind = ''): void {
+  toast(text: string, kind = '', ms = 3200): void {
     const t = h('div', `toast ${kind}`, text);
     this.toasts.append(t);
-    setTimeout(() => t.classList.add('out'), 3200);
-    setTimeout(() => t.remove(), 3800);
+    setTimeout(() => t.classList.add('out'), ms);
+    setTimeout(() => t.remove(), ms + 600);
+  }
+
+  private loopBar: HTMLElement | null = null;
+
+  /** A loop being repeated for you: which, how many rounds so far, and a Stop. */
+  showLoop(label: string, rounds: number, onStop: () => void): void {
+    if (!this.loopBar) {
+      const bar = h('div', 'loop-bar');
+      bar.setAttribute('role', 'status');
+      const text = h('span', 'loop-text');
+      const stop = h('button', 'sub-btn loop-stop', 'Stop');
+      stop.onclick = () => {
+        stop.disabled = true;
+        onStop();
+      };
+      bar.append(text, stop);
+      this.root.append(bar);
+      this.loopBar = bar;
+    }
+    this.loopBar.querySelector('.loop-text')!.textContent = `Repeating the loop: ${label} · round ${rounds}`;
+  }
+
+  hideLoop(): void {
+    this.loopBar?.remove();
+    this.loopBar = null;
   }
 
   // ---- requests -----------------------------------------------------------------------------------
@@ -1839,7 +1864,7 @@ export class Hud {
         resolve(value);
       };
 
-      if (req.kind === 'confirm') {
+      if (req.kind === 'confirm' || req.kind === 'loop') {
         const row = h('div', 'modal-buttons');
         if (req.card != null && state?.cards[req.card]) panel.append(this.cardThumb(state.cards[req.card]));
         (req.buttons ?? ['Yes', 'No']).forEach((label, i) => {

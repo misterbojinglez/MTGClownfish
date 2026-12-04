@@ -233,7 +233,8 @@ export interface RequestMsg {
   id: number;
   /** a cost's cards: all of them (max), or none to back out */
   allOrNone?: boolean;
-  kind: 'choose' | 'reveal' | 'order' | 'confirm' | 'input' | 'distribute' | 'piles' | 'place' | 'modes' | 'number' | 'mana';
+  /** loop: an offer to repeat a loop until it stops (LoopWatch), answered like confirm with a button's index */
+  kind: 'choose' | 'reveal' | 'order' | 'confirm' | 'loop' | 'input' | 'distribute' | 'piles' | 'place' | 'modes' | 'number' | 'mana';
   /** mana: a wheel of the mana one source can make, at that source (card); answered an option's index, or null
    * when backed out of (only when cancellable) */
   cancellable?: boolean;
@@ -346,6 +347,8 @@ export type ServerMsg =
   | { type: 'gameStarted'; you: number[] }
   | { type: 'notice'; kind: string; text: string | null }
   | { type: 'pong' }
+  /** a loop being repeated for you: how far it has got, and when it's over what it did */
+  | { type: 'loop'; state: 'running' | 'done'; label: string; rounds: number; summary?: string }
   | DeckInfo
   | GameplanInfo
   | LobbyState

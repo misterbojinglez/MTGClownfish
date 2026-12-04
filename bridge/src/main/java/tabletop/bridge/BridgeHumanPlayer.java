@@ -351,6 +351,13 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
             nextDig = List.of();
             multi = null;
             final SocketGuiGame myGui = getGui() instanceof SocketGuiGame g ? g : null;
+            // a loop: offered to repeat once spotted, and while it repeats your priority on its abilities is passed
+            final LoopWatch loop = LoopWatch.of(getGame());
+            loop.beforeDecision(getPlayer(), myGui);
+            if (loop.passPriority(getPlayer())) {
+                getGui().awaitNextInput();
+                return null;
+            }
             final boolean full = myGui != null && myGui.fullControl();
             if (!full && (passForSkip() || (myGui != null && myGui.option("autoPassOwn", false) && topIsMine()))) {
                 getGui().awaitNextInput();
@@ -412,6 +419,23 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
                     yc.setPref(forge.localinstance.properties.ForgePreferences.FPref.YIELD_AUTO_PASS_NO_ACTIONS, "true");
                 }
             }
+        }
+
+        /**
+         * An optional trigger of yours ("you may"): while a loop it's part of is being repeated, answered as you
+         * answered it before; otherwise asked, and the answer noted so a loop can be spotted.
+         */
+        @Override
+        public boolean confirmTrigger(final forge.game.trigger.WrappedAbility wrapper) {
+            final LoopWatch loop = LoopWatch.of(getGame());
+            loop.beforeDecision(getPlayer(), socketGui());
+            final Boolean repeat = loop.triggerAnswer(getPlayer(), wrapper);
+            if (repeat != null) {
+                return repeat;
+            }
+            final boolean yes = super.confirmTrigger(wrapper);
+            loop.answered(wrapper, yes);
+            return yes;
         }
 
         /** Your own spell or ability is what resolves next. */

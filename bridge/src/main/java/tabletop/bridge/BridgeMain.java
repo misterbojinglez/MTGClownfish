@@ -152,6 +152,8 @@ public final class BridgeMain {
                 }
             }
             case "action" -> FThreads.invokeInEdtLater(() -> handleAction(c, msg));
+            // the table's Stop on a loop being repeated for the player (LoopWatch)
+            case "loopStop" -> { if (match != null && match.getGame() != null) LoopWatch.requestStop(match.getGame()); }
             case "talk" -> { if (msg.has("text") && msg.get("text").isJsonPrimitive()) TableTalk.onChat(c, msg.get("text").getAsString()); }
             case "offer" -> { if (msg.has("id") && msg.has("accept")) TableTalk.onOffer(c, msg.get("id").getAsInt(), msg.get("accept").getAsBoolean()); }
             case "options" -> {
@@ -275,6 +277,7 @@ public final class BridgeMain {
                 if (countered != null) for (final SocketGuiGame v : views) v.onExtraEvent(countered);
                 if (countered != null) TableTalk.onCounter(thisMatch.getGame());
                 TableTalk.onEvent(thisMatch.getGame(), event);
+                LoopWatch.onEvent(thisMatch.getGame(), event);
                 RemovalJudge.onEvent(thisMatch.getGame(), event);
                 GameRecord.onEvent(match.getGame(), event);
                 // an online table goes back to its lobby (players leave the game-over screen when they like)

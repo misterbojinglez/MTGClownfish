@@ -3,7 +3,7 @@
 // (`Name|Id:901|AttachedTo:901|Counters:P1P1=2|Tapped`). Creatures set up on the battlefield aren't summoning sick.
 export default function cases(h) {
   const { test, setup, cast, play, resolve, attack, defend, toMain2, find, all, counter, meP, aiP, S, P, AI, ME, expect, eq, asked,
-    answer, click, settle, zoneOf, passUntil, sel, act, priority, answerBoard, until, sleep, decline, requests } = h;
+    answer, click, settle, zoneOf, passUntil, sel, act, priority, answerBoard, until, sleep, decline, requests, over } = h;
   const L = (n, land = 'Mountain') => Array(n).fill(land).join(';');
   const hand = () => zoneOf(meP(), 'Hand');
   const grave = () => zoneOf(meP(), 'Graveyard');
@@ -202,7 +202,7 @@ export default function cases(h) {
   });
   test('prowess: casting a noncreature spell pumps it', async () => {
     await setup({ human: 'Monastery Swiftspear;Mountain', hand: 'Lightning Bolt' });
-    await cast('Lightning Bolt', { targets: [AI()] });
+    await cast('Lightning Bolt', { targets: [AI()], noResolve: true });
     eq(on('Monastery Swiftspear').power, 2, 'Swiftspear power');
   });
   test('exalted: a lone attacker gets +1/+1', async () => {
@@ -469,8 +469,8 @@ export default function cases(h) {
     // a fresh turn: storm counts every spell cast this turn, and a board set up mid-turn keeps the turn's count
     await setup({ human: L(4), hand: 'Lightning Bolt;Lightning Bolt;Grapeshot', active: 'ai', phase: 'END_OF_TURN' });
     await nextTurn();
-    await cast('Lightning Bolt', { targets: [AI()] });
-    await cast('Lightning Bolt', { targets: [AI()] });
+    await cast('Lightning Bolt', { targets: [AI()], noResolve: true });
+    await cast('Lightning Bolt', { targets: [AI()], noResolve: true });
     await cast('Grapeshot', { targets: [AI()] });
     eq(lifeAI(), 11, 'AI life (6 from Bolts + 3 from Grapeshot and its copies)');
   });
@@ -855,6 +855,37 @@ export default function cases(h) {
   });
 
   // ======================================================================= runaway effects
+  // a loop the player would have to click through (two Bloodchief Ascension questions for every card milled): offered
+  // once it has gone round three times the same way, and repeated to the end once accepted (LoopWatch)
+  const loopBoard = { human: 'Bloodchief Ascension|Counters:QUEST=3;Mindcrank;Mountain', hand: 'Lightning Bolt', ailife: 40, ailibrary: Array(60).fill('Plains').join(';') };
+  // what the player is asked each round: the order of the Bloodchief triggers (and, if Forge asks, whether to use them)
+  const bloodchiefAsks = () => requests().filter((r) => (r.kind === 'confirm' || r.kind === 'order') && /Bloodchief/i.test(r.text)).length;
+  test('loop shortcut: Bloodchief Ascension and Mindcrank, repeated once accepted, mill and drain the opponent out', async () => {
+    await setup(loopBoard);
+    answer((req) => req.kind === 'loop', 0);
+    await cast('Lightning Bolt', { targets: [AI()], noResolve: true });
+    await passUntil(() => over(), 120);
+    const offer = requests().find((r) => r.kind === 'loop');
+    expect(offer, 'offered to repeat the loop');
+    expect(/Bloodchief Ascension/.test(offer.caption ?? '') && /Mindcrank/.test(offer.caption ?? ''), 'the offer names both cards: ' + offer.caption);
+    expect(bloodchiefAsks() <= 4, `asked about Bloodchief only until the loop was spotted (asked ${bloodchiefAsks()} times)`);
+    expect(aiP().life <= 0 || zoneOf(aiP(), 'Library').length === 0, 'the opponent ran out of life or cards');
+  });
+  test('loop shortcut: a pile of the same trigger that only runs down (one big mill) is not offered as a loop', async () => {
+    await setup({ human: 'Bloodchief Ascension|Counters:QUEST=3;Island;Swamp', hand: 'Glimpse the Unthinkable', ailife: 40, ailibrary: Array(30).fill('Plains').join(';') });
+    await cast('Glimpse the Unthinkable', { targets: [AI()], noResolve: true });
+    await passUntil(() => !S().stack.length && priority(), 120);
+    eq(requests().filter((r) => r.kind === 'loop').length, 0, 'loop offers');
+    eq(aiP().life, 20, 'AI life after ten Bloodchief triggers');
+  });
+  test('loop shortcut: turned down, the triggers are asked one by one as before', async () => {
+    await setup({ ...loopBoard, ailife: 16 });
+    answer((req) => req.kind === 'loop', 1);
+    await cast('Lightning Bolt', { targets: [AI()], noResolve: true });
+    await passUntil(() => over(), 160);
+    eq(requests().filter((r) => r.kind === 'loop').length, 1, 'offers (once per chain)');
+    expect(bloodchiefAsks() >= 6, `still asked about every Bloodchief trigger (asked ${bloodchiefAsks()} times)`);
+  });
   test('token cap: Second Harvest under ten token doublers resolves capped at 500, and the AI does not hang thinking about it', async () => {
     // a real game hung here: ten Adrix and Nev (copies made non-legendary) make it 9 x 1024 tokens, and the AI's
     // look-ahead resolved that in its simulation with nothing to stop it (Giant Growth: something else to weigh, so

@@ -3686,3 +3686,36 @@ body.in-game .talk.show {
 .talk-thumb:disabled {
   opacity: 0.4;
 }
+
+/* ---- a loop repeated for you (LoopWatch): what it is, how far, and a way to stop it ---- */
+
+.loop-bar {
+  position: absolute;
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: min(720px, 80vw);
+  padding: 8px 10px 8px 18px;
+  border-radius: 10px;
+  background: var(--panel-fill, var(--panel));
+  border: 1.5px solid rgba(160, 100, 255, 0.85);
+  box-shadow: 0 0 22px rgba(140, 90, 255, 0.35), 0 10px 30px rgba(0, 0, 0, 0.55);
+  font-size: 15px;
+  pointer-events: auto;
+}
+
+.loop-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.loop-stop {
+  --btn-h: 34px;
+  flex: none;
+}

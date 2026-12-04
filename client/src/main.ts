@@ -59,6 +59,8 @@ const PHASE_DWELL = 0.32;
 // player always sees what the AI did before being asked to respond.
 const queue: ServerMsg[] = [];
 let draining = false;
+/** a loop is being repeated for you (LoopWatch): its updates are shown folded together, not round by round */
+let loopRunning = false;
 
 /** queued updates (back to back, no decision between) at which the client stops animating each one */
 const CATCHUP_AT = 24;
@@ -136,11 +138,41 @@ function mergeUpdates(msgs: UpdateMsg[]): UpdateMsg {
   return { ...last, events, state: { ...last.state, cards } };
 }
 
+/** Each run of updates waiting in the queue as one (a loop that just ended: its rounds aren't played out one by one). */
+function foldQueuedUpdates(): void {
+  for (let i = 0; i < queue.length; i++) {
+    if (queue[i].type !== 'update') continue;
+    let j = i;
+    while (j + 1 < queue.length && queue[j + 1].type === 'update') j++;
+    if (j > i) queue.splice(i, j - i + 1, mergeUpdates(queue.slice(i, j + 1) as UpdateMsg[]));
+  }
+}
+
+/** How a loop being repeated for you is going: the bar with its rounds and a Stop, then what it did. */
+function loopStatus(msg: Extract<ServerMsg, { type: 'loop' }>): void {
+  if (!inGame) return;
+  if (msg.state === 'running') {
+    loopRunning = true;
+    hud.showLoop(msg.label, msg.rounds, () => bridge.loopStop());
+    return;
+  }
+  loopRunning = false;
+  foldQueuedUpdates();
+  hud.hideLoop();
+  if (msg.summary) hud.toast(msg.summary, 'message', 8000);
+}
+
 async function drain(): Promise<void> {
   if (draining) return;
   draining = true;
   while (queue.length) {
     let msg = queue.shift()!;
+    // a loop repeating: everything that has arrived is shown at once, so the table keeps up with it
+    if (loopRunning && msg.type === 'update') {
+      let run = 0;
+      while (run < queue.length && queue[run].type === 'update') run++;
+      if (run > 0) msg = mergeUpdates([msg, ...(queue.splice(0, run) as UpdateMsg[])]);
+    }
     // far behind (a big board's turns produce updates faster than they can be shown): jump ahead to the
     // newest few, applying everything in between at once, instead of falling further behind all game
     // Only routine updates are folded (phase steps, priority passes, bookkeeping); anything worth seeing
@@ -579,6 +611,8 @@ function exitToMenu(): void {
 function leaveTable(keepQueue = false): void {
   talk.clear();
   inGame = false;
+  loopRunning = false;
+  hud.hideLoop();
   document.body.classList.remove('in-game');
   sfx.stopMusic();
   hud.closeVote();
@@ -644,6 +678,7 @@ bridge.onClosed((reason) => {
 
 bridge.onMessage((msg) => {
   if (msg.type === 'pong') return;
+  if (msg.type === 'loop') return loopStatus(msg);
   // conversation doesn't wait behind the table's animations (a remark on the game does, so it can't give away
   // what hasn't been shown yet)
   if (msg.type === 'starting') talk.clear();

@@ -357,6 +357,8 @@ public class SocketGuiGame extends AbstractGuiGame {
     /** A request to the player, tagged with the spell or ability that's asking (if one is resolving). */
     private JsonElement ask(final String kind, final JsonObject req) {
         if (detached) return null;
+        // a loop being repeated for the player stops at anything new it would have to ask them
+        if (!"loop".equals(kind)) LoopWatch.interrupted(liveGame());
         req.add("source", resolvingSource());
         return session.request(kind, req);
     }
@@ -748,6 +750,34 @@ public class SocketGuiGame extends AbstractGuiGame {
     private static final java.util.Set<forge.game.ability.ApiType> HARMFUL = java.util.Set.of(
             forge.game.ability.ApiType.DealDamage, forge.game.ability.ApiType.LoseLife, forge.game.ability.ApiType.Discard,
             forge.game.ability.ApiType.Poison, forge.game.ability.ApiType.Sacrifice, forge.game.ability.ApiType.LosesGame);
+
+    // ---- loops repeated for the player (LoopWatch) -------------------------------------------------
+
+    private forge.game.Game liveGame() {
+        try {
+            return getGameView() == null ? null : getGameView().getGame();
+        } catch (final RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Offer to repeat a loop: the index of the button chosen (0 = repeat), -1 if unanswered. */
+    int askLoop(final String message, final String caption, final List<String> buttons) {
+        final JsonObject req = new JsonObject();
+        req.addProperty("message", message);
+        req.addProperty("caption", caption);
+        final JsonArray opts = new JsonArray();
+        buttons.forEach(opts::add);
+        req.add("buttons", opts);
+        req.addProperty("loop", true);
+        final JsonElement answer = ask("loop", req);
+        return answer != null && answer.isJsonPrimitive() ? answer.getAsInt() : -1;
+    }
+
+    /** How a loop being repeated is going ({type: loop, state: running|done, label, rounds, summary}). */
+    void loopStatus(final JsonObject msg) {
+        send(msg);
+    }
 
     /** The spell or ability being aimed. */
     private static forge.game.spellability.SpellAbility targeting(final forge.gamemodes.match.input.InputSelectTargets input) {
@@ -1223,7 +1253,7 @@ public class SocketGuiGame extends AbstractGuiGame {
         final List<T> all = new ArrayList<>();
         if (destChoices != null) all.addAll(destChoices);
         if (sourceChoices != null) all.addAll(sourceChoices);
-        if (showRememberCheckbox && option(replacements ? "autoReplacements" : "autoTriggers", false)) {
+        if (showRememberCheckbox && (option(replacements ? "autoReplacements" : "autoTriggers", false) || LoopWatch.running(liveGame()))) {
             return new OrderResult<>(all, false);
         }
         req.add("options", options(all, null));

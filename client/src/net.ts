@@ -188,6 +188,11 @@ export class Bridge {
     this.send({ type: 'start', format, players, ...(deck ? { deck } : {}), ...(decks ? { decks } : {}), ...(names ? { names } : {}), ...(apiKey ? { apiKey } : {}), ...(talk ? { talk } : {}) });
   }
 
+  /** Stop repeating the loop. */
+  loopStop(): void {
+    this.send({ type: 'loopStop' });
+  }
+
   /** Say something to the table (Tabletalk). */
   talk(text: string): void {
     this.send({ type: 'talk', text });
