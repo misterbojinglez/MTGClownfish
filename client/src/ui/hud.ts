@@ -1406,7 +1406,7 @@ export class Hud {
     this.noteCommanders(state);
     for (const p of state.players) {
       const plate = this.plates.get(p.id);
-      if (plate) this.commanderArt(plate, p.id);
+      if (plate) this.commanderArt(plate, p.id, p.commanders);
     }
   }
 
@@ -1424,8 +1424,11 @@ export class Hud {
    * A player's commander art behind their badge, inside their medallion (partners split it in two).
    * Hovering it shows the card's zoom.
    */
-  private commanderArt(plate: HTMLDivElement, pid: number): void {
-    const cards = [...(this.commanders.get(pid)?.values() ?? [])].sort((a, b) => a.id - b.id).slice(0, 2);
+  private commanderArt(plate: HTMLDivElement, pid: number, theirs?: number[]): void {
+    // the engine's own list of this player's commanders, when it gives one (a card merely flagged as a commander
+    // can be someone else's, and ids from an earlier game must never stand in)
+    const only = theirs?.length ? new Set(theirs) : null;
+    const cards = [...(this.commanders.get(pid)?.values() ?? [])].filter((c) => !only || only.has(c.id)).sort((a, b) => a.id - b.id).slice(0, 2);
     const key = cards.map((c) => c.id).join(',');
     if ((plate.dataset.cmd ?? '') === key) return;
     plate.dataset.cmd = key;
@@ -1626,6 +1629,8 @@ export class Hud {
   resetPlayers(): void {
     this.plates.forEach((p) => p.remove());
     this.plates.clear();
+    // a new game: player and card ids start over, so last game's commanders mustn't carry into it
+    this.commanders.clear();
   }
 
   // ---- zoom ---------------------------------------------------------------------------------------
