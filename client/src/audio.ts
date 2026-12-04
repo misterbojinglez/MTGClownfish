@@ -70,16 +70,19 @@ export interface Track {
 
 /**
  * Background music for games, licensed from Pixabay (credited on the start screen's Credits). Each surrounding has
- * its own playlist (the meadow shares the ritual circle's until it has one). The Shoals tracks were trimmed of
+ * its own playlist. The Shoals and Meadow tracks were trimmed of
  * their silent ends and loudness-matched to -12.3 LUFS (-1 dBTP), like the end-of-game theme.
  */
 export const TRACKS: Track[] = [
-  { id: 'leberch', artist: 'leberch', src: '/music/leberch.mp3', envs: ['ritual', 'meadow'] },
-  { id: 'delosound', artist: 'delosound', src: '/music/delosound.mp3', envs: ['ritual', 'meadow'] },
-  { id: 'sonican', artist: 'sonican', src: '/music/sonican.mp3', envs: ['ritual', 'meadow'] },
+  { id: 'leberch', artist: 'leberch', src: '/music/leberch.mp3', envs: ['ritual'] },
+  { id: 'delosound', artist: 'delosound', src: '/music/delosound.mp3', envs: ['ritual'] },
+  { id: 'sonican', artist: 'sonican', src: '/music/sonican.mp3', envs: ['ritual'] },
   { id: 'ebunny-pirate-adventure', artist: 'ebunny', title: 'Pirate Adventure (Acoustic)', src: '/music/ebunny-pirate-adventure.mp3', envs: ['shoals'] },
   { id: 'ebunny-epic-pirate-story', artist: 'ebunny', title: 'Epic Pirate Story', src: '/music/ebunny-epic-pirate-story.mp3', envs: ['shoals'] },
   { id: 'davix2006-hail-pirate-map', artist: 'davix2006', title: 'Hail Pirate Map', src: '/music/davix2006-hail-pirate-map.mp3', envs: ['shoals'] },
+  { id: 'vadim-makes-sound-atlas-england', artist: 'vadim_makes_sound', title: 'Atlas England', src: '/music/vadim-makes-sound-atlas-england.mp3', envs: ['meadow'] },
+  { id: 'geoffharvey-little-paradise', artist: 'geoffharvey', title: 'Little Paradise', src: '/music/geoffharvey-little-paradise.mp3', envs: ['meadow'] },
+  { id: 'harumachimusic-pastorale', artist: 'harumachimusic', title: 'Pastorale (Idyllic Irish Harp)', src: '/music/harumachimusic-pastorale.mp3', envs: ['meadow'] },
 ];
 
 /** The playlist for the current surroundings, as indexes into TRACKS. */

@@ -531,8 +531,9 @@ export class Hud {
     group('Rules engine', 'Forge AI', 'The rules engine and AI that power the gameplay');
     group('Card images', 'Scryfall', 'The images that power the cards');
     group('Random decks', 'EDHREC', 'Its commander rankings and average decks');
-    group('Music', 'leberch · delosound · sonican', 'The Ritual Circle and the Meadow, licensed from Pixabay');
+    group('Music', 'leberch · delosound · sonican', 'The Ritual Circle, licensed from Pixabay');
     group('Music of the Shoals', 'ebunny · davix2006', '“Pirate Adventure (Acoustic)”, “Epic Pirate Story” and “Hail Pirate Map”, licensed from Pixabay');
+    group('Music of the Meadow', 'vadim_makes_sound · geoffharvey · harumachimusic', '“Atlas England”, “Little Paradise” and “Pastorale (Idyllic Irish Harp)”, licensed from Pixabay');
     group('End-of-game theme', 'alexzavesa', '“Inspiring Epic Logo”, licensed from Pixabay');
     group('Sound effects', 'universfield · olivia_parker', 'Punch and impact sounds, licensed from Pixabay');
     panel.append(list);
