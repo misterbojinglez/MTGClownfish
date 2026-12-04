@@ -1429,6 +1429,7 @@ export class Hud {
     const key = cards.map((c) => c.id).join(',');
     if ((plate.dataset.cmd ?? '') === key) return;
     plate.dataset.cmd = key;
+    this.commanderName(plate, cards);
     const host = plate.querySelector<HTMLElement>('.medal');
     if (!host) return;
     host.querySelector('.cmd-art')?.remove();
@@ -1451,6 +1452,28 @@ export class Hud {
       art.append(face);
     }
     host.prepend(art);
+  }
+
+  /**
+   * Whose deck it is at a glance: the commander's own name, not its title ("Zur", "Avacyn"; partners joined).
+   * On an opponent's badge it heads the panel beside the medallion; on yours it joins your name tab.
+   */
+  private commanderName(plate: HTMLDivElement, cards: CardState[]): void {
+    const name = cards.map((c) => shortCommanderName(c.name ?? '')).filter(Boolean).join(' & ');
+    if (plate.classList.contains('you-panel')) {
+      const tab = plate.querySelector<HTMLElement>('.you-title');
+      if (!tab) return;
+      tab.querySelector('.cmd-name')?.remove();
+      if (name) tab.append(h('span', 'cmd-name', ` · ${name}`));
+      return;
+    }
+    const info = plate.querySelector<HTMLElement>('.plate-info');
+    if (!info) return;
+    info.querySelector('.cmd-name')?.remove();
+    if (!name) return;
+    const el = h('div', 'cmd-name', name);
+    el.title = cards.map((c) => c.name).join(' and ');
+    info.prepend(el);
   }
 
   /**
@@ -2766,4 +2789,9 @@ function effectText(raw: string, name: string): string {
     return lead + base.charAt(0).toUpperCase() + base.slice(1);
   });
   return t;
+}
+
+/** A commander's name without its title: the front face's name up to its comma ("Zur the Enchanter" stays whole). */
+export function shortCommanderName(full: string): string {
+  return full.split(' // ')[0].split(',')[0].trim();
 }

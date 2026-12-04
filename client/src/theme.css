@@ -587,6 +587,26 @@
   box-shadow: 0 8px 22px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
+/* the commander's short name (hud.commanderName): heading an opponent's panel, and on your name tab */
+.badge .cmd-name {
+  max-width: 132px;
+  margin-bottom: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--display);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--seat-hi);
+  text-shadow: 0 1px 0 #000;
+}
+
+.you-title .cmd-name {
+  font-weight: 600;
+  opacity: 0.9;
+}
+
 .badge .counts {
   display: grid;
   grid-template-columns: auto auto;

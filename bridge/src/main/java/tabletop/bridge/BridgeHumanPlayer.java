@@ -1332,12 +1332,20 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
                 }
                 return false;
             }
+            // a card forbidding it (Rule of Law, Silence, Gaddock Teeg): Forge only finds out once the spell is on its
+            // way to the stack and quietly puts it back, so the player is told what stops it before it starts
+            final String forbidden = chosenSa == null ? null : whyNot(chosenSa, false);
+            if (forbidden != null) {
+                if (getGui() instanceof SocketGuiGame gui) gui.tell(forbidden);
+                return false;
+            }
             // a click offers abilities that aren't legal right now too (Forge's own interfaces grey them out), and
             // nothing after this checks their conditions: Temple of the False God made mana with one land
             if (chosenSa != null && !chosenSa.canPlay(true)) {
                 final String name = chosenSa.getHostCard() == null ? "That" : chosenSa.getHostCard().getName();
                 if (getGui() instanceof SocketGuiGame gui) {
-                    gui.tell(name + ": can't do that right now.");
+                    final String why = whyNot(chosenSa, true);
+                    gui.tell(why != null ? why : name + ": can't do that right now.");
                 }
                 return false;
             }
@@ -1359,6 +1367,49 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
                 }
             }
             return super.playChosenSpellAbility(chosenSa);
+        }
+
+        /**
+         * Why a spell can't be cast or an ability activated right now, for the player: a card on the table
+         * forbidding it (Rule of Law, Silence's effect, Pithing Needle), named with whose it is and its rule, or
+         * (with timing) the spell's timing. Null when it's something else (Forge's own conditions), left to the
+         * plain message. The same cards Forge asks when casting: everything on the table and the spell itself.
+         */
+        private String whyNot(final SpellAbility sa, final boolean timing) {
+            try {
+                final forge.game.card.Card host = sa.getHostCard();
+                final Player me = getPlayer();
+                if (host == null || me == null) return null;
+                final Game game = me.getGame();
+                final boolean spell = sa.isSpell();
+                final forge.game.staticability.StaticAbilityMode mode = spell
+                        ? forge.game.staticability.StaticAbilityMode.CantBeCast : forge.game.staticability.StaticAbilityMode.CantBeActivated;
+                if (spell) host.setCastSA(sa);
+                final CardCollection sources = new CardCollection(game.getCardsIn(forge.game.zone.ZoneType.STATIC_ABILITIES_SOURCE_ZONES));
+                if (spell) sources.add(host);
+                for (final forge.game.card.Card ca : sources) {
+                    for (final forge.game.staticability.StaticAbility st : ca.getStaticAbilities()) {
+                        if (!st.checkConditions(mode)) continue;
+                        final boolean stops = spell
+                                ? forge.game.staticability.StaticAbilityCantBeCast.applyCantBeCastAbility(st, sa, host, me)
+                                : forge.game.staticability.StaticAbilityCantBeCast.applyCantBeActivatedAbility(st, sa, host, me);
+                        if (!stops) continue;
+                        // an effect (Silence) speaks for the card that made it
+                        final forge.game.card.Card from = ca.isImmutable() && ca.getEffectSource() != null ? ca.getEffectSource() : ca;
+                        final Player whose = ca.getController();
+                        final String owner = whose == null ? "" : whose.equals(me) ? "your " : whose.getName() + "'s ";
+                        final String rule = st.toString();
+                        return "Can't " + (spell ? "cast " : "activate ") + host.getName() + ": " + owner + from.getName()
+                                + (rule == null || rule.isBlank() ? " won't allow it." : " says \u201c" + rule + "\u201d");
+                    }
+                }
+                if (timing && spell && !sa.canCastTiming(host, me)) {
+                    return "Can't cast " + host.getName() + " now: it can only be cast in your main phase while the stack is empty.";
+                }
+            } catch (final RuntimeException ignored) {
+                // mid-update: the plain message stands
+            }
+            return null;
         }
 
         /** The legendary permanent of yours that playing this would put you over the legend rule with, or null. */

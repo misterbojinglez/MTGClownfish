@@ -3,7 +3,7 @@
 // (`Name|Id:901|AttachedTo:901|Counters:P1P1=2|Tapped`). Creatures set up on the battlefield aren't summoning sick.
 export default function cases(h) {
   const { test, setup, cast, play, resolve, attack, defend, toMain2, find, all, counter, meP, aiP, S, P, AI, ME, expect, eq, asked,
-    answer, click, settle, zoneOf, passUntil, sel, act, priority, answerBoard, until, sleep, decline, requests, over } = h;
+    answer, click, settle, zoneOf, passUntil, sel, act, priority, answerBoard, until, sleep, decline, requests, over, notices } = h;
   const L = (n, land = 'Mountain') => Array(n).fill(land).join(';');
   const hand = () => zoneOf(meP(), 'Hand');
   const grave = () => zoneOf(meP(), 'Graveyard');
@@ -852,6 +852,24 @@ export default function cases(h) {
     await resolve();
     expect(!on('Polluted Delta'), 'Delta sacrificed');
     expect(!requests().some((r) => /sacrifice/i.test(r.text)), 'no sacrifice question');
+  });
+
+  // ======================================================================= can't cast
+  // a click on a spell something forbids says what forbids it (the card, whose it is and its rule), not just "can't"
+  const told = (re) => notices().some((n) => n.kind === 'message' && re.test(n.text ?? ''));
+  test("can't cast: Gaddock Teeg on the other side names itself when a five-mana sorcery is clicked", async () => {
+    await setup({ human: L(5), hand: 'Lava Axe', ai: 'Gaddock Teeg' });
+    await click(find('Lava Axe').id);
+    const said = notices().map((n) => n.kind + ':' + n.text).join(' | ');
+    expect(told(/Lava Axe/) && told(/Gaddock Teeg/), 'told why: ' + said);
+    eq(zoneOf(meP(), 'Hand').length, 1, 'Lava Axe still in hand');
+  });
+  test("can't cast: Rule of Law, a second spell in the turn", async () => {
+    await setup({ human: L(2), hand: 'Lightning Bolt;Shock', ai: 'Rule of Law' });
+    await cast('Lightning Bolt', { targets: [AI()] });
+    await click(find('Shock').id);
+    const said = notices().map((n) => n.kind + ':' + n.text).join(' | ');
+    expect(told(/Shock/) && told(/Rule of Law/) && told(/one spell each turn/), 'told why: ' + said);
   });
 
   // ======================================================================= runaway effects
