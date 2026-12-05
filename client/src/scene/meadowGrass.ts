@@ -44,6 +44,28 @@ function bladeGeometry(): THREE.BufferGeometry {
   return g;
 }
 
+
+/**
+ * Blades and flowers shrink away inside the mats (and a little round them): they're laid out clear of the mats, so
+ * this only shows while the mats move (a table rearranging itself), parting the grass ahead of them.
+ */
+const KEEP_GLSL = /* glsl */ `
+  uniform vec4 uKeep[4];
+  uniform int uKeepN;
+  float keepOff(vec2 q, float lo, float hi) {
+    float d = 1e5;
+    for (int i = 0; i < 4; i++) {
+      if (i >= uKeepN) break;
+      vec4 b = uKeep[i];
+      vec2 c = (b.xy + b.zw) * 0.5;
+      vec2 e = max((b.zw - b.xy) * 0.5, vec2(0.0));
+      vec2 dd = abs(q - c) - e;
+      d = min(d, length(max(dd, 0.0)) + min(max(dd.x, dd.y), 0.0));
+    }
+    return smoothstep(lo, hi, d);
+  }
+`;
+
 const VERTEX = /* glsl */ `
   attribute vec4 blade;   // x, z, height, facing (radians)
   attribute float seed;
@@ -53,6 +75,7 @@ const VERTEX = /* glsl */ `
   ${NOISE_GLSL}
   ${WIND_GLSL}
   ${CLOUD_GLSL}
+  ${KEEP_GLSL}
   float fbm3(vec2 p) { return noise(p) * 0.57 + noise(p * 2.03) * 0.29 + noise(p * 4.1) * 0.14; }
   void main() {
     vec2 root = blade.xy;
@@ -69,6 +92,7 @@ const VERTEX = /* glsl */ `
     p.xz += dir * lean * h * 0.9;
     // bent blades keep their length: the tip comes down as it goes over
     p.y = h * y * (1.0 - 0.45 * lean * lean);
+    p *= keepOff(root, 0.3, 1.8);
     p.xz += root;
     vY = y;
     // the field's colour under it: lush to straw, paler where a gust shows the undersides
@@ -170,6 +194,7 @@ const FLOWER_VERTEX = /* glsl */ `
   ${NOISE_GLSL}
   ${WIND_GLSL}
   ${CLOUD_GLSL}
+  ${KEEP_GLSL}
   void main() {
     vec2 root = flower.xy;
     float h = flower.z;
@@ -189,6 +214,7 @@ const FLOWER_VERTEX = /* glsl */ `
       float a = seed * 6.28;
       p.xz += vec2(cos(a), sin(a)) * position.x * 0.035;
     }
+    p *= keepOff(root, 0.2, 1.2);
     p.xz += root;
     vUv = uv;
     vPart = part;
@@ -233,10 +259,13 @@ export class MeadowGrass {
   private readonly down: THREE.Points;
   private mats: THREE.Vector4[] = [];
   private active = false;
+  /** the mats as drawn right now (keepOff in the shaders) */
+  private readonly keep = { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) };
+  private readonly keepN = { value: 0 };
 
   constructor(private readonly stage: Stage) {
-    this.material = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, ...this.clouds.uniforms }, vertexShader: VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide });
-    this.flowerMaterial = new THREE.ShaderMaterial({ uniforms: { uTime: this.material.uniforms.uTime, ...this.clouds.uniforms }, vertexShader: FLOWER_VERTEX, fragmentShader: FLOWER_FRAGMENT, side: THREE.DoubleSide });
+    this.material = new THREE.ShaderMaterial({ uniforms: { uTime: { value: 0 }, uKeep: this.keep, uKeepN: this.keepN, ...this.clouds.uniforms }, vertexShader: VERTEX, fragmentShader: FRAGMENT, side: THREE.DoubleSide });
+    this.flowerMaterial = new THREE.ShaderMaterial({ uniforms: { uTime: this.material.uniforms.uTime, uKeep: this.keep, uKeepN: this.keepN, ...this.clouds.uniforms }, vertexShader: FLOWER_VERTEX, fragmentShader: FLOWER_FRAGMENT, side: THREE.DoubleSide });
     this.goat = new Goat(stage, (x, z) => this.clouds.shadeAt(x, z));
     this.group.add(this.clouds.sheet);
     const downMat = new THREE.ShaderMaterial({
@@ -286,6 +315,12 @@ export class MeadowGrass {
    * The mats (world boxes) the blades keep off; they're laid out again around them. The patches and lawns are
    * placed once the camera has settled on the new table (they go where it can see them).
    */
+  /** Where the mats are drawn this moment (they may be moving): the blades and flowers inside them shrink away. */
+  keepOff(mats: THREE.Vector4[]): void {
+    mats.slice(0, 4).forEach((m, i) => this.keep.value[i].copy(m));
+    this.keepN.value = Math.min(4, mats.length);
+  }
+
   setMats(mats: THREE.Vector4[]): void {
     this.mats = mats.map((m) => m.clone());
     window.clearTimeout(this.placeTimer);

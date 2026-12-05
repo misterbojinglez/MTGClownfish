@@ -144,7 +144,7 @@ final class RemovalJudge implements AiThreat.Judge {
 
     @Override
     public int removalPriority(final Player ai, final Card c) {
-        if (c == null || !c.getController().isOpponentOf(ai)) return 0;
+        if (c == null || !c.getController().isOpponentOf(ai) || !AiSkill.of(ai).weighsThreats()) return 0;
         final double t = threat(c, ai);
         return Double.isNaN(t) ? 0 : (int) Math.round(t * PRIORITY_PER_THREAT);
     }
@@ -152,7 +152,7 @@ final class RemovalJudge implements AiThreat.Judge {
     @Override
     public Boolean useRemovalNow(final SpellAbility sa, final Card c) {
         final Player ai = sa.getActivatingPlayer();
-        if (ai == null || c == null || !c.getController().isOpponentOf(ai)) return null;
+        if (ai == null || c == null || !c.getController().isOpponentOf(ai) || !AiSkill.of(ai).weighsThreats()) return null;
         final double t = threat(c, ai);
         if (Double.isNaN(t)) return null;
         if (t >= FIRE) return decided(sa, c, true, t, "a big threat");
@@ -167,7 +167,8 @@ final class RemovalJudge implements AiThreat.Judge {
     public Boolean counterNow(final SpellAbility sa, final SpellAbility target) {
         final Player ai = sa.getActivatingPlayer();
         final Card c = target.getHostCard();
-        if (ai == null || c == null || !target.isSpell() || !sa.isSpell() || !target.getActivatingPlayer().isOpponentOf(ai)) return null;
+        if (ai == null || c == null || !target.isSpell() || !sa.isSpell() || !target.getActivatingPlayer().isOpponentOf(ai)
+                || !AiSkill.of(ai).weighsThreats()) return null;
         final double t = threat(c, ai);
         if (Double.isNaN(t)) return null;
         if (t >= FIRE) return decided(sa, c, true, t, "a big threat");

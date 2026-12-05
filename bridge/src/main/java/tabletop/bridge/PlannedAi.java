@@ -47,12 +47,12 @@ public final class PlannedAi extends LobbyPlayerAi {
     }
 
     /** Like {@link GamePlayerUtil#createAiPlayer(String, int)} (same avatar and profile choice), following the plan. */
-    public static PlannedAi create(final String name, final int seat, final Gameplan.Plan plan) {
-        final LobbyPlayerAi base = (LobbyPlayerAi) GamePlayerUtil.createAiPlayer(name, seat);
+    public static PlannedAi create(final String name, final int seat, final Gameplan.Plan plan, final AiSkill skill) {
+        final LobbyPlayerAi base = (LobbyPlayerAi) GamePlayerUtil.createAiPlayer(name, seat, skill.profile);
         final PlannedAi ai = new PlannedAi(name, plan);
         ai.setAvatarIndex(base.getAvatarIndex());
         ai.setSleeveIndex(base.getSleeveIndex());
-        // the plan's stance picks the matching stock profile; balanced keeps whatever Forge would have used
+        // the plan's stance picks the matching stock profile; balanced keeps the level's (AiSkill)
         ai.setAiProfile(switch (plan.stance()) {
             case "aggressive" -> "Reckless";
             case "defensive" -> "Cautious";
@@ -62,8 +62,8 @@ public final class PlannedAi extends LobbyPlayerAi {
     }
 
     /** An AI without a gameplan that can be held to deals made at the table (Tabletalk): Forge's own play otherwise. */
-    static PlannedAi forTable(final String name, final int seat) {
-        return create(name, seat, new Gameplan.Plan("", "balanced", false, List.of()));
+    static PlannedAi forTable(final String name, final int seat, final AiSkill skill) {
+        return create(name, seat, new Gameplan.Plan("", "balanced", false, List.of()), skill);
     }
 
     @Override

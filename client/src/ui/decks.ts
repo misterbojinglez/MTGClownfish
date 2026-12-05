@@ -37,7 +37,19 @@ export interface GameSetup {
   names: string[];
   /** Tabletalk: the AI opponents chat, and can be talked to */
   talk?: boolean;
+  /** how savvy the AI opponents are */
+  skill?: AiSkill;
 }
+
+/** How savvy the AI opponents are (the bridge's AiSkill). */
+export type AiSkill = 'easy' | 'medium' | 'hard' | 'expert';
+
+const SKILLS: { id: AiSkill; label: string; hint: string }[] = [
+  { id: 'easy', label: 'Easy', hint: 'Plays by simple rules, without thinking ahead. Spends removal on whatever it sees.' },
+  { id: 'medium', label: 'Medium', hint: 'Thinks a little ahead. Saves removal for the cards players hate most, but attacks loosely.' },
+  { id: 'hard', label: 'Hard', hint: 'Thinks well ahead, and goes after whoever is the biggest threat: the strongest board, the most hated cards, the commander doing the damage.' },
+  { id: 'expert', label: 'Expert', hint: 'Thinks furthest ahead and plays safe sooner. Always turns on the biggest threat. Takes a little longer over its turns.' },
+];
 
 const PRECON = 'precon:';
 const PRECON_INFO_KEY = 'mtg-tabletop.preconInfo';
@@ -98,6 +110,40 @@ export function claudeKey(): string {
 /** the bracket last asked for in a random EDHREC deck */
 const BRACKET_KEY = 'mtg-tabletop.edhrecBracket';
 const TALK_KEY = 'mtg-tabletop.tabletalk';
+const SKILL_KEY = 'mtg-tabletop.aiSkill';
+export function aiSkill(): AiSkill {
+  const s = load<string>(SKILL_KEY, 'hard');
+  return SKILLS.some((k) => k.id === s) ? (s as AiSkill) : 'hard';
+}
+export function setAiSkill(s: AiSkill): void {
+  save(SKILL_KEY, s);
+}
+
+/** The AI skill choice, as on both setup screens: a button per level and a line on what the chosen one does. */
+export function skillRow(current: AiSkill, onChange: (s: AiSkill) => void): HTMLElement {
+  const row = h('div', 'env-row skill-row');
+  row.append(h('div', 'env-label', 'AI skill'));
+  const right = h('div', 'skill-choice');
+  const seg = h('div', 'seg');
+  const hint = h('div', 'skill-hint');
+  const paint = (id: AiSkill) => {
+    for (const b of seg.children) b.classList.toggle('on', (b as HTMLElement).dataset.skill === id);
+    hint.textContent = SKILLS.find((k) => k.id === id)!.hint;
+  };
+  for (const k of SKILLS) {
+    const b = h('button', '', k.label);
+    b.dataset.skill = k.id;
+    b.onclick = () => {
+      paint(k.id);
+      onChange(k.id);
+    };
+    seg.append(b);
+  }
+  paint(current);
+  right.append(seg, hint);
+  row.append(right);
+  return row;
+}
 export function tabletalkOn(): boolean {
   return load<boolean>(TALK_KEY, false);
 }
@@ -330,6 +376,8 @@ export class DeckSetup {
           render();
         });
         ov.append(talkRow);
+        const skill = skillRow(aiSkill(), setAiSkill);
+        ov.append(skill);
         ov.append(environmentRow());
 
         const keyLine = h('div', 'setup-key');
@@ -360,7 +408,7 @@ export class DeckSetup {
             const t = n.trim();
             return t && a.findIndex((x) => x.trim().toLowerCase() === t.toLowerCase()) === i && t.toLowerCase() !== 'you' ? t : `AI ${i + 1}`;
           })];
-          close({ format, players: count, decks, names: seatNames, talk: tabletalkOn() });
+          close({ format, players: count, decks, names: seatNames, talk: tabletalkOn(), skill: aiSkill() });
         };
         actions.append(back, start);
         ov.append(actions);
@@ -374,7 +422,7 @@ export class DeckSetup {
           buildIn(rows, 0.24, 0.08);
           buildIn(rows.map((r) => r.querySelector('.seat-badge')), 0.42, 0.08);
           const after = 0.24 + rows.length * 0.08 + 0.06;
-          buildIn([talkRow, keyLine, actions], after, 0.07);
+          buildIn([talkRow, skill, keyLine, actions], after, 0.07);
         } else if (anim === 'seats') {
           buildIn(rows, 0, 0.05);
         }

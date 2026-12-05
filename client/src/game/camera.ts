@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GameEvent, GameState, Ref, Selection } from '../protocol';
 import { HOME_VIEW, type CameraView, type Stage } from '../scene/stage';
-import { computeLayout, exileStripAnchor, matIdentities, seatFrames, tableMats, type SeatFrame } from '../scene/layout';
+import { computeLayout, DUEL_CIRCLE, exileStripAnchor, matIdentities, seatFrames, TABLE_CIRCLE, tableMats, type SeatFrame } from '../scene/layout';
 import { CARD_H } from '../scene/cardMesh';
 
 /**
@@ -52,6 +52,8 @@ export class CameraDirector {
   private lastKey = '';
   /** the view bar listens here */
   onChange: (() => void) | null = null;
+  /** the table is closing up into a duel (Table.reseat): the camera is on its way to the duel's view, hands off */
+  private reseating = false;
 
   constructor(private readonly stage: Stage) {
     try {
@@ -89,16 +91,20 @@ export class CameraDirector {
   /** Called with every update before it animates, so the camera is already looking where things happen. */
   update(state: GameState, localId: number, events: GameEvent[], selection: Selection, targetable: Set<number> = new Set()): void {
     this.state = state;
-    if (this.frames.length !== state.players.length || this.localId !== localId) {
+    if (this.reseating) return;
+    const seats = seatFrames(state, localId).length;
+    if (this.frames.length !== seats || this.localId !== localId) {
       this.localId = localId;
       this.frames = seatFrames(state, localId);
       if (this.multiplayer) {
-        this.stage.setTableLayout(tableMats(state, localId), { x: 0, z: 0, r: 14 });
+        this.stage.setTableLayout(tableMats(state, localId), TABLE_CIRCLE);
         this.go({ kind: 'table' }, 0);
       } else {
         const mats = tableMats(state, localId);
-        if (mats.length === 2) this.stage.setTableLayout(mats, { x: 0, z: -1.25, r: 9 });
-        this.stage.setView(HOME_VIEW, 0);
+        if (mats.length === 2) this.stage.setTableLayout(mats, DUEL_CIRCLE);
+        this.mode = { kind: 'table' };
+        this.lastKey = 'table';
+        this.stage.setView(this.bandShown ? BAND_VIEW : HOME_VIEW, 0);
       }
       this.onChange?.();
     }
@@ -193,7 +199,7 @@ export class CameraDirector {
       if (item.controller == null) continue;
       const seats = new Set<number>([item.controller]);
       for (const t of item.targets) {
-        const pid = t?.player ?? (t?.card != null ? state.cards[t.card]?.controller : null);
+        const pid = t?.player ?? (t?.card != null ? state.cards[t.card]?.controller : t?.stack != null ? state.stack.find((x) => x.id === t.stack)?.controller : null);
         if (pid != null) seats.add(pid);
       }
       if (seats.size > 1) return seats;
@@ -270,7 +276,40 @@ export class CameraDirector {
     return out;
   }
 
+  /**
+   * The table is closing up into a duel over `seconds`: the camera glides to the duel's view alongside it and
+   * stops following the game until reseated().
+   */
+  reseat(seconds: number): number {
+    // framing one seat (turned toward it), the camera first comes back to the whole table, so the table isn't
+    // seen spinning while the seats move; returns how long that takes, for the seats to wait
+    const lead = this.multiplayer && (this.mode.kind !== 'table' || this.manual) ? 0.8 : 0;
+    if (lead) this.stage.setView(this.viewFor({ kind: 'table' }), lead);
+    this.reseating = true;
+    clearTimeout(this.restoreTimer);
+    this.restoreTimer = 0;
+    this.manual = false;
+    this.actionKey = '';
+    this.promptKey = '';
+    const end = this.bandShown ? BAND_VIEW : HOME_VIEW;
+    if (lead) window.setTimeout(() => this.reseating && this.stage.setView(end, seconds), lead * 1000);
+    else this.stage.setView(end, seconds);
+    return lead;
+  }
+
+  /** The table is a duel now: the camera is a duel's (the seats and mats as they've become). */
+  reseated(state: GameState, localId: number): void {
+    this.reseating = false;
+    this.state = state;
+    this.localId = localId;
+    this.frames = seatFrames(state, localId);
+    this.mode = { kind: 'table' };
+    this.lastKey = 'table';
+    this.onChange?.();
+  }
+
   private go(mode: ViewMode, duration = 0.95): void {
+    if (this.reseating) return;
     const key = mode.kind === 'table' ? 'table' : [...mode.players].sort().join(',');
     const changed = key !== this.lastKey;
     this.mode = mode;

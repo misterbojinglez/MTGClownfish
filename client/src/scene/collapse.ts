@@ -837,6 +837,46 @@ export class Collapse {
     return { release, under: release + k * (1 - RELEASE) * SINK_SPAN };
   }
 
+  /**
+   * The scar on a mat that's leaving the table (a game down to two closing up into a duel) closes over: the floor
+   * grows back in from the pit's edges to its middle while what's in it sinks away beneath, over `seconds`.
+   */
+  close(mat: THREE.Vector4, seconds: number): Promise<void> {
+    const cx = (mat.x + mat.z) / 2;
+    const cz = (mat.y + mat.w) / 2;
+    const pit = this.pits.find((p) => cx > p.hole.x && cx < p.hole.z && cz > p.hole.y && cz < p.hole.w);
+    if (!pit) return Promise.resolve();
+    const from = pit.hole.clone();
+    const st = { k: 0 };
+    return new Promise((resolve) => {
+      gsap.to(st, {
+        k: 1,
+        duration: seconds,
+        ease: 'power2.inOut',
+        onUpdate: () => {
+          // cleared away meanwhile (a new game)
+          if (!this.pits.includes(pit)) return;
+          const k = st.k;
+          pit.hole.set(from.x + (cx - from.x) * k, from.y + (cz - from.y) * k, from.z + (cx - from.z) * k, from.w + (cz - from.w) * k);
+          pit.ground.position.y = -0.02 - k * 1.2;
+          pit.magma.position.y = -k * 1.2;
+          this.stage.setFloorHoles(this.pits.map((x) => x.hole));
+        },
+        onComplete: () => {
+          for (const mesh of [pit.ground, pit.magma]) {
+            mesh.removeFromParent();
+            mesh.geometry.dispose();
+          }
+          for (const m of pit.materials) m.dispose();
+          const at = this.pits.indexOf(pit);
+          if (at >= 0) this.pits.splice(at, 1);
+          this.stage.setFloorHoles(this.pits.map((x) => x.hole));
+          resolve();
+        },
+      });
+    });
+  }
+
   /** Every pit filled in again (a new game). */
   clear(): void {
     for (const pit of this.pits) {

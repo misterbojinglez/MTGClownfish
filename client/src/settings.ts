@@ -39,10 +39,16 @@ export interface Settings {
   confirmCosts: OnOff;
   /** clicking a stack of creatures while declaring attackers asks how many of them attack */
   attackCount: OnOff;
+  /** remembered answers: "always pass on this ability", "always yes / no to this trigger" */
+  autoDecisions: OnOff;
+  /** how long a newly remembered answer lasts */
+  autoDecisionScope: AutoDecisionScope;
   uiSize: UiSize;
 }
 
-export const DEFAULT_SETTINGS: Settings = { environment: 'ritual', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on', uiSize: '100' };
+export type AutoDecisionScope = 'game' | 'session' | 'always';
+
+export const DEFAULT_SETTINGS: Settings = { environment: 'ritual', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on', autoDecisions: 'on', autoDecisionScope: 'session', uiSize: '100' };
 
 const STORE_KEY = 'mtgclownfish.settings';
 const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
@@ -58,6 +64,8 @@ const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
   autoDamage: ['off', 'on'],
   warnings: ['off', 'on'],
   confirmCosts: ['off', 'on'],
+  autoDecisions: ['off', 'on'],
+  autoDecisionScope: ['game', 'session', 'always'],
   attackCount: ['off', 'on'],
   uiSize: UI_SIZES,
 };

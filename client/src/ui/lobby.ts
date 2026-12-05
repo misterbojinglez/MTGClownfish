@@ -2,7 +2,7 @@ import { askYes } from './buildin';
 import type { Bridge } from '../net';
 import { playerName, setPlayerName } from '../net';
 import type { LobbySeat, LobbyState } from '../protocol';
-import { claudeKey, type DeckSetup, tabletalkRow } from './decks';
+import { claudeKey, type DeckSetup, setAiSkill, skillRow, tabletalkRow } from './decks';
 
 /**
  * The online lobby: the join code (and link) to share, everyone's seat and deck, and for the host the table's
@@ -131,6 +131,10 @@ export class LobbyView {
         if (on && !claudeKey()) await this.decks.keyEditor();
         this.bridge.lobbyConfig({ talk: on && !!claudeKey() });
         if (on && !claudeKey()) this.update(s, true);
+      }));
+      ov.append(skillRow(s.skill, (k) => {
+        setAiSkill(k);
+        this.bridge.lobbyConfig({ skill: k });
       }));
     }
 

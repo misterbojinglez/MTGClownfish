@@ -589,7 +589,7 @@ function startGame(setup: GameSetup): void {
   hud.loading('Starting game…');
   // the API key goes along only when an opponent has a gameplan (one the setup screen didn't get to translate)
   const planned = setup.decks.some((d, i) => i > 0 && d?.gameplan);
-  bridge.start(setup.format, setup.players, undefined, setup.decks, setup.names, planned || setup.talk ? claudeKey() || undefined : undefined, !!setup.talk);
+  bridge.start(setup.format, setup.players, undefined, setup.decks, setup.names, planned || setup.talk ? claudeKey() || undefined : undefined, !!setup.talk, setup.skill);
 }
 
 const deckSetup = new DeckSetup(document.getElementById('hud')!, bridge);
@@ -684,6 +684,7 @@ bridge.onMessage((msg) => {
   if (msg.type === 'starting') talk.clear();
   if (msg.type === 'talkState') return talk.start(msg.lines, msg.deals);
   if (msg.type === 'deals') return talk.deals(msg.deals);
+  if (msg.type === 'autoDecisions') return hud.setAutoDecisions(msg);
   if (msg.type === 'offer') return talk.settle(msg.id, msg.state);
   if (msg.type === 'talk' && (msg.human || msg.reply)) return talk.add(msg);
   // a restart: what's still queued from the old game (often seconds of an AI's turn) is dropped now, so the
@@ -832,6 +833,8 @@ function sendOptions(): void {
     autoDamage: on(settings.autoDamage),
     warnings: on(settings.warnings),
     confirmCosts: on(settings.confirmCosts),
+    autoDecisions: on(settings.autoDecisions),
+    autoDecisionScope: settings.autoDecisionScope,
   });
 }
 onStops(sendOptions);
@@ -872,6 +875,9 @@ hud.bind({
   passTurn: () => bridge.act({ action: 'passUntilEndOfTurn', turn: table.state?.turn, stack: (table.state?.stack ?? []).map((s) => s.id) }),
   resumeTurn: () => bridge.act({ action: 'resumeTurn' }),
   forgetOrders: () => bridge.act({ action: 'forgetOrders' }),
+  autoYield: (key, on) => bridge.autoYield(key, on),
+  triggerDecision: (key, decision) => bridge.triggerDecision(key, decision),
+  autoDecisionsClear: () => bridge.autoDecisionsClear(),
   clearBlocks: () => {
     for (const c of Object.values(table.state?.cards ?? {})) {
       if (c.zone === 'Battlefield' && c.controller === table.localId && c.blocking) bridge.act({ action: 'card', id: c.id, button: 3 });
@@ -1178,6 +1184,9 @@ const viewHandlers = {
   auto: (on: boolean) => director.setAuto(on),
 };
 director.onChange = refreshViewBar;
+// a table of three or four down to two closes up into a duel: the camera glides along, then becomes a duel's
+table.onReseat = (seconds) => director.reseat(seconds);
+table.onReseated = () => table.state && director.reseated(table.state, table.localId);
 
 window.addEventListener('keydown', (e) => {
   // Escape lets go of a box-selected group

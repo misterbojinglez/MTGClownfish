@@ -450,22 +450,56 @@ export class Stage {
   }
 
   /**
-   * Table dressing for the seat arrangement: battlefield mats (world boxes minX, minZ, maxX, maxZ), the
-   * ritual circle at the centre, and shadow coverage wide enough for every seat.
+   * Just where the mats and the ritual circle are, drawn on the floor (and kept clear by the long grass): cheap
+   * enough to call every frame while the table rearranges itself. setTableLayout does this and dresses the rest.
    */
-  setTableLayout(mats: THREE.Vector4[], circle: { x: number; z: number; r: number }): void {
+  setTableShape(mats: THREE.Vector4[], circle: { x: number; z: number; r: number }): void {
     const u = this.tableMaterial.uniforms;
-    const list = mats.slice(0, 4);
+    const list = mats.slice(0, 4).map((m) => m.clone());
     while (list.length < 4) list.push(new THREE.Vector4());
     u.uMats.value = list;
     u.uMatCount.value = Math.min(4, mats.length);
-    this.lastMats = mats.slice(0, 4);
-    this.grass.setMats(this.lastMats);
-    this.shoals.setMats(this.lastMats);
     u.uCircle.value.set(circle.x, circle.z, circle.r);
     // the floor painting's glowing ring (12.1% of its width) lands on the table's ritual circle
     const floorW = circle.r / FLOOR_RING_RADIUS;
     u.uFloorRect.value.set(circle.x, circle.z, floorW, floorW / FLOOR_ASPECT);
+    this.grass.keepOff(mats);
+    this.wake();
+  }
+
+  /** The circle setTableShape last drew. */
+  tableCircle(): { x: number; z: number; r: number } {
+    const c = this.tableMaterial.uniforms.uCircle.value as THREE.Vector3;
+    return { x: c.x, z: c.y, r: c.z };
+  }
+
+  /** The mats setTableShape last drew (world boxes, tableMats order). */
+  tableMatsShown(): THREE.Vector4[] {
+    const u = this.tableMaterial.uniforms;
+    return (u.uMats.value as THREE.Vector4[]).slice(0, u.uMatCount.value as number).map((m) => m.clone());
+  }
+
+  /** The lost-mat state (grown over / under the tide) of each mat, tableMats order: to carry over when mats go. */
+  matLost(): number[] {
+    return [...(this.tableMaterial.uniforms.uMatLost.value as number[])];
+  }
+
+  setMatLostAll(values: number[]): void {
+    const v = values.slice(0, 4);
+    while (v.length < 4) v.push(0);
+    this.tableMaterial.uniforms.uMatLost.value = v;
+    this.wake();
+  }
+
+  /**
+   * Table dressing for the seat arrangement: battlefield mats (world boxes minX, minZ, maxX, maxZ), the
+   * ritual circle at the centre, and shadow coverage wide enough for every seat.
+   */
+  setTableLayout(mats: THREE.Vector4[], circle: { x: number; z: number; r: number }): void {
+    this.setTableShape(mats, circle);
+    this.lastMats = mats.slice(0, 4);
+    this.grass.setMats(this.lastMats);
+    this.shoals.setMats(this.lastMats);
     let minX = -34, maxX = 34, minZ = -26, maxZ = 26;
     for (const m of mats) {
       minX = Math.min(minX, m.x - 6);
@@ -654,15 +688,15 @@ export class Stage {
       uniforms: {
         uTime: { value: 0 },
         // duel layout until a game says otherwise
-        uMats: { value: [new THREE.Vector4(-21.8, -0.6, 21.8, 10.6), new THREE.Vector4(-21.8, -12.6, 21.8, -1.9), new THREE.Vector4(), new THREE.Vector4()] },
+        uMats: { value: [new THREE.Vector4(-21.8, -0.6, 21.8, 10.6), new THREE.Vector4(-21.8, -14.8, 21.8, -4.1), new THREE.Vector4(), new THREE.Vector4()] },
         uMatCount: { value: 2 },
         // each mat's lava colours (up to 5 per mat, mat i at [i*5]); a count of 0 is classic molten orange
         uMatCols: { value: Array.from({ length: 20 }, () => new THREE.Color()) },
         uMatColN: { value: [0, 0, 0, 0] },
-        uCircle: { value: new THREE.Vector3(0, -1.25, 9) },
+        uCircle: { value: new THREE.Vector3(0, -2.35, 9) },
         // the painted arena floor: centre x/z of its ritual ring, and its world width/height
         uFloor: { value: null as THREE.Texture | null },
-        uFloorRect: { value: new THREE.Vector4(0, -1.25, 9 / FLOOR_RING_RADIUS, 9 / FLOOR_RING_RADIUS / FLOOR_ASPECT) },
+        uFloorRect: { value: new THREE.Vector4(0, -2.35, 9 / FLOOR_RING_RADIUS, 9 / FLOOR_RING_RADIUS / FLOOR_ASPECT) },
         uHasFloor: { value: 0 },
         // pits where a lost player's mat collapsed (Collapse): the floor isn't drawn there, the pit is
         uHoles: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },

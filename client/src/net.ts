@@ -184,8 +184,24 @@ export class Bridge {
   }
 
   /** apiKey: the player's Claude API key, for opponents' gameplans not yet turned into AI settings */
-  start(format: 'constructed' | 'commander', players: number, deck?: string, decks?: (SeatDeckSpec | null)[], names?: string[], apiKey?: string, talk = false): void {
-    this.send({ type: 'start', format, players, ...(deck ? { deck } : {}), ...(decks ? { decks } : {}), ...(names ? { names } : {}), ...(apiKey ? { apiKey } : {}), ...(talk ? { talk } : {}) });
+  /** skill: how savvy the AI opponents are (the bridge's default when left out) */
+  start(format: 'constructed' | 'commander', players: number, deck?: string, decks?: (SeatDeckSpec | null)[], names?: string[], apiKey?: string, talk = false, skill?: string): void {
+    this.send({ type: 'start', format, players, ...(deck ? { deck } : {}), ...(decks ? { decks } : {}), ...(names ? { names } : {}), ...(apiKey ? { apiKey } : {}), ...(talk ? { talk } : {}), ...(skill ? { skill } : {}) });
+  }
+
+  /** Always pass (or stop passing) when an ability with this key is on the Stack. */
+  autoYield(key: string, on: boolean): void {
+    this.send({ type: 'autoYield', key, on });
+  }
+
+  /** Always answer this optional trigger yes, no, or ask again. */
+  triggerDecision(key: string, decision: 'accept' | 'decline' | 'ask'): void {
+    this.send({ type: 'triggerDecision', key, decision });
+  }
+
+  /** Forget every remembered answer at the current scope. */
+  autoDecisionsClear(): void {
+    this.send({ type: 'autoDecisionsClear' });
   }
 
   /** Stop repeating the loop. */

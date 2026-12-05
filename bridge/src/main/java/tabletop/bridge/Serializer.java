@@ -342,7 +342,130 @@ public final class Serializer {
         o.add("counters", counters(c.getCounters()));
         o.addProperty("attachedTo", c.getAttachedTo() == null ? null : c.getAttachedTo().getId());
         o.addProperty("colors", s.getColors() == null ? "" : s.getColors().toString());
+        if (c.isPhasedOut()) o.addProperty("phasedOut", true);
+        status(o, c);
         return o;
+    }
+
+    /**
+     * What's happening to a battlefield permanent beyond its printed self, for the table to show at a glance: how a
+     * face-down card got that way, who goaded it, suspected, detained, kept from untapping, its ward cost, a P/T or
+     * abilities an effect overrides, the card a clone copies, and the cards mutated under it. Worked out on the game
+     * thread (see onGameThread) and kept for other viewers' updates.
+     */
+    private static void status(final JsonObject o, final CardView c) {
+        if (c.getZone() != ZoneType.Battlefield) return;
+        if (onGameThread()) {
+            final forge.game.Game game = SocketGuiGame.liveGame;
+            final forge.game.card.Card real = game == null ? null : game.findById(c.getId());
+            if (real != null) {
+                try {
+                    LIVE_STATUS.put(c.getId(), liveStatus(real));
+                } catch (final RuntimeException ignored) {
+                    // the game moved on mid-read; the next update will say
+                }
+            }
+        }
+        final JsonObject f = LIVE_STATUS.get(c.getId());
+        if (f != null) f.entrySet().forEach(e -> o.add(e.getKey(), e.getValue()));
+    }
+
+    private static JsonObject liveStatus(final forge.game.card.Card real) {
+        final JsonObject f = new JsonObject();
+        if (real.isFaceDown()) {
+            // public knowledge: a disguised or cloaked card has ward {2}; a morph or manifest is a plain 2/2
+            final String kind = real.isCloaked() || real.getCurrentState().hasKeyword(forge.game.keyword.Keyword.WARD) ? "ward"
+                    : real.isManifested() ? "manifest" : "morph";
+            f.addProperty("faceDownKind", kind);
+            f.addProperty("faceDownPT", real.getNetPower() + "/" + real.getNetToughness());
+        }
+        if (real.isGoaded()) {
+            final JsonArray by = new JsonArray();
+            for (final forge.game.player.Player p : real.getGoaded()) by.add(p.getId());
+            f.add("goadedBy", by);
+        }
+        if (real.isSuspected()) f.addProperty("suspected", true);
+        if (real.isDetained()) f.addProperty("detained", true);
+        // won't untap in its controller's next untap step (Claustrophobia, Frost Breath, "doesn't untap")
+        if (real.getController() != null && !real.canUntap(real.getController(), true)) f.addProperty("noUntap", true);
+        final String ward = wardCost(real);
+        if (ward != null) f.addProperty("wardCost", ward);
+        final String override = override(real);
+        if (override != null) f.addProperty("override", override);
+        if (real.isCloned() && real.getPaperCard() != null && !real.getPaperCard().getName().equals(real.getName())) {
+            final JsonObject from = new JsonObject();
+            from.addProperty("name", real.getPaperCard().getName());
+            final Printings.Printing pr = Printings.of(real.getId(), real.getPaperCard().getName());
+            from.addProperty("set", pr != null ? pr.set() : real.getPaperCard().getEdition());
+            from.addProperty("cn", pr != null ? pr.cn() : real.getPaperCard().getCollectorNumber());
+            f.add("cloneOf", from);
+        }
+        if (real.hasMergedCard()) {
+            final JsonArray under = new JsonArray();
+            final forge.game.card.Card top = real.getTopMergedCard();
+            for (final forge.game.card.Card m : real.getMergedCards()) {
+                if (m == top || m.getPaperCard() == null) continue;
+                final JsonObject u = new JsonObject();
+                u.addProperty("name", m.getPaperCard().getName());
+                final Printings.Printing pr = Printings.of(m.getId(), m.getPaperCard().getName());
+                u.addProperty("set", pr != null ? pr.set() : m.getPaperCard().getEdition());
+                u.addProperty("cn", pr != null ? pr.cn() : m.getPaperCard().getCollectorNumber());
+                under.add(u);
+            }
+            if (!under.isEmpty()) f.add("mutatedUnder", under);
+        }
+        return f;
+    }
+
+    /** "{2}", "3 life", "discard a card": what an opponent must pay for targeting it, or null without ward. */
+    private static String wardCost(final forge.game.card.Card real) {
+        for (final forge.game.keyword.KeywordInterface k : real.getKeywords(forge.game.keyword.Keyword.WARD)) {
+            final String orig = k.getOriginal();
+            final String cost = orig.contains(":") ? orig.substring(orig.indexOf(':') + 1).trim() : "";
+            if (cost.isEmpty()) return "";
+            final java.util.regex.Matcher life = java.util.regex.Pattern.compile("PayLife<(\\d+)>").matcher(cost);
+            if (life.find()) return life.group(1) + " life";
+            if (cost.startsWith("Discard<1")) return "discard a card";
+            if (cost.matches("[0-9WUBRGCX ]+")) {
+                final StringBuilder sb = new StringBuilder();
+                for (final String part : cost.trim().split("\\s+")) sb.append('{').append(part).append('}');
+                return sb.toString();
+            }
+            try {
+                // "Pay life equal to CARDNAME's power" → "pay life equal to its power"
+                final String text = new forge.game.cost.Cost(cost, false).toSimpleString()
+                        .replace("CARDNAME's", "its").replace("NICKNAME's", "its").replace("CARDNAME", "it").replace("NICKNAME", "it").trim();
+                return text.isEmpty() ? "" : Character.toLowerCase(text.charAt(0)) + text.substring(1);
+            } catch (final RuntimeException e) {
+                return "";
+            }
+        }
+        return null;
+    }
+
+    /**
+     * An effect setting the creature's base P/T or taking its abilities (Kenrith's Transformation, Darksteel
+     * Mutation, Dress Down): "0/1 Insect • No abilities", or null when nothing overrides it.
+     */
+    private static String override(final forge.game.card.Card real) {
+        boolean lost = false;
+        for (final forge.game.keyword.KeywordsChange k : real.getChangedCardKeywords().values()) {
+            if (k.isRemoveAllKeywords()) { lost = true; break; }
+        }
+        final boolean setPT = real.isCreature() && !real.getSetPTTable().isEmpty();
+        if (!lost && !setPT) return null;
+        final StringBuilder sb = new StringBuilder();
+        if (setPT) {
+            final forge.game.card.Card.StatBreakdown p = real.getNetPowerBreakdown();
+            final forge.game.card.Card.StatBreakdown t = real.getNetToughnessBreakdown();
+            sb.append(p.currentValue).append('/').append(t.currentValue);
+            // the creature type it was turned into, when it was (an Elk, an Insect, a Frog)
+            final java.util.List<String> subs = new java.util.ArrayList<>();
+            for (final String st : real.getType().getCreatureTypes()) subs.add(st);
+            if (subs.size() == 1) sb.append(' ').append(subs.get(0));
+        }
+        if (lost) sb.append(sb.length() > 0 ? " • " : "").append("No abilities");
+        return sb.toString();
     }
 
     /**
@@ -398,6 +521,7 @@ public final class Serializer {
     private static final java.util.Map<Integer, JsonObject> LIVE_PLAYER = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<Integer, Boolean> CANT_BLOCK = new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<Integer, JsonObject> LIVE_PT = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<Integer, JsonObject> LIVE_STATUS = new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
      * Whether this is a game thread (Forge names them Game-N). Only there is it safe to read the live game
@@ -444,6 +568,17 @@ public final class Serializer {
             f.add("exilePlayable", exilePlayable(real));
             // speed (Start your engines!), 1 to 4, once they have any: the table marks it on the Speed card's track
             if (real.getSpeed() > 0) f.addProperty("speed", real.getSpeed());
+            // the monarch's crown, the initiative's torch, and the room they've reached in a dungeon
+            if (real.isMonarch()) f.addProperty("monarch", true);
+            if (real.hasInitiative()) f.addProperty("initiative", true);
+            for (final forge.game.card.Card d : real.getCardsIn(ZoneType.Command)) {
+                if (d.getType() == null || !d.getType().isDungeon() || d.getCurrentRoom() == null) continue;
+                final JsonObject dungeon = new JsonObject();
+                dungeon.addProperty("name", d.getName());
+                dungeon.addProperty("room", d.getCurrentRoom());
+                f.add("dungeon", dungeon);
+                break;
+            }
         } catch (RuntimeException ignored) {
             // mid-update; the next refresh carries it
         }
@@ -512,6 +647,7 @@ public final class Serializer {
         LIVE_PLAYER.clear();
         CANT_BLOCK.clear();
         LIVE_PT.clear();
+        LIVE_STATUS.clear();
     }
 
     private static String collectorNumber(final String name, final String set) {
@@ -611,9 +747,25 @@ public final class Serializer {
         o.addProperty("controller", si.getActivatingPlayer() == null ? null : si.getActivatingPlayer().getId());
         o.addProperty("ability", si.isAbility());
         o.addProperty("trigger", si.isTrigger());
+        // what "always pass on this" remembers it by (Forge's auto-yield key; the table matches it per ability)
+        if (si.isAbility() && si.getKey() != null) o.addProperty("yieldKey", si.getKey());
+        // every target down the item's chain of abilities: Forge keeps each linked ability's targets on its own
+        // part, so the first part alone missed a charm's chosen mode, Decimate's artifact, enchantment and land,
+        // a "deals 2 damage to target creature and destroy target artifact"; and a spell aimed at another spell
+        // (a counterspell) names that Stack item
         final JsonArray targets = new JsonArray();
-        if (si.getTargetCards() != null) { si.getTargetCards().forEach(t -> targets.add(ref(t))); }
-        if (si.getTargetPlayers() != null) { si.getTargetPlayers().forEach(t -> targets.add(ref(t))); }
+        final java.util.Set<String> seen = new java.util.HashSet<>();
+        int depth = 0;
+        for (StackItemView part = si; part != null && depth < 32; part = part.getSubInstance(), depth++) {
+            final java.util.List<Object> objs = new java.util.ArrayList<>();
+            if (part.getTargetCards() != null) { part.getTargetCards().forEach(objs::add); }
+            if (part.getTargetPlayers() != null) { part.getTargetPlayers().forEach(objs::add); }
+            if (part.getTargetStackItems() != null) { part.getTargetStackItems().forEach(objs::add); }
+            for (final Object t : objs) {
+                final JsonElement r = ref(t);
+                if (seen.add(r.toString())) { targets.add(r); }
+            }
+        }
         o.add("targets", targets);
         return o;
     }

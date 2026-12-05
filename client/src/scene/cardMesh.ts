@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { OVERLAY_LAYER } from './stage';
 import type { CardState } from '../protocol';
 import { CANVAS_FONT, cardBackTexture, cardFaceTexture, roundRect } from './textures';
+import { CardStatus, type StatusContext } from './cardStatus';
 
 /** Card size at scale 1 in table units (Arena's creature row of 47 fits ~13 cards at 1.2×). */
 export const CARD_W = 2.5;
@@ -47,6 +48,8 @@ const GLOW_GEO = new THREE.PlaneGeometry(CARD_W * 1.3, CARD_H * 1.21);
  * typeface has loaded.
  */
 const TOKEN_TAG_W = CARD_W * 0.66;
+/** the bottom badge's height (P/T, counters, keyword icons) */
+const BADGE_H = CARD_W * 0.92 * (96 / 256);
 /** the P/T (or loyalty) box at the bottom right of the badge canvas (256×96): a third larger than its first 92×66 */
 const PT_BOX = { x: 129, y: 4, w: 123, h: 88, cx: 190.5, baseline: 68, font: 53 };
 const TOKEN_TAG_H = TOKEN_TAG_W * (52 / 160);
@@ -180,10 +183,11 @@ const HIGHLIGHT_COLORS: Record<Highlight, THREE.Color> = {
 const HOVER_COLOR = new THREE.Color('#fff4dc').multiplyScalar(0.7);
 
 /** Shared GLSL that eats the card away along noise with a glowing rim (death, exile). */
-function addDissolve(mat: THREE.MeshStandardMaterial, uniforms: { uDissolve: { value: number }; uEdge: { value: THREE.Color } }): void {
+function addDissolve(mat: THREE.MeshStandardMaterial, uniforms: { uDissolve: { value: number }; uEdge: { value: THREE.Color }; uPhase: { value: number } }): void {
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uDissolve = uniforms.uDissolve;
     shader.uniforms.uEdge = uniforms.uEdge;
+    shader.uniforms.uPhase = uniforms.uPhase;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vDUv;')
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvDUv = uv;');
@@ -191,7 +195,7 @@ function addDissolve(mat: THREE.MeshStandardMaterial, uniforms: { uDissolve: { v
       .replace(
         '#include <common>',
         `#include <common>
-         uniform float uDissolve; uniform vec3 uEdge; varying vec2 vDUv;
+         uniform float uDissolve; uniform vec3 uEdge; uniform float uPhase; varying vec2 vDUv;
          float dHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
          float dNoise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f*f*(3.0-2.0*f);
            return mix(mix(dHash(i), dHash(i+vec2(1,0)), u.x), mix(dHash(i+vec2(0,1)), dHash(i+vec2(1,1)), u.x), u.y); }`,
@@ -203,6 +207,14 @@ function addDissolve(mat: THREE.MeshStandardMaterial, uniforms: { uDissolve: { v
          float edge = dn - uDissolve * 1.15;
          if (uDissolve > 0.0 && edge < 0.0) discard;
          totalEmissiveRadiance += uEdge * smoothstep(0.08, 0.0, edge) * step(0.001, uDissolve) * 4.0;`,
+      )
+      // phased out: 70% desaturated, at 30% opacity
+      .replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+         float pg = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+         gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(pg), 0.7 * uPhase);
+         gl_FragColor.a *= mix(1.0, 0.3, uPhase);`,
       );
   };
 }
@@ -260,6 +272,8 @@ export class CardObject {
   /** Idle hover for flyers, under body so it never fights the strike and wobble tweens. */
   private readonly lift = new THREE.Group();
   private hoverH = 0;
+  /** a flyer brought down to the table (the meadow's vines dragging it under): it stops floating, quickly */
+  grounded = false;
   onTable = false;
   readonly id: number;
   state: CardState;
@@ -283,7 +297,16 @@ export class CardObject {
   private readonly speedDims: THREE.Mesh[];
   private readonly badgeCanvas = document.createElement('canvas');
   private readonly badgeTex: THREE.CanvasTexture;
-  private readonly dissolve = { uDissolve: { value: 0 }, uEdge: { value: new THREE.Color('#ff7a2a') } };
+  private readonly dissolve = { uDissolve: { value: 0 }, uEdge: { value: new THREE.Color('#ff7a2a') }, uPhase: { value: 0 } };
+  /** goad, frost, shields, phasing and the rest (see cardStatus) */
+  private readonly status = new CardStatus();
+  /** who's who at the table, for the status labels (set by the table) */
+  statusContext: StatusContext = { playerName: (id) => `P${id + 1}`, goadAway: () => null };
+  /** an attachment showing above its host: the badge (counters, P/T) moves up into the strip that shows */
+  private badgeTop = false;
+  /** an attachment of a flyer floats with it (set by the table), rather than lying hidden under it */
+  floatWith: CardObject | null = null;
+  private phase = 0;
   private faceKey = '';
   /** the foil sheen over the face, made the first time the card shows as foil */
   private foil: THREE.Mesh | null = null;
@@ -328,10 +351,11 @@ export class CardObject {
     this.badgeTex = new THREE.CanvasTexture(this.badgeCanvas);
     this.badgeTex.colorSpace = THREE.SRGBColorSpace;
     this.badge = new THREE.Mesh(
-      new THREE.PlaneGeometry(CARD_W * 0.92, CARD_W * 0.92 * (96 / 256)),
+      new THREE.PlaneGeometry(CARD_W * 0.92, BADGE_H),
       new THREE.MeshBasicMaterial({ map: this.badgeTex, transparent: true, depthWrite: false }),
     );
-    this.badge.position.set(0, -CARD_H / 2 + 0.25, 0.02);
+    // above the status overlays and labels (cardStatus), so P/T and counters always read
+    this.badge.position.set(0, -CARD_H / 2 + 0.25, 0.05);
     this.badge.visible = false;
 
     // straddles the top edge, above the name bar rather than over it
@@ -354,7 +378,7 @@ export class CardObject {
       return m;
     });
 
-    this.lift.add(this.glow, this.edge, this.front, this.back, this.badge, this.tokenTag, this.speedMark, ...this.speedDims);
+    this.lift.add(this.glow, this.edge, this.front, this.back, this.badge, this.tokenTag, this.speedMark, ...this.speedDims, this.status.group);
     this.body.add(this.lift);
     this.root.add(this.body);
     this.root.rotation.order = 'YXZ';
@@ -387,6 +411,24 @@ export class CardObject {
     this.drawBadge();
     this.tokenTag.visible = !!state.token && state.zone === 'Battlefield' && state.visible;
     this.showFoil(key !== 'back' ? state.foil : undefined);
+    this.status.sync(state, this.onTable, this.statusContext);
+  }
+
+  /** Re-reads the status labels' context (a player's name, where the goader sits) without a new state. */
+  refreshStatus(): void {
+    this.status.sync(this.state, this.onTable, this.statusContext);
+  }
+
+  /** whether a shield counter's bubble is up */
+  get shielded(): boolean {
+    return this.status.shielded;
+  }
+
+  /** An attachment peeking out above its host shows its badge in that strip, under its name bar. */
+  setBadgeTop(on: boolean): void {
+    if (on === this.badgeTop) return;
+    this.badgeTop = on;
+    this.badge.position.y = on ? CARD_H / 2 - 0.42 - BADGE_H / 2 : -CARD_H / 2 + 0.25;
   }
 
   private showFoil(kind: 'foil' | 'etched' | undefined): void {
@@ -424,52 +466,106 @@ export class CardObject {
   /** P/T, loyalty, damage and counters, drawn along the bottom of battlefield cards. */
   private drawBadge(): void {
     const s = this.state;
-    const onField = s.zone === 'Battlefield' && s.visible;
+    // a face-down permanent still shows its public P/T (a 2/2) and counters
+    const faceDownPT = s.zone === 'Battlefield' && (s.faceDown || !s.visible) ? s.faceDownPT : undefined;
+    const onField = s.zone === 'Battlefield' && (s.visible || !!faceDownPT);
     const counters = Object.entries(s.counters ?? {}).filter(([, n]) => n > 0);
-    const showPT = s.creature && s.power !== undefined;
-    const pt = showPT ? `${s.power}/${(s.toughness ?? 0) - (s.damage ?? 0)}` : '';
+    const showPT = !!faceDownPT || (s.creature && s.power !== undefined);
+    const pt = faceDownPT ?? (showPT ? `${s.power}/${(s.toughness ?? 0) - (s.damage ?? 0)}` : '');
     // which way each stat moved from its base: counters, anthems, pumps, -X/-X effects
-    const dp = showPT && s.basePower !== undefined ? s.power! - s.basePower : 0;
-    const dt = showPT && s.baseToughness !== undefined ? (s.toughness ?? 0) - s.baseToughness : 0;
-    const loyalty = s.planeswalker ? String(s.loyalty ?? '') : '';
-    const icons = onField ? keywordIcons(s) : [];
-    const key = `${onField}|${pt}|${dp},${dt}|${loyalty}|${s.damage}|${counters.map(([k, n]) => k + n).join(',')}|${icons.map((i) => i.glyph).join('')}`;
+    const dp = !faceDownPT && showPT && s.basePower !== undefined ? s.power! - s.basePower : 0;
+    const dt = !faceDownPT && showPT && s.baseToughness !== undefined ? (s.toughness ?? 0) - s.baseToughness : 0;
+    const loyalty = s.planeswalker && !faceDownPT ? String(s.loyalty ?? '') : '';
+    // counters sorted into what each looks like: +1/+1 and -1/-1 netted into one pill, keyword counters as ringed
+    // icons, stun as an ice-lock pill, shields as the bubble round the card (a pill only when there are several)
+    let netP = 0;
+    let netT = 0;
+    let stun = 0;
+    const keywordCounters = new Set<string>();
+    const others: [string, number][] = [];
+    for (const [k, n] of counters) {
+      const v = ptCounter(k);
+      if (v) {
+        netP += v[0] * n;
+        netT += v[1] * n;
+      } else if (k.toLowerCase() === 'stun') stun += n;
+      else if (k.toLowerCase() === 'shield') {
+        if (n > 1) others.push([k, n]);
+      } else if (KEYWORD_ICONS[k] || k === 'Flying') keywordCounters.add(k);
+      else others.push([k, n]);
+    }
+    const icons = onField && !faceDownPT ? keywordIcons(s, keywordCounters) : [];
+    const key = `${onField}|${pt}|${dp},${dt}|${loyalty}|${s.damage}|${counters.map(([k, n]) => k + n).join(',')}|${icons.map((i) => i.glyph + (i.ring ? 'o' : '')).join('')}`;
     if (key === this.badgeKey) return;
     this.badgeKey = key;
-    this.badge.visible = onField && (pt !== '' || loyalty !== '' || counters.length > 0 || icons.length > 0);
+    const anyCounters = netP !== 0 || netT !== 0 || stun > 0 || others.length > 0;
+    this.badge.visible = onField && (pt !== '' || loyalty !== '' || anyCounters || icons.length > 0);
     if (!this.badge.visible) return;
 
     const g = this.badgeCanvas.getContext('2d')!;
     g.clearRect(0, 0, 256, 96);
-    // keyword icons sit just left of the P/T box, newest-relevant first
+    // keyword icons sit just left of the P/T box, newest-relevant first (a ring round those from counters); with
+    // counter pills too, the icons go in a smaller row above them and the pills get the whole width
+    const twoRows = icons.length > 0 && anyCounters;
+    const r = twoRows ? 13 : 17;
+    const iconY = twoRows ? 14 : 51;
     let left = 125;
-    for (const icon of icons.slice(0, 4)) {
-      left -= 38;
+    let iconX = 4;
+    for (const icon of icons.slice(0, twoRows ? 3 : 4)) {
+      let cx: number;
+      if (twoRows) {
+        cx = iconX + r;
+        iconX += r * 2 + 6;
+      } else {
+        left -= 38;
+        cx = left + 17;
+      }
       g.beginPath();
-      g.arc(left + 17, 51, 17, 0, Math.PI * 2);
+      g.arc(cx, iconY, r, 0, Math.PI * 2);
       g.fillStyle = icon.bg;
       g.fill();
       g.lineWidth = 3;
       g.strokeStyle = 'rgba(0,0,0,0.55)';
       g.stroke();
+      if (icon.ring) {
+        g.beginPath();
+        g.arc(cx, iconY, r + 3, 0, Math.PI * 2);
+        g.lineWidth = 3;
+        g.strokeStyle = '#fff4c8';
+        g.stroke();
+      }
       g.fillStyle = icon.fg;
-      g.font = `800 ${icon.glyph.length > 2 ? 12 : icon.glyph.length > 1 ? 15 : 21}px ${CANVAS_FONT}`;
+      const fs = (icon.glyph.length > 2 ? 12 : icon.glyph.length > 1 ? 15 : 21) * (r / 17);
+      g.font = `800 ${fs}px ${CANVAS_FONT}`;
       g.textAlign = 'center';
-      g.fillText(icon.glyph, left + 17, 58);
+      g.fillText(icon.glyph, cx, iconY + fs * 0.33);
       g.textAlign = 'left';
     }
-    if (counters.length) {
-      const label = counters.map(([k, n]) => (n > 1 ? `${prettyCounter(k)} ×${n}` : prettyCounter(k))).join('  ');
+    // pills, left to right, in what room the icons leave
+    let x = 4;
+    const pillY = twoRows ? 33 : 30;
+    const pillH = twoRows ? 47 : 50;
+    const pillAt = (label: string, bg: string, fg: string) => {
+      const room = left - 6 - x;
+      if (room < 30) return;
       g.font = `700 26px ${CANVAS_FONT}`;
-      const w = Math.min(Math.max(40, left - 8), g.measureText(label).width + 22);
-      // P/T counters take the colour of the way they push the creature
-      const tone = counterTone(counters);
-      // saturated: the table's lighting greys out dark tints
-      g.fillStyle = tone === 'up' ? '#1e9a46' : tone === 'down' ? '#c42a1e' : 'rgba(20,16,30,0.86)';
-      roundRect(g, 4, 30, w, 50, 14);
+      const w = Math.min(room, g.measureText(label).width + 22);
+      g.fillStyle = bg;
+      roundRect(g, x, pillY, w, pillH, 14);
       g.fill();
-      g.fillStyle = tone ? '#ffffff' : '#e8dcff';
-      g.fillText(label, 15, 64, w - 22);
+      g.fillStyle = fg;
+      g.fillText(label, x + 11, pillY + pillH / 2 + 9, w - 22);
+      x += w + 5;
+    };
+    if (netP !== 0 || netT !== 0) {
+      const sign = (n: number) => (n < 0 ? `−${-n}` : `+${n}`);
+      const up = netP + netT > 0;
+      // saturated: the table's lighting greys out dark tints
+      pillAt(`${sign(netP)}/${sign(netT)}`, up ? '#1e9a46' : '#c42a1e', '#ffffff');
+    }
+    if (stun > 0) pillAt(`🔒 Stun${stun > 1 ? ` ×${stun}` : ''}`, '#7fc4f0', '#06233a');
+    if (others.length) {
+      pillAt(others.map(([k, n]) => (n > 1 ? `${prettyCounter(k)} ×${n}` : prettyCounter(k))).join('  '), 'rgba(20,16,30,0.86)', '#e8dcff');
     }
     if (pt) {
       const damaged = (s.damage ?? 0) > 0;
@@ -520,7 +616,9 @@ export class CardObject {
    * printed card at its true colours, untouched by lighting or tone mapping.
    */
   setSpace(onTable: boolean): void {
+    const was = this.onTable;
     this.onTable = onTable;
+    if (was !== onTable) this.status.sync(this.state, onTable, this.statusContext);
     for (const m of [this.front, this.back, this.edge]) m.castShadow = onTable;
     // screen-space cards draw in the overlay pass, after bloom/tone mapping, so their art keeps its true colour
     for (const m of [this.front, this.back, this.edge, this.badge, this.tokenTag, ...(this.mustTag ? [this.mustTag] : []), ...(this.foil ? [this.foil] : []), this.speedMark, ...this.speedDims]) m.layers.set(onTable ? 0 : OVERLAY_LAYER);
@@ -570,6 +668,24 @@ export class CardObject {
 
   tick(dt: number): void {
     this.time += dt;
+    this.status.setFlash(this.hovered || this.highlight === 'target');
+    if (this.state.goadedBy?.length) this.status.aimGoad(this.statusContext);
+    this.status.tick(dt);
+    // phased out: faded, greyed and lifted a little off the mat (eased in and out)
+    const phaseTarget = this.state.phasedOut && this.state.zone === 'Battlefield' ? 1 : 0;
+    if (this.phase !== phaseTarget) {
+      this.phase += (phaseTarget - this.phase) * Math.min(1, dt * 5);
+      if (Math.abs(this.phase - phaseTarget) < 0.01) this.phase = phaseTarget;
+      this.dissolve.uPhase.value = this.phase;
+      const see = this.phase > 0;
+      for (const mat of [this.frontMat, this.backMat]) {
+        if (mat.transparent !== see) {
+          mat.transparent = see;
+          mat.needsUpdate = true;
+        }
+      }
+      this.edge.visible = this.phase < 0.5;
+    }
     if (this.foil?.visible) {
       const u = (this.foil.material as THREE.ShaderMaterial).uniforms;
       u.uTime.value += dt;
@@ -606,15 +722,24 @@ export class CardObject {
     // flyers float above the battlefield with a slow bob and sway (lower while tapped)
     const s = this.state;
     const flying = !!s.flying && s.zone === 'Battlefield' && s.visible && this.onTable;
-    const want = flying ? (s.tapped ? 1.0 : 2.2) : 0;
-    this.hoverH += (want - this.hoverH) * Math.min(1, dt * 3);
+    const host = this.floatWith;
+    if (host && host.hoverH > 0.002 && s.zone === 'Battlefield' && this.onTable) {
+      // a flyer's attachment rides along, a hair below it
+      this.hoverH = host.hoverH;
+      this.lift.position.copy(host.lift.position);
+      this.lift.position.z += this.phase * 0.45 - 0.02;
+      this.lift.rotation.copy(host.lift.rotation);
+      return;
+    }
+    const want = flying && !this.grounded ? (s.tapped ? 1.0 : 2.2) : 0;
+    this.hoverH += (want - this.hoverH) * Math.min(1, dt * (this.grounded ? 9 : 3));
     if (this.hoverH > 0.002) {
       const k = this.hoverH;
-      this.lift.position.z = k + Math.sin(this.time * 1.7) * 0.11 * k;
+      this.lift.position.z = k + Math.sin(this.time * 1.7) * 0.11 * k + this.phase * 0.45;
       this.lift.rotation.x = Math.sin(this.time * 1.1 + 0.6) * 0.045 * k;
       this.lift.rotation.y = Math.cos(this.time * 0.9) * 0.05 * k;
-    } else if (this.lift.position.z !== 0) {
-      this.lift.position.set(0, 0, 0);
+    } else if (this.lift.position.z !== this.phase * 0.45) {
+      this.lift.position.set(0, 0, this.phase * 0.45);
       this.lift.rotation.set(0, 0, 0);
     }
   }
@@ -629,6 +754,7 @@ export class CardObject {
     this.backMat.dispose();
     this.glowMat.dispose();
     this.badgeTex.dispose();
+    this.status.dispose();
     // the tag's texture and shape are shared by every token
     (this.tokenTag.material as THREE.Material).dispose();
     (this.mustTag?.material as THREE.Material | undefined)?.dispose();
@@ -651,12 +777,6 @@ function ptCounter(k: string): [number, number] | null {
   return [v(m[1], m[2]), v(m[3], m[4])];
 }
 
-/** Whether a card's P/T counters push it up, down, or neither/both. */
-function counterTone(counters: [string, number][]): 'up' | 'down' | '' {
-  const signs = new Set(counters.map(([k]) => ptCounter(k)).filter((c): c is [number, number] => !!c).map(([p, t]) => Math.sign(p + t)).filter((v) => v !== 0));
-  return signs.size !== 1 ? '' : signs.has(1) ? 'up' : 'down';
-}
-
 function prettyCounter(k: string): string {
   const pt = ptCounter(k);
   if (pt) return pt.map((n) => (n < 0 ? `−${-n}` : `+${n}`)).join('/');
@@ -668,6 +788,8 @@ interface KeywordIcon {
   glyph: string;
   bg: string;
   fg: string;
+  /** it comes from a counter */
+  ring?: boolean;
 }
 
 const KEYWORD_ICONS: Record<string, KeywordIcon> = {
@@ -694,10 +816,19 @@ const KEYWORD_ICONS: Record<string, KeywordIcon> = {
   Prepared: { glyph: '✦', bg: '#7a3fd0', fg: '#f3e6ff' },
 };
 
-/** Small badges for keywords, and a red no-entry mark on a creature that can't block. */
-function keywordIcons(s: CardState): KeywordIcon[] {
+/**
+ * Small badges for keywords, and a red no-entry mark on a creature that can't block. A keyword it has from a
+ * counter (a flying counter, a lifelink counter) wears a ring, and shows even where the keyword alone wouldn't
+ * (flying shows by the card floating).
+ */
+function keywordIcons(s: CardState, fromCounters: Set<string> = new Set()): KeywordIcon[] {
   const out: KeywordIcon[] = [];
-  if (s.cantBlock && !(s.keywords ?? []).includes('Defender')) out.push({ glyph: '⊘', bg: '#c0281c', fg: '#fff' });
-  for (const k of s.keywords ?? []) if (KEYWORD_ICONS[k]) out.push(KEYWORD_ICONS[k]);
+  if (s.cantBlock && !(s.keywords ?? []).includes('Defender') && !s.suspected) out.push({ glyph: '⊘', bg: '#c0281c', fg: '#fff' });
+  for (const k of fromCounters) {
+    const icon = KEYWORD_ICONS[k] ?? (k === 'Flying' ? FLYING_ICON : null);
+    if (icon) out.push({ ...icon, ring: true });
+  }
+  for (const k of s.keywords ?? []) if (KEYWORD_ICONS[k] && !fromCounters.has(k)) out.push(KEYWORD_ICONS[k]);
   return out;
 }
+const FLYING_ICON: KeywordIcon = { glyph: '⇑', bg: '#5aa2d8', fg: '#fff' };

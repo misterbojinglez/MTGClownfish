@@ -2,9 +2,11 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import type { CardState, GameEvent, GameState, Prompt, Ref, Selection, StackItem, UpdateMsg, ZoneName } from '../protocol';
 import { CARD_H, CARD_W, CardObject, type Highlight } from '../scene/cardMesh';
-import { avatarAnchor, computeLayout, libraryAnchor, libraryHeight, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, tableMats, type Placement, stackKey } from '../scene/layout';
+import { attachmentHasBadge, avatarAnchor, computeLayout, DUEL_CIRCLE, libraryAnchor, libraryHeight, matCentres, matIdentities, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, seating, tableMats, type Placement, stackKey } from '../scene/layout';
 import { Arrows, colorFor, floatText, Fx, type LinkMark } from '../scene/fx';
 import { CommandAura } from '../scene/commandAura';
+import { tickStatus, type StatusContext } from '../scene/cardStatus';
+import { MonarchDust } from '../scene/monarchDust';
 import { GhostSkulls } from '../scene/ghostSkull';
 import { Magic } from '../scene/magic';
 import { SPOT_POS, SPOT_SCALE, Spotlight } from '../scene/spotlight';
@@ -33,6 +35,14 @@ const MOVE_TIME: Record<string, number> = {
   'Battlefield>Command': 0.6,
 };
 const DEFAULT_MOVE = 0.8;
+/** how long a table of three or four takes to close up into a duel once only two are left (s) */
+const RESEAT_SECONDS = 2.8;
+/** the pause between the last defeat settling and the table closing up (ms) */
+const RESEAT_PAUSE_MS = 700;
+/** in the meadow, a lost player's card higher than this off the table is in the air: it fades rather than being seized */
+const LOST_RESTING_Y = 1.5;
+/** how long a lost player's flyers take to come down before the brambles seize them (ms) */
+const LANDING_MS = 450;
 
 /** Zones we draw; a card reported in one of these but not yet listed there is mid-move. */
 const IN_TRANSIT_ZONES = new Set<string>(['Stack', 'Battlefield', 'Hand', 'Graveyard', 'Exile', 'Command']);
@@ -92,6 +102,16 @@ export class Table {
   private readonly buried = new Map<number, Promise<void>>();
   /** collapses still playing (the game-over screen waits for them) */
   private readonly collapsing = new Set<Promise<void>>();
+  /** this game has closed up into a duel (or never will again): see reseat */
+  private reseatDone = false;
+  /** the reseat under way, stopped if a new game begins in the middle of it */
+  private reseatTween: gsap.core.Tween | null = null;
+  /** counts the games this table has been reset for */
+  private games = 0;
+  /** the table is closing up into a duel, over this many seconds (the camera goes with it) */
+  onReseat: ((seconds: number) => number) | null = null;
+  /** the table is a duel now */
+  onReseated: (() => void) | null = null;
   private readonly arrows: Arrows;
   /** the arrow drawn while dragging an attacker or blocker toward its target */
   private readonly aimArrows: Arrows;
@@ -99,6 +119,8 @@ export class Table {
   private readonly commandAura: CommandAura;
   /** the little ghosts of creatures killed by a spell or effect */
   private readonly ghosts: GhostSkulls;
+  /** golden dust over the monarch's mat */
+  private readonly monarchDust: MonarchDust;
   /** creatures killed by a spell or effect in the update being played, with the colours of what killed them */
   private slain = new Map<number, string>();
   private aimCard: number | null = null;
@@ -128,7 +150,9 @@ export class Table {
     this.aimArrows = new Arrows(stage);
     this.commandAura = new CommandAura(stage);
     this.ghosts = new GhostSkulls(stage);
+    this.monarchDust = new MonarchDust(stage);
     stage.onTick((dt) => {
+      tickStatus(dt);
       for (const c of this.cards.values()) c.tick(dt);
       this.followBadges();
       this.syncCommandAura();
@@ -136,6 +160,7 @@ export class Table {
   }
 
   reset(): void {
+    this.monarchDust.setMat(null);
     for (const t of this.topLeaving.values()) window.clearTimeout(t);
     this.topLeaving.clear();
     for (const c of this.cards.values()) c.dispose();
@@ -149,6 +174,12 @@ export class Table {
     this.ghosts.clear();
     this.sunk.clear();
     this.buried.clear();
+    this.games++;
+    this.reseatTween?.kill();
+    this.reseatTween = null;
+    seating.out.clear();
+    seating.morph = null;
+    this.reseatDone = false;
     for (const m of this.libraries.values()) m.removeFromParent();
     this.libraries.clear();
     this.state = null;
@@ -189,6 +220,11 @@ export class Table {
     this.prompt = msg.prompt;
     this.selection = msg.selection;
 
+    // joining a game of three or four already down to two: it's a duel from the start (the lost have no seats)
+    if (!prev && this.duelDue(state)) {
+      this.reseatDone = true;
+      for (const p of state.players) if (p.lost) seating.out.add(p.id);
+    }
     // a player who has just lost: their mat collapses into magma (a scar already, if it happened before we joined)
     const losses: Promise<void>[] = [];
     for (const p of state.players) {
@@ -207,18 +243,35 @@ export class Table {
       if (!obj) {
         obj = new CardObject(c);
         this.cards.set(id, obj);
+        obj.statusContext = this.statusContextFor(obj);
+        obj.refreshStatus();
         const top = c.zone === 'Library';
         if (this.spawn(obj, c, prev) && !top) fromLibrary.add(id);
         if (top && prev) void this.turnOver(obj, true);
       } else {
         const was = obj.state;
+        const hadShield = obj.shielded;
         obj.update(c);
+        // a shield counter used up: its bubble shatters
+        if (hadShield && !obj.shielded && was.zone === 'Battlefield' && c.zone === 'Battlefield') this.fx.shatter(obj.root.getWorldPosition(new THREE.Vector3()), obj.root.scale.x);
         if (was.zone === 'Battlefield' && c.zone === 'Battlefield' && was.state !== c.state && was.name !== c.name) this.transform(obj);
       }
     }
 
+    // an attachment shows above its host: its badge (counters, P/T) moves up into the strip that shows
+    for (const id of visibleIds) {
+      const c = cards[id];
+      const host = c?.attachedTo != null && c.attachedTo !== id ? cards[c.attachedTo] : undefined;
+      const obj = this.cards.get(id);
+      obj?.setBadgeTop(c?.zone === 'Battlefield' && host?.zone === 'Battlefield' && attachmentHasBadge(c));
+      if (obj) obj.floatWith = c?.zone === 'Battlefield' && host?.zone === 'Battlefield' && host.flying ? (this.cards.get(host.id) ?? null) : null;
+    }
     this.layout = computeLayout(state, this.localId, this.layoutOpts());
     this.updateLibraries(state);
+    // the monarch's mat glitters (tableMats goes seat by seat, as seatsFor does)
+    const seatOrder = seatsFor(state, this.localId);
+    const crowned = seatOrder.findIndex((st) => st.player.monarch && !st.player.lost);
+    this.monarchDust.setMat(crowned >= 0 ? (tableMats(state, this.localId)[crowned] ?? null) : null);
     this.updateHandZones();
 
     const tasks: Promise<void>[] = [...losses];
@@ -287,6 +340,147 @@ export class Table {
     this.refreshArrows();
     this.refreshSpeedMarks(state);
     await Promise.all(tasks);
+    await this.reseatIfDue();
+  }
+
+  // ---- down to two: the table closes up into a duel ---------------------------------------------------
+
+  /** A game that began with three or four, down to you and one other, still going, not yet a duel. */
+  private duelDue(state: GameState): boolean {
+    if (this.reseatDone || state.gameOver || state.players.length <= 2) return false;
+    const left = state.players.filter((p) => !p.lost);
+    return left.length === 2 && left.some((p) => p.id === this.localId);
+  }
+
+  /** Once the last defeat has played out and settled a moment, close the table up into a duel (reseat). */
+  private async reseatIfDue(): Promise<void> {
+    if (!this.state || !this.duelDue(this.state)) return;
+    await Promise.all([...this.collapsing]);
+    await new Promise((r) => setTimeout(r, RESEAT_PAUSE_MS / this.timeScale));
+    const state = this.state;
+    if (!state || !this.duelDue(state)) return;
+    this.reseatDone = true;
+    await this.reseat(state);
+  }
+
+  /**
+   * The table closes up into a duel. The two left turn and slide from where they sat into the duel's seats (one at
+   * your side swings round to face you; one across draws in) and everything of theirs comes along, cards, piles,
+   * plates and all, every frame; their mats travel and reshape into the duel's two; the lost players' mats shrink
+   * away and what marks their defeat heals over (the ritual's scar closes, the meadow's grave sinks and its crows
+   * fly off; the shoals' mats just go under), their plates fade; the camera glides to the duel's view, and the
+   * long grass parts round the mats as they come. All on one ease, so it reads as one movement.
+   */
+  private async reseat(state: GameState): Promise<void> {
+    const seconds = RESEAT_SECONDS / this.timeScale;
+    const game = this.games;
+    const before = seatsFor(state, this.localId);
+    const survivors = new Set(state.players.filter((p) => !p.lost).map((p) => p.id));
+    const leaving = new Set(state.players.filter((p) => p.lost).map((p) => p.id));
+    const fromMats = this.stage.tableMatsShown();
+    if (fromMats.length !== before.length) fromMats.splice(0, fromMats.length, ...tableMats(state, this.localId));
+    const duelState: GameState = { ...state, players: state.players.filter((p) => survivors.has(p.id)) };
+    const duelSeats = seatsFor(duelState, this.localId);
+    const duelMats = tableMats(duelState, this.localId);
+    // each mat, in today's order, to where it ends up: a survivor's to its duel mat, a lost player's shrinking
+    // away into its own middle
+    const toMats = before.map((seat, i) => {
+      const k = duelSeats.findIndex((d) => d.player.id === seat.player.id);
+      if (k >= 0) return duelMats[k];
+      const m = fromMats[i];
+      const cx = (m.x + m.z) / 2;
+      const cz = (m.y + m.w) / 2;
+      return new THREE.Vector4(cx, cz, cx, cz);
+    });
+    const fromCircle = this.stage.tableCircle();
+    const env = this.stage.environment();
+    const remnants = before.flatMap((seat, i) => {
+      if (!leaving.has(seat.player.id)) return [];
+      if (env === 'ritual') return [this.collapse.close(fromMats[i], seconds * 0.85)];
+      if (env === 'meadow') return [this.vines.lowerGrave(fromMats[i], seconds * 0.7)];
+      return [];
+    });
+    // nothing on the table mid-tween: from here every frame puts each card where its seat has got to
+    for (const obj of this.cards.values()) {
+      if (obj.root.parent !== this.stage.scene || this.flying.has(obj.id)) continue;
+      gsap.killTweensOf(obj.root.position);
+      gsap.killTweensOf(obj.root.scale);
+      gsap.killTweensOf(obj.root.quaternion);
+    }
+    // the camera may want a moment to come back to the whole table first
+    const lead = this.onReseat?.(seconds) ?? 0;
+    if (lead > 0) await new Promise((r) => setTimeout(r, lead * 1000));
+    // a new game began meanwhile
+    if (this.games !== game) return;
+    seating.morph = { t: 0, survivors, leaving };
+    const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
+    const st = { t: 0 };
+    const finished = await new Promise<boolean>((resolve) => {
+      this.reseatTween = gsap.to(st, {
+        t: 1,
+        duration: seconds,
+        ease: 'power2.inOut',
+        onInterrupt: () => resolve(false),
+        onUpdate: () => {
+          const t = st.t;
+          if (seating.morph) seating.morph.t = t;
+          // a survivor's mat rides with its seat (its middle swinging round with the cards on it) and reshapes from
+          // the seat's old proportions to the duel's on the way; a lost player's shrinks into its own middle
+          const centres = matCentres(this.state ?? state, this.localId);
+          const mats = fromMats.map((m, i) => {
+            const to = toMats[i];
+            if (!survivors.has(before[i].player.id)) return new THREE.Vector4(lerp(m.x, to.x, t), lerp(m.y, to.y, t), lerp(m.z, to.z, t), lerp(m.w, to.w, t));
+            const c = centres[i];
+            const hw = lerp(m.z - m.x, to.z - to.x, t) / 2;
+            const hd = lerp(m.w - m.y, to.w - to.y, t) / 2;
+            return new THREE.Vector4(c.x - hw, c.z - hd, c.x + hw, c.z + hd);
+          });
+          this.stage.setTableShape(mats, { x: lerp(fromCircle.x, DUEL_CIRCLE.x, t), z: lerp(fromCircle.z, DUEL_CIRCLE.z, t), r: lerp(fromCircle.r, DUEL_CIRCLE.r, t) });
+          this.followSeats(state);
+        },
+        onComplete: () => resolve(true),
+      });
+    });
+    this.reseatTween = null;
+    if (!finished) return;
+    await Promise.all(remnants);
+    if (this.games !== game || !this.state) return;
+
+    // a duel: the lost have no seats now, and what's left is laid out the duel's way (an opponent's hand up at
+    // the top of the screen, as in any duel)
+    const lost = this.stage.matLost();
+    seating.morph = null;
+    for (const id of leaving) seating.out.add(id);
+    const now = this.state ?? state;
+    const order = seatsFor(now, this.localId);
+    this.stage.setMatLostAll(order.map((seat) => lost[before.findIndex((b) => b.player.id === seat.player.id)] ?? 0));
+    this.stage.setTableLayout(tableMats(now, this.localId), DUEL_CIRCLE);
+    this.stage.setMatColors(matIdentities(now, this.localId));
+    this.layout = computeLayout(now, this.localId, this.layoutOpts());
+    for (const [id, obj] of this.cards) {
+      const p = this.layout.get(id);
+      if (p && !this.flying.has(id)) this.settle(obj, p, 0.6);
+    }
+    this.updateLibraries(now);
+    this.updateHandZones();
+    this.refreshArrows();
+    this.onReseated?.();
+  }
+
+  /** Mid-reseat: every card on the table, and every library, where its seat has got to this frame. */
+  private followSeats(state: GameState): void {
+    const now = this.state ?? state;
+    this.layout = computeLayout(now, this.localId, this.layoutOpts());
+    for (const [id, obj] of this.cards) {
+      const p = this.layout.get(id);
+      if (!p || p.space !== 'table' || obj.root.parent !== this.stage.scene) continue;
+      if (this.flying.has(id) || this.buried.has(id) || this.tucked.has(id)) continue;
+      obj.root.position.copy(p.pos);
+      obj.root.quaternion.setFromEuler(p.rot);
+      obj.root.scale.setScalar(p.scale);
+    }
+    this.updateLibraries(now);
+    this.refreshArrows();
   }
 
   /**
@@ -663,23 +857,49 @@ export class Table {
    * once the board has gone the grass grows back over their clearing.
    */
   private overgrown(pid: number, state: GameState): Promise<void> {
-    const targets: VineTarget[] = [];
-    const objs: CardObject[] = [];
+    // The brambles arch over what they seize, as high as it stands, so only what rests on the table is seized: a
+    // card caught in the air (flying between zones as the loss lands, or held up anywhere off the table) once
+    // drew an arch reaching up to the camera. Those fade away where they are instead. Flyers come down to the
+    // table first, so the brambles bind them on the ground rather than arching over their hover.
+    const seized: CardObject[] = [];
+    const faded: Promise<void>[] = [];
+    let landing = false;
     for (const obj of this.cards.values()) {
       const s = obj.state;
       if ((s.owner !== pid && s.controller !== pid) || obj.root.parent !== this.stage.scene || this.buried.has(obj.id)) continue;
-      objs.push(obj);
-      targets.push({ obj: obj.root, wobble: obj.body, consume: (v) => obj.setDissolve(v, '#8fd050') });
+      const aloft = this.flying.has(obj.id) || this.tucked.has(obj.id) || obj.root.position.y > LOST_RESTING_Y;
+      if (aloft) {
+        const fade = this.fadeAway(obj, 0);
+        this.buried.set(obj.id, fade);
+        faded.push(fade);
+        continue;
+      }
+      if (s.flying && s.zone === 'Battlefield') landing = true;
+      obj.grounded = true;
+      seized.push(obj);
     }
-    const lib = this.libraries.get(pid);
-    if (lib?.visible) targets.push({ obj: lib });
-    const gone = this.vines.play(targets, this.matOf(pid, state));
-    objs.forEach((obj, i) => this.buried.set(obj.id, gone[i]));
+    // each seized card's going under, settled once the brambles have it
+    const settles = seized.map(() => {
+      let settle!: () => void;
+      const p = new Promise<void>((resolve) => (settle = resolve));
+      return { p, settle };
+    });
+    seized.forEach((obj, i) => this.buried.set(obj.id, settles[i].p));
+    const gone = new Promise<void>((resolve) => {
+      setTimeout(() => {
+        const targets: VineTarget[] = seized.map((obj) => ({ obj: obj.root, wobble: obj.body, consume: (v) => obj.setDissolve(v, '#8fd050') }));
+        const lib = this.libraries.get(pid);
+        if (lib?.visible) targets.push({ obj: lib });
+        const each = this.vines.play(targets, this.matOf(pid, state));
+        seized.forEach((_, i) => void (each[i] ?? Promise.resolve()).then(settles[i].settle));
+        void Promise.all(each).then(() => resolve());
+      }, landing ? LANDING_MS : 0);
+    });
     // the grass grows back round the grave as the board goes under
     const regrown = new Promise<void>((resolve) => {
-      setTimeout(() => void this.lostMat(pid, state, true).then(resolve), 2400);
+      setTimeout(() => void this.lostMat(pid, state, true).then(resolve), 2400 + (landing ? LANDING_MS : 0));
     });
-    const done = Promise.all([...gone, regrown]).then(() => undefined);
+    const done = Promise.all([gone, ...faded, regrown]).then(() => undefined);
     this.collapsing.add(done);
     void done.finally(() => this.collapsing.delete(done));
     return done;
@@ -1308,6 +1528,20 @@ export class Table {
     return obj ? obj.root.getWorldPosition(new THREE.Vector3()) : null;
   }
 
+  /** What a card's status labels need from the table: players' names, and where the one who goaded it sits. */
+  private statusContextFor(obj: CardObject): StatusContext {
+    return {
+      playerName: (pid) => this.state?.players.find((p) => p.id === pid)?.name ?? `P${pid + 1}`,
+      goadAway: () => {
+        const by = obj.state.goadedBy?.[0];
+        const at = by != null ? this.playerWorld(by) : null;
+        if (!at) return null;
+        const local = obj.root.worldToLocal(at.clone());
+        return new THREE.Vector2(-local.x, -local.y);
+      },
+    };
+  }
+
   playerWorld(id: number): THREE.Vector3 | null {
     if (!this.state) return null;
     return avatarAnchor(this.state, this.localId, id);
@@ -1647,8 +1881,10 @@ export class Table {
       // the design's target links: blue for a spell, violet for an ability or trigger
       const ability = !!item.ability || !!item.trigger;
       for (const t of item.targets) {
-        // a spell on the Stack (a counterspell's target) is pointed at in the panel
-        const onStack = t?.card != null ? s.stack.find((x) => x.source === t.card && x.id !== item.id && !x.ability && !x.trigger) : undefined;
+        // a spell or ability on the Stack (a counterspell's target) is pointed at in the panel
+        const onStack = t?.stack != null ? s.stack.find((x) => x.id === t.stack && x.id !== item.id)
+          : t?.card != null ? s.stack.find((x) => x.source === t.card && x.id !== item.id && !x.ability && !x.trigger) : undefined;
+        if (t?.stack != null && !onStack) continue;
         const toItem = onStack ? onStack.id : undefined;
         const to = toItem != null ? this.stackArrowEnd(toItem) : t?.card != null ? this.layoutWorld(t.card) : t?.player != null ? this.playerArrowEnd(t.player) : null;
         if (from && to) {

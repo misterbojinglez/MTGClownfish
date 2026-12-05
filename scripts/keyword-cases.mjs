@@ -205,6 +205,29 @@ export default function cases(h) {
     await cast('Lightning Bolt', { targets: [AI()], noResolve: true });
     eq(on('Monastery Swiftspear').power, 2, 'Swiftspear power');
   });
+  test('stack targets: a spell aimed at an artifact, an enchantment or a land names it', async () => {
+    for (const [spell, victim, lands] of [['Shatter', 'Ornithopter', 'Mountain'], ['Erase', 'Glorious Anthem', 'Plains'], ['Stone Rain', 'Forest', 'Mountain']]) {
+      await setup({ human: L(3, lands), hand: spell, ai: victim });
+      const v = on(victim, false).id;
+      await cast(spell, { targets: [v], noResolve: true });
+      const item = S().stack.find((x) => x.source === find(spell, { zone: 'Stack', mine: true })?.id);
+      expect(item?.targets.some((t) => t.card === v), spell + ' lists ' + victim + ' as its target: ' + JSON.stringify(S().stack));
+      await resolve();
+    }
+  });
+  test('stack targets: every part of a spell names its target (Decimate), and a counterspell names the spell', async () => {
+    await setup({ human: 'Mountain;Mountain;Mountain;Forest;Forest;Forest;Island;Island', hand: 'Decimate;Counterspell', ai: 'Ornithopter;Grizzly Bears;Glorious Anthem;Plains' });
+    const want = ['Ornithopter', 'Grizzly Bears', 'Glorious Anthem', 'Plains'].map((n) => on(n, false).id);
+    await cast('Decimate', { targets: want, noResolve: true });
+    const dec = S().stack.find((x) => x.source === find('Decimate', { zone: 'Stack', mine: true })?.id);
+    const got = (dec?.targets ?? []).map((t) => t.card);
+    expect(want.every((id) => got.includes(id)), 'Decimate lists all four targets: ' + JSON.stringify(dec?.targets));
+    choose(/target/i, /^Decimate/);
+    await cast('Counterspell', { targets: [find('Decimate', { zone: 'Stack', mine: true }).id], noResolve: true });
+    const cs = S().stack.find((x) => x.source === find('Counterspell', { zone: 'Stack', mine: true })?.id);
+    expect(cs?.targets.some((t) => t.stack === dec?.id), 'Counterspell names Decimate on the stack: ' + JSON.stringify(cs?.targets));
+    await resolve();
+  });
   test('exalted: a lone attacker gets +1/+1', async () => {
     await setup({ human: 'Akrasan Squire;Grizzly Bears' });
     await attack(['Grizzly Bears']);

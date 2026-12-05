@@ -39,6 +39,8 @@ public final class Client {
     volatile JsonObject options = new JsonObject();
     /** the player's game view, while they're in a game */
     volatile SocketGuiGame gui;
+    /** abilities they always pass on and optional triggers they always answer (AutoDecisions), kept across games */
+    final forge.player.AutoYieldStore yields = new forge.player.AutoYieldStore();
 
     private final BlockingQueue<String> outbox = new LinkedBlockingQueue<>();
     private final Map<Integer, CompletableFuture<JsonElement>> pending = new ConcurrentHashMap<>();

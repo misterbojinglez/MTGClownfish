@@ -46,6 +46,7 @@ public final class BridgeMain {
         final String assets = System.getProperty("forge.assets", new File("../engine/forge/forge-gui").getCanonicalPath());
         // the AIs spend removal and counterspells on real threats (salt score, damage dealt), not the first thing they see
         RemovalJudge.install();
+        TableThreat.install();
         // started by the desktop app: it holds our standard input open, so its end (quit, or a crash) closes it.
         // Exit then too, or an orphaned bridge would keep the game's ports and the next launch couldn't start
         if (Boolean.getBoolean("bridge.exitWithParent")) {
@@ -159,10 +160,15 @@ public final class BridgeMain {
             case "options" -> {
                 if (msg.has("options") && msg.get("options").isJsonObject()) {
                     c.options = msg.getAsJsonObject("options");
+                    AutoDecisions.apply(c);
                     final SocketGuiGame gui = c.gui;
                     if (gui != null) gui.optionsChanged();
                 }
             }
+            // remembered answers: always pass on an ability, always answer an optional trigger, forget them all
+            case "autoYield" -> { if (msg.has("key")) FThreads.invokeInEdtLater(() -> AutoDecisions.setYield(c, msg.get("key").getAsString(), !msg.has("on") || msg.get("on").getAsBoolean())); }
+            case "triggerDecision" -> { if (msg.has("key") && msg.has("decision")) FThreads.invokeInEdtLater(() -> AutoDecisions.setTrigger(c, msg.get("key").getAsString(), msg.get("decision").getAsString())); }
+            case "autoDecisionsClear" -> FThreads.invokeInEdtLater(() -> AutoDecisions.clear(c));
             case "ping" -> {
                 final JsonObject pong = new JsonObject();
                 pong.addProperty("type", "pong");
@@ -189,25 +195,30 @@ public final class BridgeMain {
             }
             seats.add(new SeatSetup(i == 0 ? c : null, i == 0 ? "You" : seatName(msg, i), spec));
         }
-        launch(seats, commander, msg.has("apiKey") && msg.get("apiKey").isJsonPrimitive() ? msg.get("apiKey").getAsString() : null, c, msg.has("talk") && msg.get("talk").getAsBoolean());
+        launch(seats, commander, msg.has("apiKey") && msg.get("apiKey").isJsonPrimitive() ? msg.get("apiKey").getAsString() : null, c, msg.has("talk") && msg.get("talk").getAsBoolean(),
+                AiSkill.parse(msg.has("skill") && msg.get("skill").isJsonPrimitive() ? msg.get("skill").getAsString() : null));
     }
 
     /** Start a game: people in their seats (each with their own view), AI opponents in the rest. */
-    static void launch(final List<SeatSetup> seats, final boolean commander, final String apiKey, final Client host, final boolean talk) {
-        launch(seats, commander, apiKey, host, null, talk);
+    static void launch(final List<SeatSetup> seats, final boolean commander, final String apiKey, final Client host, final boolean talk, final AiSkill skill) {
+        launch(seats, commander, apiKey, host, null, talk, skill);
     }
 
     /** The last game started, so it can be restarted: its seats, format and the decks each seat played. */
-    private record LastGame(List<SeatSetup> seats, boolean commander, String apiKey, Client host, List<Deck> decks, boolean talk) { }
+    private record LastGame(List<SeatSetup> seats, boolean commander, String apiKey, Client host, List<Deck> decks, boolean talk, AiSkill skill) { }
     private static volatile LastGame lastGame;
 
-    /** decks: the exact decks to play (a restart, so random precons come out the same), or null to build them */
-    private static void launch(final List<SeatSetup> seats, final boolean commander, final String apiKey, final Client host, final List<Deck> decks, final boolean talk) {
+    /**
+     * decks: the exact decks to play (a restart, so random precons come out the same), or null to build them;
+     * skill: how savvy the AI seats are
+     */
+    private static void launch(final List<SeatSetup> seats, final boolean commander, final String apiKey, final Client host, final List<Deck> decks, final boolean talk, final AiSkill skill) {
         final GameType gameType = commander ? GameType.Commander : GameType.Constructed;
         stopGame();
         BridgeHumanPlayer.resetAll();
         Serializer.resetLive();
         Printings.reset();
+        AiSkill.reset();
 
         final List<RegisteredPlayer> players = new ArrayList<>();
         final java.util.Map<RegisteredPlayer, forge.gui.interfaces.IGuiGame> guis = new java.util.LinkedHashMap<>();
@@ -236,7 +247,9 @@ public final class BridgeMain {
             else if (spec != null && spec.has("plainList") && spec.get("plainList").isJsonPrimitive()) Printings.seat(seat.name(), spec.get("plainList").getAsString());
             final RegisteredPlayer rp = commander ? RegisteredPlayer.forCommander(deck) : new RegisteredPlayer(deck);
             if (seat.human() != null) {
-                rp.setPlayer(new BridgeHumanPlayer(seat.name()));
+                rp.setPlayer(new BridgeHumanPlayer(seat.name(), seat.human()));
+                AutoDecisions.newGame(seat.human());
+                AutoDecisions.apply(seat.human());
                 final SocketGuiGame view = new SocketGuiGame(seat.human());
                 seat.human().gui = view;
                 guis.put(rp, view);
@@ -244,14 +257,15 @@ public final class BridgeMain {
             } else {
                 // an opponent with a gameplan plays to it (made now if it isn't cached from the setup screen)
                 final Gameplan.Plan plan = spec != null ? seatPlan(spec, deck, seat.name(), apiKey) : null;
-                rp.setPlayer(plan != null ? PlannedAi.create(seat.name(), i, plan) : talk ? PlannedAi.forTable(seat.name(), i) : GamePlayerUtil.createAiPlayer(seat.name(), i));
+                AiSkill.seat(seat.name(), skill);
+                rp.setPlayer(plan != null ? PlannedAi.create(seat.name(), i, plan, skill) : talk ? PlannedAi.forTable(seat.name(), i, skill) : GamePlayerUtil.createAiPlayer(seat.name(), i, skill.profile));
             }
             if (seat.human() == null) ais.add(seat.name());
             deckNames.add(deck.getName());
             played.add(deck);
             players.add(rp);
         }
-        lastGame = new LastGame(List.copyOf(seats), commander, apiKey, host, List.copyOf(played), talk);
+        lastGame = new LastGame(List.copyOf(seats), commander, apiKey, host, List.copyOf(played), talk, skill);
 
         final JsonObject starting = new JsonObject();
         starting.addProperty("type", "starting");
@@ -266,6 +280,7 @@ public final class BridgeMain {
         GameRecord.begin(gameType.name(), players.size());
         final List<SocketGuiGame> views = people.stream().map(p -> p.gui).toList();
         match.setStartGameHook(() -> {
+            AiSkill.apply(match.getGame());
             if (talk) TableTalk.begin(match.getGame(), List.copyOf(people), ais, apiKey);
             match.getGame().subscribeToEvents(new Object() {
             @Subscribe
@@ -445,7 +460,7 @@ public final class BridgeMain {
         System.out.println("[bridge] restarting the match");
         restarting = true;
         try {
-            final Runnable again = () -> launch(g.seats(), g.commander(), g.apiKey(), g.host(), g.decks(), g.talk());
+            final Runnable again = () -> launch(g.seats(), g.commander(), g.apiKey(), g.host(), g.decks(), g.talk(), g.skill());
             if (!Lobby.restart(again)) again.run();
         } finally {
             restarting = false;
