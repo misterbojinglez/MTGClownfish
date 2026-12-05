@@ -611,9 +611,23 @@ public final class Serializer {
         o.addProperty("controller", si.getActivatingPlayer() == null ? null : si.getActivatingPlayer().getId());
         o.addProperty("ability", si.isAbility());
         o.addProperty("trigger", si.isTrigger());
+        // every target down the item's chain of abilities: Forge keeps each linked ability's targets on its own
+        // part, so the first part alone missed a charm's chosen mode, Decimate's artifact, enchantment and land,
+        // a "deals 2 damage to target creature and destroy target artifact"; and a spell aimed at another spell
+        // (a counterspell) names that Stack item
         final JsonArray targets = new JsonArray();
-        if (si.getTargetCards() != null) { si.getTargetCards().forEach(t -> targets.add(ref(t))); }
-        if (si.getTargetPlayers() != null) { si.getTargetPlayers().forEach(t -> targets.add(ref(t))); }
+        final java.util.Set<String> seen = new java.util.HashSet<>();
+        int depth = 0;
+        for (StackItemView part = si; part != null && depth < 32; part = part.getSubInstance(), depth++) {
+            final java.util.List<Object> objs = new java.util.ArrayList<>();
+            if (part.getTargetCards() != null) { part.getTargetCards().forEach(objs::add); }
+            if (part.getTargetPlayers() != null) { part.getTargetPlayers().forEach(objs::add); }
+            if (part.getTargetStackItems() != null) { part.getTargetStackItems().forEach(objs::add); }
+            for (final Object t : objs) {
+                final JsonElement r = ref(t);
+                if (seen.add(r.toString())) { targets.add(r); }
+            }
+        }
         o.add("targets", targets);
         return o;
     }

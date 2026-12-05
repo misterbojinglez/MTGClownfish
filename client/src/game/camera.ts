@@ -193,7 +193,7 @@ export class CameraDirector {
       if (item.controller == null) continue;
       const seats = new Set<number>([item.controller]);
       for (const t of item.targets) {
-        const pid = t?.player ?? (t?.card != null ? state.cards[t.card]?.controller : null);
+        const pid = t?.player ?? (t?.card != null ? state.cards[t.card]?.controller : t?.stack != null ? state.stack.find((x) => x.id === t.stack)?.controller : null);
         if (pid != null) seats.add(pid);
       }
       if (seats.size > 1) return seats;

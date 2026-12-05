@@ -1647,8 +1647,10 @@ export class Table {
       // the design's target links: blue for a spell, violet for an ability or trigger
       const ability = !!item.ability || !!item.trigger;
       for (const t of item.targets) {
-        // a spell on the Stack (a counterspell's target) is pointed at in the panel
-        const onStack = t?.card != null ? s.stack.find((x) => x.source === t.card && x.id !== item.id && !x.ability && !x.trigger) : undefined;
+        // a spell or ability on the Stack (a counterspell's target) is pointed at in the panel
+        const onStack = t?.stack != null ? s.stack.find((x) => x.id === t.stack && x.id !== item.id)
+          : t?.card != null ? s.stack.find((x) => x.source === t.card && x.id !== item.id && !x.ability && !x.trigger) : undefined;
+        if (t?.stack != null && !onStack) continue;
         const toItem = onStack ? onStack.id : undefined;
         const to = toItem != null ? this.stackArrowEnd(toItem) : t?.card != null ? this.layoutWorld(t.card) : t?.player != null ? this.playerArrowEnd(t.player) : null;
         if (from && to) {
