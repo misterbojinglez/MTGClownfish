@@ -426,7 +426,8 @@ public class SocketGuiGame extends AbstractGuiGame {
     public void openView(final TrackableCollection<PlayerView> myPlayers) {
         try { liveGame = getGameView().getGame(); } catch (final RuntimeException ignored) { }
         final JsonArray you = new JsonArray();
-        myPlayers.forEach(p -> you.add(p.getId()));
+        // (none when watching: an all-AI test game's spectator)
+        if (myPlayers != null) myPlayers.forEach(p -> you.add(p.getId()));
         this.myPlayers = you;
         sendGameStarted();
         flush();

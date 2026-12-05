@@ -111,7 +111,14 @@ public class HeadlessGui implements IGuiBase {
     @Override public void startAltSoundSystem(final String filename, final boolean isSynchronized) { }
     @Override public void showSpellShop() { }
     @Override public void showBazaar() { }
-    @Override public IGuiGame getNewGuiGame() { throw new UnsupportedOperationException("the bridge creates its own GUI"); }
+    /** test tooling only: the connection watching an all-AI game (BridgeMain, -Dbridge.dev=true), or null */
+    static volatile Client spectator;
+    // the bridge creates each person's view itself; Forge only asks for one to watch an all-AI test game
+    @Override public IGuiGame getNewGuiGame() {
+        final Client watcher = spectator;
+        if (watcher != null) return new SocketGuiGame(watcher);
+        throw new UnsupportedOperationException("the bridge creates its own GUI");
+    }
     @Override public HostedMatch hostMatch() { return new HostedMatch(); }
     @Override public UpnpServiceConfiguration getUpnpPlatformService() { return null; }
     @Override public boolean hasNetGame() { return false; }

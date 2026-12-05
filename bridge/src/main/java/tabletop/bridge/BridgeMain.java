@@ -187,13 +187,16 @@ public final class BridgeMain {
         final int playerCount = msg.has("players") ? Math.max(2, Math.min(4, msg.get("players").getAsInt())) : (commander ? 4 : 2);
         final JsonArray seatDecks = msg.has("decks") && msg.get("decks").isJsonArray() ? msg.getAsJsonArray("decks") : new JsonArray();
         final List<SeatSetup> seats = new ArrayList<>();
+        // test tooling only (-Dbridge.dev=true): every seat an AI, for timing and profiling the AIs on full boards
+        final boolean allAi = Boolean.getBoolean("bridge.dev") && msg.has("allAi") && msg.get("allAi").getAsBoolean();
+        HeadlessGui.spectator = allAi ? c : null;
         for (int i = 0; i < playerCount; i++) {
             JsonObject spec = i < seatDecks.size() && seatDecks.get(i).isJsonObject() ? seatDecks.get(i).getAsJsonObject() : null;
             if (spec == null && i == 0 && msg.has("deck")) {
                 spec = new JsonObject();
                 spec.addProperty("plainList", msg.get("deck").getAsString());
             }
-            seats.add(new SeatSetup(i == 0 ? c : null, i == 0 ? "You" : seatName(msg, i), spec));
+            seats.add(new SeatSetup(i == 0 && !allAi ? c : null, i == 0 ? (allAi ? "AI 0" : "You") : seatName(msg, i), spec));
         }
         launch(seats, commander, msg.has("apiKey") && msg.get("apiKey").isJsonPrimitive() ? msg.get("apiKey").getAsString() : null, c, msg.has("talk") && msg.get("talk").getAsBoolean(),
                 AiSkill.parse(msg.has("skill") && msg.get("skill").isJsonPrimitive() ? msg.get("skill").getAsString() : null));
