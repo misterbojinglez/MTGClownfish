@@ -49,6 +49,12 @@ const OPP_REGIONS = {
 
 type Regions = typeof LOCAL_REGIONS;
 
+/**
+ * How far each attachment pokes out below the card it's on, in card units (a card is 3.5 tall): enough to show
+ * the badge along its bottom edge (counters, P/T), which reaches 0.68 up from it.
+ */
+const ATTACH_PEEK = 0.9;
+
 /** permanents on the battlefield drawn 32% larger than the region sizes above (10%, then 20% more) */
 const BOARD_SCALE = 1.32;
 
@@ -267,17 +273,19 @@ export function computeLayout(
   const localSeat = seats.find((s) => s.local);
   const strip = localSeat ? (localSeat.player.exilePlayable ?? []).filter((id) => cards[id]?.zone === 'Exile') : [];
 
+  // Equipment and Auras tuck under what they're attached to, whoever controls each: an Aura of yours on an
+  // opponent's creature sits under it on their side, not loose on yours
+  const onField = new Set(seats.flatMap((s) => s.player.zones.Battlefield));
+  const attachments = new Map<number, number[]>();
+  for (const id of onField) {
+    const host = cards[id]?.attachedTo;
+    if (host != null && host !== id && onField.has(host)) attachments.set(host, [...(attachments.get(host) ?? []), id]);
+  }
+
   for (const seat of seats) {
     const p = seat.player;
     const regions: Regions = seat.regions;
     // ---- battlefield ----
-    const attachments = new Map<number, number[]>();
-    for (const id of p.zones.Battlefield) {
-      const host = cards[id]?.attachedTo;
-      if (host != null && p.zones.Battlefield.includes(host)) {
-        attachments.set(host, [...(attachments.get(host) ?? []), id]);
-      }
-    }
     // permanents controlled by this player but owned elsewhere still show on this side
     const groups: Record<'creatures' | 'lands' | 'other', Column[]> = { creatures: [], lands: [], other: [] };
     const stacks = new Map<string, Column>();
@@ -285,7 +293,7 @@ export function computeLayout(
       const c = cards[id];
       if (!c) continue;
       const host = c.attachedTo;
-      if (host != null && attachments.get(host)?.includes(id)) continue;
+      if (host != null && attachments.get(host)?.includes(id)) continue; // placed with its host
       const cat = categorize(c);
       const key = stackKey(c, attachments.get(id)?.length ?? 0);
       const w = c.tapped ? CARD_H : CARD_W;
@@ -341,17 +349,26 @@ export function computeLayout(
           const off = Math.min(i, 3) * 0.32 * scale;
           // attackers step toward the opponent; blockers step out to meet them
           const attackPush = c.attacking || c.blocking ? (seat.local ? -1.4 : 1.4) : 0;
-          const local = new THREE.Vector3(x + (col.width * scale) / 2 + off, 0.02 + i * 0.012, zMid + attackPush - off * 0.35);
+          // attachments tuck under their host and poke out below its bottom edge, each a strip deeper than the
+          // last, far enough that the counters and P/T along their own bottom edge (a Jitte's charge counters)
+          // show; the host moves up by half of that, so the group stays centred in its row
+          const attached = attachments.get(id) ?? [];
+          const lift = (attached.length * ATTACH_PEEK * scale) / 2;
+          const local = new THREE.Vector3(x + (col.width * scale) / 2 + off, 0.02 + i * 0.012, zMid + attackPush - off * 0.35 - lift);
           const world = seatToWorld(seat, local);
           const rot = flat.clone();
           rot.y = seat.rotY + (c.tapped ? -Math.PI / 2 : 0);
           out.set(id, { space: 'table', pos: world, rot, scale, faceUp: c.visible, order: i });
 
-          // attachments tuck under their host, peeking out above it
-          (attachments.get(id) ?? []).forEach((aid, ai) => {
-            const a = new THREE.Vector3(local.x, 0.01 - (ai + 1) * 0.006, local.z - 0.55 * (ai + 1) * scale);
+          // bottom edges are toward +z in every seat's own space (cards turn with their seat), so this is the
+          // bottom on every side of the table; an attachment controlled by someone else turns with its host
+          const hostHalf = (c.tapped ? CARD_W : CARD_H) / 2;
+          attached.forEach((aid, ai) => {
+            const at = cards[aid];
+            const half = (at?.tapped ? CARD_W : CARD_H) / 2;
+            const a = new THREE.Vector3(local.x, 0.01 - (ai + 1) * 0.006, local.z + (hostHalf - half + ATTACH_PEEK * (ai + 1)) * scale);
             const aRot = flat.clone();
-            aRot.y = seat.rotY + (cards[aid]?.tapped ? -Math.PI / 2 : 0);
+            aRot.y = seat.rotY + (at?.tapped ? -Math.PI / 2 : 0);
             out.set(aid, { space: 'table', pos: seatToWorld(seat, a), rot: aRot, scale, faceUp: true, order: -1 - ai });
           });
         });
