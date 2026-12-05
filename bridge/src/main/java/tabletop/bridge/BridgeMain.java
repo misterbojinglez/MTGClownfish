@@ -297,6 +297,7 @@ public final class BridgeMain {
                 TableTalk.onEvent(thisMatch.getGame(), event);
                 LoopWatch.onEvent(thisMatch.getGame(), event);
                 RemovalJudge.onEvent(thisMatch.getGame(), event);
+                Perf.onEvent(thisMatch.getGame(), event);
                 GameRecord.onEvent(match.getGame(), event);
                 // an online table goes back to its lobby (players leave the game-over screen when they like)
                 // (only while it's still the current game: one that was replaced by a restart is winding down)

@@ -143,6 +143,16 @@ public class SocketGuiGame extends AbstractGuiGame {
         if (getGameView() == null) {
             return;
         }
+        final long started = System.nanoTime();
+        try {
+            buildAndSend();
+        } finally {
+            // the engine log's per-turn timing (Perf)
+            Perf.update(System.nanoTime() - started);
+        }
+    }
+
+    private void buildAndSend() {
         // Forge refreshes its combat view only between steps; attackers and blockers being declared right
         // now live on the game's Combat, so pull them into the view before every snapshot
         try {

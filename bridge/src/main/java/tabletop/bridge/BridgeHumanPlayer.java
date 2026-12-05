@@ -356,6 +356,7 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
          */
         @Override
         public List<SpellAbility> chooseSpellAbilityToPlay() {
+            final long checkStart = System.nanoTime();
             // a "tap all" played since the last time here: its colours are spent
             presetColours.clear();
             tapAll = null;
@@ -419,6 +420,8 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
             if (hold) {
                 yc.setPref(forge.localinstance.properties.ForgePreferences.FPref.YIELD_AUTO_PASS_NO_ACTIONS, "false");
             }
+            // the bridge's own look at what you could do, for the engine log's per-turn timing (Perf)
+            Perf.check(System.nanoTime() - checkStart);
             try {
                 final List<SpellAbility> chosen = super.chooseSpellAbilityToPlay();
                 // "tap all": the prompt was given the first of the abilities; play every one of them
