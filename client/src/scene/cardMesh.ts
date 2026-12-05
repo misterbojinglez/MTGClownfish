@@ -55,8 +55,8 @@ const PT_BOX = { x: 129, y: 4, w: 123, h: 88, cx: 190.5, baseline: 68, font: 53 
 const TOKEN_TAG_H = TOKEN_TAG_W * (52 / 160);
 const TOKEN_TAG_GEO = new THREE.PlaneGeometry(TOKEN_TAG_W, TOKEN_TAG_H);
 const MUST_TAG_GEO = new THREE.PlaneGeometry(TOKEN_TAG_W * (220 / 160), TOKEN_TAG_H);
-/** the commander's "next cast" tag: wider than the card, so its symbols read at the command slot's size */
-const CAST_TAG_W = CARD_W * 1.5;
+/** the commander's "next cast" tag, under the card */
+const CAST_TAG_W = CARD_W;
 const CAST_TAG_H = CAST_TAG_W * (104 / 512);
 const CAST_TAG_GEO = new THREE.PlaneGeometry(CAST_TAG_W, CAST_TAG_H);
 
@@ -521,13 +521,14 @@ export class CardObject {
   }
 
   /**
-   * A commander in the command zone wears a tag across its top edge with what it costs to cast next: its mana
-   * cost with {2} more generic for each time it's been cast from there (commander tax), the tax spelled out.
+   * A commander back in the command zone after being cast wears a tag under its bottom edge with what it costs to
+   * cast next: its mana cost with {2} more generic for each time it's been cast from there (commander tax), the
+   * tax spelled out. Before its first cast there's no tax, so no tag.
    */
   private showNextCast(): void {
     const s = this.state;
-    const show = !!s.commander && s.zone === 'Command' && s.visible;
     const casts = s.commanderCasts ?? 0;
+    const show = !!s.commander && s.zone === 'Command' && s.visible && casts > 0;
     const key = show ? `${s.manaCost ?? ''}|${casts}` : '';
     if (key === this.castTagKey) return;
     this.castTagKey = key;
@@ -542,7 +543,7 @@ export class CardObject {
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
       this.castTag = new THREE.Mesh(CAST_TAG_GEO, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
-      this.castTag.position.set(0, CARD_H / 2 + CAST_TAG_H * 0.48, 0.055);
+      this.castTag.position.set(0, -CARD_H / 2 - CAST_TAG_H * 0.62, 0.055);
       this.castTag.layers.mask = this.tokenTag.layers.mask;
       this.lift.add(this.castTag);
     }
