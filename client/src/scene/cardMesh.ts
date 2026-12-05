@@ -260,6 +260,8 @@ export class CardObject {
   /** Idle hover for flyers, under body so it never fights the strike and wobble tweens. */
   private readonly lift = new THREE.Group();
   private hoverH = 0;
+  /** a flyer brought down to the table (the meadow's vines dragging it under): it stops floating, quickly */
+  grounded = false;
   onTable = false;
   readonly id: number;
   state: CardState;
@@ -606,8 +608,8 @@ export class CardObject {
     // flyers float above the battlefield with a slow bob and sway (lower while tapped)
     const s = this.state;
     const flying = !!s.flying && s.zone === 'Battlefield' && s.visible && this.onTable;
-    const want = flying ? (s.tapped ? 1.0 : 2.2) : 0;
-    this.hoverH += (want - this.hoverH) * Math.min(1, dt * 3);
+    const want = flying && !this.grounded ? (s.tapped ? 1.0 : 2.2) : 0;
+    this.hoverH += (want - this.hoverH) * Math.min(1, dt * (this.grounded ? 9 : 3));
     if (this.hoverH > 0.002) {
       const k = this.hoverH;
       this.lift.position.z = k + Math.sin(this.time * 1.7) * 0.11 * k;

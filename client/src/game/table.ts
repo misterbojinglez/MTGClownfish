@@ -33,6 +33,10 @@ const MOVE_TIME: Record<string, number> = {
   'Battlefield>Command': 0.6,
 };
 const DEFAULT_MOVE = 0.8;
+/** in the meadow, a lost player's card higher than this off the table is in the air: it fades rather than being seized */
+const LOST_RESTING_Y = 1.5;
+/** how long a lost player's flyers take to come down before the brambles seize them (ms) */
+const LANDING_MS = 450;
 
 /** Zones we draw; a card reported in one of these but not yet listed there is mid-move. */
 const IN_TRANSIT_ZONES = new Set<string>(['Stack', 'Battlefield', 'Hand', 'Graveyard', 'Exile', 'Command']);
@@ -663,23 +667,49 @@ export class Table {
    * once the board has gone the grass grows back over their clearing.
    */
   private overgrown(pid: number, state: GameState): Promise<void> {
-    const targets: VineTarget[] = [];
-    const objs: CardObject[] = [];
+    // The brambles arch over what they seize, as high as it stands, so only what rests on the table is seized: a
+    // card caught in the air (flying between zones as the loss lands, or held up anywhere off the table) once
+    // drew an arch reaching up to the camera. Those fade away where they are instead. Flyers come down to the
+    // table first, so the brambles bind them on the ground rather than arching over their hover.
+    const seized: CardObject[] = [];
+    const faded: Promise<void>[] = [];
+    let landing = false;
     for (const obj of this.cards.values()) {
       const s = obj.state;
       if ((s.owner !== pid && s.controller !== pid) || obj.root.parent !== this.stage.scene || this.buried.has(obj.id)) continue;
-      objs.push(obj);
-      targets.push({ obj: obj.root, wobble: obj.body, consume: (v) => obj.setDissolve(v, '#8fd050') });
+      const aloft = this.flying.has(obj.id) || this.tucked.has(obj.id) || obj.root.position.y > LOST_RESTING_Y;
+      if (aloft) {
+        const fade = this.fadeAway(obj, 0);
+        this.buried.set(obj.id, fade);
+        faded.push(fade);
+        continue;
+      }
+      if (s.flying && s.zone === 'Battlefield') landing = true;
+      obj.grounded = true;
+      seized.push(obj);
     }
-    const lib = this.libraries.get(pid);
-    if (lib?.visible) targets.push({ obj: lib });
-    const gone = this.vines.play(targets, this.matOf(pid, state));
-    objs.forEach((obj, i) => this.buried.set(obj.id, gone[i]));
+    // each seized card's going under, settled once the brambles have it
+    const settles = seized.map(() => {
+      let settle!: () => void;
+      const p = new Promise<void>((resolve) => (settle = resolve));
+      return { p, settle };
+    });
+    seized.forEach((obj, i) => this.buried.set(obj.id, settles[i].p));
+    const gone = new Promise<void>((resolve) => {
+      setTimeout(() => {
+        const targets: VineTarget[] = seized.map((obj) => ({ obj: obj.root, wobble: obj.body, consume: (v) => obj.setDissolve(v, '#8fd050') }));
+        const lib = this.libraries.get(pid);
+        if (lib?.visible) targets.push({ obj: lib });
+        const each = this.vines.play(targets, this.matOf(pid, state));
+        seized.forEach((_, i) => void (each[i] ?? Promise.resolve()).then(settles[i].settle));
+        void Promise.all(each).then(() => resolve());
+      }, landing ? LANDING_MS : 0);
+    });
     // the grass grows back round the grave as the board goes under
     const regrown = new Promise<void>((resolve) => {
-      setTimeout(() => void this.lostMat(pid, state, true).then(resolve), 2400);
+      setTimeout(() => void this.lostMat(pid, state, true).then(resolve), 2400 + (landing ? LANDING_MS : 0));
     });
-    const done = Promise.all([...gone, regrown]).then(() => undefined);
+    const done = Promise.all([gone, ...faded, regrown]).then(() => undefined);
     this.collapsing.add(done);
     void done.finally(() => this.collapsing.delete(done));
     return done;

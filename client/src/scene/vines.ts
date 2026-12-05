@@ -58,6 +58,8 @@ const SERPENT = 3;
 const DEPTH = 1.9;
 /** the tight arch's clearance over the highest card under it (room for the shudder) */
 const CLEAR = 0.25;
+/** the highest card an arch will rise to clear */
+const MAX_TOP = 1.2;
 /** the arches' fullness (superellipse exponents: 2 is an ellipse) */
 const LOOSE_P = 2;
 const TIGHT_P = 2.4;
@@ -825,7 +827,9 @@ export class VineDefeat {
         const [aLo, aHi] = extent(box.min.x, box.max.x, box.min.z, box.max.z, across);
         a = Math.min(a, aLo);
         b = Math.max(b, aHi);
-        top = Math.max(top, box.max.y);
+        // never over anything standing taller than a card heap could: whatever slips through is dragged under all
+        // the same, and an arch over something high in the air reached up to the camera
+        top = Math.max(top, Math.min(box.max.y, MAX_TOP));
       }
       if (a > b) continue;
       const mid = c0.clone().addScaledVector(normal, o).addScaledVector(across, (a + b) / 2);
