@@ -280,6 +280,8 @@ public final class Serializer {
         o.addProperty("state", s.getState() == null ? null : s.getState().name());
         o.addProperty("token", c.isToken());
         o.addProperty("commander", c.isCommander());
+        // how many times it's been cast from the command zone (each adds {2} to the next cast: commander tax)
+        if (c.isCommander() && c.getOwner() != null) o.addProperty("commanderCasts", c.getOwner().getCommanderCast(c));
         // an effect Forge makes for the game (speed's "Start Your Engines!", a delayed trigger's holder): not a
         // printed card, so the client never looks one up by name (it would find an unrelated card of that name)
         if (c.getGamePieceType() == forge.card.GamePieceType.EFFECT) {

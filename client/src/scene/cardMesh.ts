@@ -55,6 +55,108 @@ const PT_BOX = { x: 129, y: 4, w: 123, h: 88, cx: 190.5, baseline: 68, font: 53 
 const TOKEN_TAG_H = TOKEN_TAG_W * (52 / 160);
 const TOKEN_TAG_GEO = new THREE.PlaneGeometry(TOKEN_TAG_W, TOKEN_TAG_H);
 const MUST_TAG_GEO = new THREE.PlaneGeometry(TOKEN_TAG_W * (220 / 160), TOKEN_TAG_H);
+/** the commander's "next cast" tag: wider than the card, so its symbols read at the command slot's size */
+const CAST_TAG_W = CARD_W * 1.5;
+const CAST_TAG_H = CAST_TAG_W * (104 / 512);
+const CAST_TAG_GEO = new THREE.PlaneGeometry(CAST_TAG_W, CAST_TAG_H);
+
+/** a mana symbol's colours on the tag (the HUD's pip colours) */
+const PIP_FILL: Record<string, string> = { W: '#fff3c2', U: '#5fb4ff', B: '#a98ad0', R: '#ff6a3d', G: '#5fdc78', C: '#cfc8bc', S: '#dfe9f2' };
+
+/**
+ * Draws "Next cast" with the mana symbols it'll take (generic raised by {2} a cast) and, once there's tax, how
+ * much of it is tax. A cost like "{3}{W}{U}{B}" (hybrid "{W/U}", Phyrexian "{W/P}", "{X}").
+ */
+function drawNextCast(c: HTMLCanvasElement, cost: string, casts: number): void {
+  const g = c.getContext('2d')!;
+  const W = c.width;
+  const H = c.height;
+  g.clearRect(0, 0, W, H);
+  const tax = casts * 2;
+  const symbols = [...cost.matchAll(/\{([^}]+)\}/g)].map((m) => m[1]);
+  // the tax goes onto the generic part (added as a generic symbol when the cost has none)
+  const generic = symbols.findIndex((x) => /^\d+$/.test(x));
+  if (tax > 0) {
+    if (generic >= 0) symbols[generic] = String(Number(symbols[generic]) + tax);
+    else symbols.unshift(String(tax));
+  }
+  const taxed = tax > 0 ? (generic >= 0 ? generic : 0) : -1;
+  const label = 'Next cast';
+  const r = 26;
+  const gap = 6;
+  g.font = `700 30px ${CANVAS_FONT}`;
+  const labelW = g.measureText(label).width;
+  const taxText = tax > 0 ? `+${tax} tax` : '';
+  g.font = `800 26px ${CANVAS_FONT}`;
+  const taxW = taxText ? g.measureText(taxText).width + 14 : 0;
+  const pipsW = symbols.length ? symbols.length * (r * 2 + gap) - gap : 0;
+  const inner = labelW + 16 + pipsW + (taxW ? 12 + taxW : 0);
+  const w = Math.min(W - 6, inner + 40);
+  const x0 = (W - w) / 2;
+  // the plate: slate and gilt like the Token tag, gold rimmed once taxed
+  roundRect(g, x0, 6, w, H - 12, (H - 12) / 2);
+  const fill = g.createLinearGradient(0, 6, 0, H - 6);
+  fill.addColorStop(0, '#2b3341');
+  fill.addColorStop(1, '#10141c');
+  g.fillStyle = fill;
+  g.fill();
+  g.lineWidth = 4;
+  g.strokeStyle = tax > 0 ? '#f2c94c' : '#d9b45f';
+  g.stroke();
+  const scale = Math.min(1, (w - 40) / inner);
+  g.save();
+  g.translate(x0 + 20, H / 2);
+  g.scale(scale, scale);
+  let x = 0;
+  g.textBaseline = 'middle';
+  g.font = `700 30px ${CANVAS_FONT}`;
+  g.fillStyle = '#f5dc9a';
+  g.fillText(label, x, 2);
+  x += labelW + 16;
+  symbols.forEach((sym, i) => {
+    const cx = x + r;
+    const parts = sym.split('/');
+    const colours = parts.filter((p) => PIP_FILL[p]).map((p) => PIP_FILL[p]);
+    if (colours.length === 2) {
+      // hybrid: split diagonally
+      g.beginPath();
+      g.arc(cx, 0, r, Math.PI * 0.75, Math.PI * 1.75);
+      g.fillStyle = colours[0];
+      g.fill();
+      g.beginPath();
+      g.arc(cx, 0, r, Math.PI * 1.75, Math.PI * 2.75);
+      g.fillStyle = colours[1];
+      g.fill();
+    } else {
+      g.beginPath();
+      g.arc(cx, 0, r, 0, Math.PI * 2);
+      g.fillStyle = i === taxed ? '#ffe08a' : colours[0] ?? '#cfc8bc';
+      g.fill();
+    }
+    g.beginPath();
+    g.arc(cx, 0, r, 0, Math.PI * 2);
+    g.lineWidth = 3;
+    g.strokeStyle = i === taxed ? '#b8860b' : 'rgba(0,0,0,0.6)';
+    g.stroke();
+    // a number, X, or a Phyrexian / colourless mark; coloured symbols need no letter
+    const text = /^\d+$/.test(sym) || sym === 'X' ? sym : parts.includes('P') ? 'Φ' : sym === 'C' ? 'C' : sym === 'S' ? '❄' : '';
+    if (text) {
+      g.font = `800 ${text.length > 1 ? 26 : 32}px ${CANVAS_FONT}`;
+      g.fillStyle = '#15110c';
+      g.textAlign = 'center';
+      g.fillText(text, cx, 2);
+      g.textAlign = 'left';
+    }
+    x += r * 2 + gap;
+  });
+  if (taxText) {
+    x += 12;
+    g.font = `800 26px ${CANVAS_FONT}`;
+    g.fillStyle = '#ffe08a';
+    g.fillText(taxText, x, 2);
+  }
+  g.restore();
+}
 /**
  * The Speed card (Aetherdrift's "Start Your Engines!", TDFT 14) prints a track of 1, 2, 3 down its middle:
  * each circle's centre in card units (from the card's centre, y up) and its radius, measured off the printing.
@@ -291,6 +393,9 @@ export class CardObject {
   private readonly tokenTag: THREE.Mesh;
   /** made the first time this card must attack */
   private mustTag: THREE.Mesh | null = null;
+  /** a commander in the command zone: what casting it next will cost, tax included (made when first needed) */
+  private castTag: THREE.Mesh | null = null;
+  private castTagKey = '';
   /** on the Speed card: the ring around the current number on its track */
   private readonly speedMark: THREE.Mesh;
   /** and veils over the other numbers, so the current one stands out */
@@ -412,6 +517,39 @@ export class CardObject {
     this.tokenTag.visible = !!state.token && state.zone === 'Battlefield' && state.visible;
     this.showFoil(key !== 'back' ? state.foil : undefined);
     this.status.sync(state, this.onTable, this.statusContext);
+    this.showNextCast();
+  }
+
+  /**
+   * A commander in the command zone wears a tag across its top edge with what it costs to cast next: its mana
+   * cost with {2} more generic for each time it's been cast from there (commander tax), the tax spelled out.
+   */
+  private showNextCast(): void {
+    const s = this.state;
+    const show = !!s.commander && s.zone === 'Command' && s.visible;
+    const casts = s.commanderCasts ?? 0;
+    const key = show ? `${s.manaCost ?? ''}|${casts}` : '';
+    if (key === this.castTagKey) return;
+    this.castTagKey = key;
+    if (!show) {
+      if (this.castTag) this.castTag.visible = false;
+      return;
+    }
+    if (!this.castTag) {
+      const c = document.createElement('canvas');
+      c.width = 512;
+      c.height = 104;
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.castTag = new THREE.Mesh(CAST_TAG_GEO, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
+      this.castTag.position.set(0, CARD_H / 2 + CAST_TAG_H * 0.48, 0.055);
+      this.castTag.layers.mask = this.tokenTag.layers.mask;
+      this.lift.add(this.castTag);
+    }
+    this.castTag.visible = true;
+    const mat = this.castTag.material as THREE.MeshBasicMaterial;
+    drawNextCast((mat.map as THREE.CanvasTexture).image as HTMLCanvasElement, s.manaCost ?? '', casts);
+    (mat.map as THREE.CanvasTexture).needsUpdate = true;
   }
 
   /** Re-reads the status labels' context (a player's name, where the goader sits) without a new state. */
@@ -621,7 +759,7 @@ export class CardObject {
     if (was !== onTable) this.status.sync(this.state, onTable, this.statusContext);
     for (const m of [this.front, this.back, this.edge]) m.castShadow = onTable;
     // screen-space cards draw in the overlay pass, after bloom/tone mapping, so their art keeps its true colour
-    for (const m of [this.front, this.back, this.edge, this.badge, this.tokenTag, ...(this.mustTag ? [this.mustTag] : []), ...(this.foil ? [this.foil] : []), this.speedMark, ...this.speedDims]) m.layers.set(onTable ? 0 : OVERLAY_LAYER);
+    for (const m of [this.front, this.back, this.edge, this.badge, this.tokenTag, ...(this.mustTag ? [this.mustTag] : []), ...(this.castTag ? [this.castTag] : []), ...(this.foil ? [this.foil] : []), this.speedMark, ...this.speedDims]) m.layers.set(onTable ? 0 : OVERLAY_LAYER);
     for (const mat of [this.frontMat, this.backMat]) {
       mat.color.setScalar(onTable ? 0.62 : 0);
       mat.emissiveIntensity = onTable ? 0.42 : 1;
@@ -758,6 +896,8 @@ export class CardObject {
     // the tag's texture and shape are shared by every token
     (this.tokenTag.material as THREE.Material).dispose();
     (this.mustTag?.material as THREE.Material | undefined)?.dispose();
+    ((this.castTag?.material as THREE.MeshBasicMaterial | undefined)?.map)?.dispose();
+    (this.castTag?.material as THREE.Material | undefined)?.dispose();
     (this.foil?.material as THREE.Material | undefined)?.dispose();
   }
 }

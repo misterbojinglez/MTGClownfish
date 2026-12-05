@@ -21,6 +21,8 @@ export interface CardState {
   state?: string;
   token?: boolean;
   commander?: boolean;
+  /** a commander: times cast from the command zone so far (each adds {2} to the next cast) */
+  commanderCasts?: number;
   /** an effect Forge makes for the game (speed's "Start Your Engines!"), not a printed card */
   effect?: boolean;
   sick?: boolean;
