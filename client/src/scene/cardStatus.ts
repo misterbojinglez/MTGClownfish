@@ -57,9 +57,9 @@ void main() {
   float d = sdRR(p, HALF, 0.13);
   vec3 col = vec3(0.0); float a = 0.0;
 #if KIND == 0
-  // goaded: pulsing crimson trim, chevrons marching away from the goader
+  // goaded: pulsing crimson trim, chevrons pointing away from the goader and marching the way they point
   vec2 dir = normalize(uDir); vec2 perp = vec2(-dir.y, dir.x);
-  float s = fract((dot(p, dir) - abs(dot(p, perp)) * 0.6) * 1.3 - uTime * 1.1);
+  float s = fract((dot(p, dir) + abs(dot(p, perp)) * 0.6) * 1.3 - uTime * 1.1);
   float chev = smoothstep(0.0, 0.12, s) * (1.0 - smoothstep(0.32, 0.46, s));
   float band = smoothstep(0.17, 0.02, abs(d + 0.03));
   float pulse = 0.68 + 0.32 * sin(uTime * 4.2);
