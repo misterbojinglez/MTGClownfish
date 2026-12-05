@@ -709,10 +709,9 @@ export class VineDefeat {
       // they constrict together, round and low over the cards, a squeeze rippling along them; the board shudders
       tl.to(uniforms.uTight, { value: 1, duration: T.cinchFor, ease: 'sine.inOut' }, T.cinch);
       tl.to(uniforms.uSqueeze, { value: 1, duration: 0.35, ease: 'sine.out' }, T.cinch);
-      tl.call(() => {
-        sfx.thunk(pan);
-        this.stage.addShake(0.25);
-      }, [], T.cinch + T.cinchFor);
+      // their creaking stretch as they tighten, landing with the squeeze
+      tl.call(() => sfx.bramble(pan), [], Math.max(0, T.cinch - 0.15));
+      tl.call(() => this.stage.addShake(0.25), [], T.cinch + T.cinchFor);
       tl.to(wob, {
         a: 1, duration: 0.6, ease: 'none',
         onUpdate: () => {
@@ -728,11 +727,13 @@ export class VineDefeat {
         onComplete: () => held.forEach((h) => void h.wobble.rotation.copy(h.rot)),
       }, T.shudder);
       // then they drag it all under in three tugs, writhing as they go: each a squeeze, a thud, a jolt
-      for (const [at, to, pull] of T.tugs) {
+      T.tugs.forEach(([at], n) => {
         tl.call(() => {
-          sfx.thunk(pan);
+          sfx.bramble(pan, n);
           this.stage.addShake(0.16);
         }, [], at);
+      });
+      for (const [at, to, pull] of T.tugs) {
         tl.to(uniforms.uSqueeze, { value: 1.8, duration: 0.14, yoyo: true, repeat: 1, ease: 'sine.inOut' }, at);
         tl.fromTo(jolt, { a: 0 }, { a: 1, duration: 0.3, ease: 'none', immediateRender: false, onUpdate: place }, at);
         tl.to(sink, {
@@ -1143,6 +1144,8 @@ export class VineDefeat {
       // in from one side of the table, high up, the second a little behind and off the first one's line
       const from = animate ? land.clone().add(new THREE.Vector3(side * (20 + Math.random() * 6), 11 + Math.random() * 3, (Math.random() - 0.5) * 10)) : null;
       const crow = new Crow(perch, land, from, arrive + crows.length * (0.6 + Math.random() * 0.6));
+      const which = crows.length;
+      crow.onCaw = () => sfx.crow(this.pan(crow.root.getWorldPosition(new THREE.Vector3())), which);
       group.add(crow.root);
       crows.push(crow);
     }
@@ -1163,7 +1166,7 @@ export class VineDefeat {
         y: s.y, duration: 0.5, delay: T.stones - T.mound + i * 0.22, ease: 'back.out(2.2)',
         onStart: () => {
           s.mesh.visible = true;
-          sfx.thunk(pan);
+          sfx.graveDirt(pan, i);
           this.spray(s.mesh.position.clone().setY(Math.max(0.2, s.y)), 4);
         },
       });

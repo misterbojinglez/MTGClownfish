@@ -81,6 +81,9 @@ export class Crow {
   private headYaw = 0;
   private headYawTo = 0;
   private pecks = 0;
+  /** called when it caws: on its way in, a moment before landing, and as it takes off for good */
+  onCaw: (() => void) | null = null;
+  private cawed = false;
 
   constructor(private readonly perch: Perch, land: THREE.Vector3, from: THREE.Vector3 | null, delay: number) {
     this.build();
@@ -134,6 +137,7 @@ export class Crow {
     ];
     this.flight = { path, t: 0, dur: 2.2 + flat.length() * 0.03 };
     this.mode = 'leave';
+    this.onCaw?.();
     this.headYawTo = 0;
   }
 
@@ -196,6 +200,11 @@ export class Crow {
         this.flapAmp = 0.85 * (1 - glide * 0.85) + flare * 0.25;
         this.beat += dt * (11 - glide * 6 - flare * 3);
         this.pitchTo = -0.15 * (1 - flare) + flare * 0.55;
+        // it calls out as it swoops in over the grave
+        if (!this.cawed && f.t >= 0.6) {
+          this.cawed = true;
+          this.onCaw?.();
+        }
         if (f.t >= 1) {
           this.mode = 'settle';
           this.left = 0.5;

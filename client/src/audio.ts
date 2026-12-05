@@ -51,6 +51,15 @@ const PUNCHES = ['/sfx/punch-1.mp3', '/sfx/punch-2.mp3', '/sfx/punch-3.mp3'];
 /** per-recording gain, evening out their loudness */
 const PUNCH_TRIM = [1, 1.07, 1.2];
 const PUNCH_LEVEL = 0.5;
+/**
+ * The Meadow's bramble moment (credited on the start screen's Credits; trimmed, 44.1 kHz, about -14.5 LUFS like
+ * the punches): the brambles' rope-like stretch as they tighten and tug, earth crumbling as the headstones break
+ * through, and the crows' caws.
+ */
+const SAMPLES = { rope: '/sfx/rope-tighten.mp3', dirt: '/sfx/dirt-crumble.mp3', crow: '/sfx/crow.mp3' } as const;
+type Sample = keyof typeof SAMPLES;
+/** per-recording gain, evening out their loudness against the punches */
+const SAMPLE_LEVEL: Record<Sample, number> = { rope: 0.55, dirt: 0.5, crow: 0.32 };
 /** the end-of-game theme, played as the Victory / Defeat screen opens (alexzavesa, Pixabay; credited on the start
  *  screen's Credits). Loudness-matched to the game tracks (-12.3 LUFS), so it plays at the same MUSIC_LEVEL. */
 const ENDING = '/music/ending.mp3';
@@ -136,6 +145,7 @@ class AudioEngine {
   private ending = false;
   /** the damage recordings (public/sfx), decoded once the context exists */
   private punches: (AudioBuffer | undefined)[] = [];
+  private samples: Partial<Record<Sample, AudioBuffer>> = {};
   private lastPunch = -1;
 
   constructor() {
@@ -203,6 +213,13 @@ class AudioEngine {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.startAmbient();
     this.loadPunches(ctx);
+    for (const [k, url] of Object.entries(SAMPLES) as [Sample, string][]) {
+      fetch(url)
+        .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+        .then((data) => ctx.decodeAudioData(data))
+        .then((buf) => (this.samples[k] = buf))
+        .catch(() => undefined); // missing or undecodable: its moment keeps the synthesized sound
+    }
     if (ctx.state !== 'running') void ctx.resume().catch(() => undefined);
     this.kick();
   }
@@ -711,6 +728,69 @@ class AudioEngine {
       this.tone(f * 2, t + 0.04 + i * 0.03, 1.9 - i * 0.2, 0.026, { type: 'triangle', attack: 0.01, pan: pan + (i - 1) * 0.3, wet: 0.85 });
       this.tone(f * 6, t + 0.04 + i * 0.03, 0.7, 0.006, { attack: 0.005, pan: pan + (i - 1) * 0.3, wet: 0.9 });
     });
+  }
+
+  /**
+   * Plays part of a recording at time t: from `offset` for `length` seconds (the rest, by default), faded out over
+   * its last stretch, at `rate` and `level` times its usual gain. False when it hasn't loaded (play the fallback).
+   */
+  private sample(name: Sample, t: number, pan: number, o: { offset?: number; length?: number; rate?: number; level?: number; wet?: number } = {}): boolean {
+    const buf = this.samples[name];
+    const ctx = this.ctx;
+    if (!buf || !ctx) return false;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const rate = o.rate ?? 1;
+    src.playbackRate.value = rate;
+    const g = ctx.createGain();
+    const level = SAMPLE_LEVEL[name] * (o.level ?? 1);
+    const offset = Math.min(o.offset ?? 0, buf.duration - 0.05);
+    const length = Math.min(o.length ?? buf.duration - offset, buf.duration - offset) / rate;
+    g.gain.setValueAtTime(level, t);
+    // a short fade at the end, so a slice never clicks off
+    const fade = Math.min(0.25, length * 0.35);
+    g.gain.setValueAtTime(level, t + length - fade);
+    g.gain.linearRampToValueAtTime(0.0001, t + length);
+    src.connect(g);
+    this.out(g, pan, o.wet ?? 0.15);
+    src.start(t, offset, length * rate);
+    return true;
+  }
+
+  /**
+   * The brambles tighten round what they've seized: their creaking stretch (to the first tug). A tug as they drag it under (tug
+   * 0, 1, 2) is a short, sharper pull from the same stretch, each a little lower. Synthesized thunk until loaded.
+   */
+  bramble(pan = 0, tug = -1): void {
+    const t = this.begin(tug < 0 ? 'bramble' : 'brambleTug', 0.15);
+    if (t == null) return;
+    const ok = tug < 0
+      ? this.sample('rope', t, pan, { length: 1.9, rate: 0.94 + Math.random() * 0.06, wet: 0.2 })
+      : this.sample('rope', t, pan, { offset: 0.3 + tug * 0.6 + Math.random() * 0.2, length: 0.5, rate: 1.05 - tug * 0.07, level: 1.1, wet: 0.2 });
+    // a low thud under each tug keeps the weight of the board going under
+    if (tug >= 0) this.tone(64 - tug * 6, t, 0.35, 0.18, { glide: 34, pan, wet: 0.2 });
+    if (!ok) this.thunk(pan);
+  }
+
+  /**
+   * A headstone breaking up through the ground: earth crumbling. The first of a row gets the whole crumble, the
+   * rest a shorter, varied slice (index: which stone), so a row doesn't smear into one long rustle.
+   */
+  graveDirt(pan = 0, index = 0): void {
+    const t = this.begin(`graveDirt${index}`, 0.05);
+    if (t == null) return;
+    const ok = index === 0
+      ? this.sample('dirt', t, pan, { rate: 0.95, wet: 0.2 })
+      : this.sample('dirt', t, pan, { offset: Math.random() * 0.4, length: 0.75 + Math.random() * 0.3, rate: 0.9 + Math.random() * 0.25, level: 0.7, wet: 0.2 });
+    if (!ok) this.thunk(pan);
+  }
+
+  /** A crow calling (arriving at the grave, or taking off from it); `which` picks a different take for a second crow. */
+  crow(pan = 0, which = 0): void {
+    const t = this.begin(`crow${which}`, 0.8);
+    if (t == null) return;
+    // the recording holds a few caws: the first crow gets them from the start, a second one a later stretch, lower
+    this.sample('crow', t, pan, which === 0 ? { length: 1.3, rate: 0.97 + Math.random() * 0.06, wet: 0.35 } : { offset: 0.9, length: 1.3, rate: 0.88 + Math.random() * 0.06, level: 0.85, wet: 0.4 });
   }
 
   /** The ground under a lost player's mat starts to go: a long low rumble that swells and fades. */

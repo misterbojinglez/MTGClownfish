@@ -557,6 +557,7 @@ export class Hud {
     group('Music of the Meadow', 'vadim_makes_sound · geoffharvey · harumachimusic', '“Atlas England”, “Little Paradise” and “Pastorale (Idyllic Irish Harp)”, licensed from Pixabay');
     group('End-of-game theme', 'alexzavesa', '“Inspiring Epic Logo”, licensed from Pixabay');
     group('Sound effects', 'universfield · olivia_parker', 'Punch and impact sounds, licensed from Pixabay');
+    group('Sounds of the brambles', 'floraphonic · soumages · kave_msri', 'Rope stretching, dry earth crumbling and crows calling, licensed from Pixabay');
     panel.append(list);
     const buttons = h('div', 'modal-buttons');
     const done = h('button', 'main-btn wide', 'Close');
