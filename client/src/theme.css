@@ -1425,6 +1425,24 @@ body:not(.in-game) .plate {
   min-width: 86px;
 }
 
+/* the AI skill chooser (same frame as the battlefield's): a segmented control, and what the chosen level does */
+.skill-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.skill-hint {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--muted);
+  text-align: right;
+  max-width: 420px;
+}
+
 .env-options {
   display: flex;
   gap: 10px;
@@ -2180,4 +2198,226 @@ textarea {
   font: 800 21px var(--display);
   font-variant-numeric: lining-nums tabular-nums;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.55), inset 0 -2px 0 rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+/* ---- the monarch's crown and the initiative's torch on a player's portrait (hud.crownAndTorch) ---- */
+.monarch-crown {
+  position: absolute;
+  left: 50%;
+  top: -24px;
+  width: 40px;
+  height: 27px;
+  z-index: 3;
+  pointer-events: auto;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 0 6px rgba(255, 210, 110, 0.85)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.6));
+  animation: crown-bob 2.6s ease-in-out infinite;
+}
+
+.monarch-crown svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@keyframes crown-bob {
+  0%, 100% { transform: translate(-50%, 0) rotate(-3deg); filter: drop-shadow(0 0 5px rgba(255, 210, 110, 0.7)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.6)); }
+  50% { transform: translate(-50%, -3px) rotate(3deg); filter: drop-shadow(0 0 11px rgba(255, 226, 140, 1)) drop-shadow(0 2px 2px rgba(0, 0, 0, 0.6)); }
+}
+
+.dungeon-mark {
+  position: absolute;
+  right: -14px;
+  bottom: -8px;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.dungeon-mark .torch {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  font-size: 15px;
+  background: radial-gradient(circle at 50% 40%, #4a2a10, #120a05 80%);
+  border: 2px solid #d6b25e;
+}
+
+.dungeon-mark.initiative .torch {
+  box-shadow: 0 0 10px rgba(255, 140, 40, 0.9);
+  animation: torch-flicker 1.4s ease-in-out infinite;
+}
+
+.dungeon-mark .room {
+  font-family: var(--display, Alegreya, Georgia, serif);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: #ffe2b0;
+  padding: 2px 7px;
+  border-radius: 9px;
+  background: rgba(20, 12, 6, 0.88);
+  border: 1px solid rgba(214, 178, 94, 0.6);
+}
+
+@keyframes torch-flicker {
+  0%, 100% { box-shadow: 0 0 8px rgba(255, 140, 40, 0.75); }
+  40% { box-shadow: 0 0 14px rgba(255, 170, 60, 1); }
+  70% { box-shadow: 0 0 9px rgba(255, 120, 30, 0.8); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .monarch-crown,
+  .dungeon-mark.initiative .torch {
+    animation: none;
+  }
+}
+
+/* ---- whose turn it is: a gold border on that player's medallion, worn under every other state (holding priority,
+   pickable, being attacked), which keep their own rings and glows outside it. A gilt ring just outside the border
+   turns slowly so the eye finds it; it sits on its own layer (a transform animation, no repaint) ---- */
+.badge.active .medal,
+.you-panel.active .medal {
+  border-color: #f2c94c;
+  border-width: 4px;
+}
+
+.badge.active .medal::before,
+.you-panel.active .medal::before {
+  content: '';
+  position: absolute;
+  inset: -11px;
+  z-index: -1;
+  border-radius: 50%;
+  pointer-events: none;
+  background: conic-gradient(from 0deg, rgba(255, 226, 140, 0) 0deg, #ffe08a 60deg, #c8962c 120deg, rgba(255, 226, 140, 0) 180deg, #ffe08a 240deg, #c8962c 300deg, rgba(255, 226, 140, 0) 360deg);
+  -webkit-mask: radial-gradient(circle, transparent 0 calc(50% - 3px), #000 calc(50% - 2px) 50%, transparent calc(50% + 1px));
+  mask: radial-gradient(circle, transparent 0 calc(50% - 3px), #000 calc(50% - 2px) 50%, transparent calc(50% + 1px));
+  filter: drop-shadow(0 0 6px rgba(255, 210, 110, 0.9));
+  animation: turn-ring 6s linear infinite;
+}
+
+@keyframes turn-ring {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge.active .medal::before,
+  .you-panel.active .medal::before {
+    animation: none;
+  }
+}
+
+/* ---- remembered answers: "always pass" on a Stack ability, "Always yes / no" on an optional trigger, and their
+   list in Settings ---- */
+.stack-yield {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  z-index: 2;
+  height: 22px;
+  min-width: 26px;
+  padding: 0 6px;
+  border-radius: 11px;
+  border: 1px solid rgba(214, 178, 94, 0.55);
+  background: rgba(12, 14, 20, 0.85);
+  color: #e9dcc0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 20px;
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 0.15s, background 0.15s;
+}
+
+.stack-card:hover .stack-yield,
+.stack-yield:focus-visible {
+  opacity: 1;
+}
+
+.stack-yield.on {
+  opacity: 1;
+  background: linear-gradient(#3b8cff, #1f5fc4);
+  border-color: #9fd0ff;
+  color: #fff;
+}
+
+.always-row {
+  display: flex;
+  gap: 8px;
+}
+
+.always-btn {
+  height: 36px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.kept-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 2px 8px;
+}
+
+.kept-empty {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.kept-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(214, 178, 94, 0.2);
+}
+
+.kept-kind {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 9px;
+  color: #06233a;
+  background: #8fc8ff;
+}
+
+.kept-kind.no {
+  background: #f0a090;
+  color: #3a0d06;
+}
+
+.kept-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kept-forget {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 13px;
+  border: 1px solid rgba(214, 178, 94, 0.45);
+  background: transparent;
+  color: #e9dcc0;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.kept-clear {
+  align-self: flex-end;
 }

@@ -67,8 +67,22 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
         return controller instanceof Controller c ? c.tapAllMana() : "Tap all isn't available here";
     }
 
-    BridgeHumanPlayer(final String name) {
+    /** whose seat this is: their remembered answers (AutoDecisions) are kept with them, across games */
+    private final Client client;
+
+    BridgeHumanPlayer(final String name, final Client client) {
         super(name);
+        this.client = client;
+    }
+
+    @Override
+    public forge.player.AutoYieldStore getYieldStore() {
+        return client != null ? client.yields : super.getYieldStore();
+    }
+
+    /** The optional trigger this controller is asking about right now (its auto-decision key), or null. */
+    static String askingTrigger(final Object controller) {
+        return controller instanceof Controller c ? c.askingTrigger : null;
     }
 
     @Override
@@ -433,10 +447,20 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
             if (repeat != null) {
                 return repeat;
             }
-            final boolean yes = super.confirmTrigger(wrapper);
+            // the prompt offers "Always yes" / "Always no" for this trigger while it's being asked
+            askingTrigger = wrapper.yieldKey();
+            final boolean yes;
+            try {
+                yes = super.confirmTrigger(wrapper);
+            } finally {
+                askingTrigger = null;
+            }
             loop.answered(wrapper, yes);
             return yes;
         }
+
+        /** the optional trigger being asked about (its auto-decision key), while it is */
+        private volatile String askingTrigger;
 
         /** Your own spell or ability is what resolves next. */
         private boolean topIsMine() {

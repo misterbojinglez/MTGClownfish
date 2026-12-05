@@ -15,7 +15,7 @@ export interface Perch {
 
 const SIZE = 2.1;
 
-type Mode = 'wait' | 'fly' | 'settle' | 'peck' | 'look' | 'hop' | 'idle';
+type Mode = 'wait' | 'fly' | 'settle' | 'peck' | 'look' | 'hop' | 'idle' | 'leave' | 'gone';
 
 let shared: { mat: THREE.MeshStandardMaterial; beak: THREE.MeshStandardMaterial; geo: Record<string, THREE.BufferGeometry> } | undefined;
 
@@ -110,7 +110,31 @@ export class Crow {
 
   /** In the air or mid-hop: wants the full frame rate. */
   get moving(): boolean {
-    return this.mode === 'fly' || this.mode === 'settle' || this.mode === 'hop';
+    return this.mode === 'fly' || this.mode === 'settle' || this.mode === 'hop' || this.mode === 'leave';
+  }
+
+  /**
+   * Off and away: a hop up off the perch with a few hard wingbeats, then a climbing glide toward `to` (somewhere
+   * off the table, high up), where it's gone. A crow that hasn't arrived yet just doesn't come.
+   */
+  flyOff(to: THREE.Vector3): void {
+    if (this.mode === 'gone' || this.mode === 'leave') return;
+    if (this.mode === 'wait' || this.mode === 'fly') {
+      this.mode = 'gone';
+      this.root.visible = false;
+      return;
+    }
+    const from = this.root.position.clone();
+    const flat = new THREE.Vector3(to.x - from.x, 0, to.z - from.z);
+    const path = [
+      from,
+      from.clone().add(new THREE.Vector3(0, 1.6, 0)).addScaledVector(flat.clone().normalize(), 0.8),
+      from.clone().addScaledVector(flat, 0.5).setY(from.y + (to.y - from.y) * 0.4),
+      to.clone(),
+    ];
+    this.flight = { path, t: 0, dur: 2.2 + flat.length() * 0.03 };
+    this.mode = 'leave';
+    this.headYawTo = 0;
   }
 
   private build(): void {
@@ -179,6 +203,28 @@ export class Crow {
         }
         break;
       }
+      case 'leave': {
+        const f = this.flight!;
+        f.t = Math.min(1, f.t + dt / f.dur);
+        // a quick start, climbing ever faster away
+        const s = f.t * f.t * (1.6 - 0.6 * f.t);
+        const prev = pos.clone();
+        bezier(f.path, Math.min(1, s), pos);
+        const v = pos.clone().sub(prev);
+        if (v.x * v.x + v.z * v.z > 1e-8) this.heading = Math.atan2(v.z, v.x);
+        this.root.rotation.y = -this.heading;
+        this.spread = damp(this.spread, 1, 14, dt);
+        this.flapAmp = 0.95;
+        this.beat += dt * 13;
+        this.pitchTo = -0.25;
+        if (f.t >= 1) {
+          this.mode = 'gone';
+          this.root.visible = false;
+        }
+        break;
+      }
+      case 'gone':
+        break;
       case 'settle':
         this.flapAmp = damp(this.flapAmp, 0, 8, dt);
         this.beat += dt * 7;
@@ -214,9 +260,10 @@ export class Crow {
         if (this.left <= 0) this.next();
         break;
     }
-    if (this.mode !== 'fly' && this.mode !== 'hop' && this.mode !== 'wait') pos.y = this.perch.heightAt(this.x, this.z) - 0.02;
+    if (this.mode === 'gone') return;
+    if (this.mode !== 'fly' && this.mode !== 'hop' && this.mode !== 'wait' && this.mode !== 'leave') pos.y = this.perch.heightAt(this.x, this.z) - 0.02;
     if (this.mode === 'hop' || this.mode === 'idle' || this.mode === 'peck') this.root.rotation.y = -this.heading;
-    if (this.mode !== 'fly' && this.mode !== 'hop' && this.mode !== 'settle') this.spread = damp(this.spread, 0, 6, dt);
+    if (this.mode !== 'fly' && this.mode !== 'hop' && this.mode !== 'settle' && this.mode !== 'leave') this.spread = damp(this.spread, 0, 6, dt);
 
     // pose: body pitch (pecks), head yaw (looking about), wings folded back or spread and beating
     this.pitch = damp(this.pitch, this.pitchTo, this.mode === 'peck' ? 30 : 8, dt);

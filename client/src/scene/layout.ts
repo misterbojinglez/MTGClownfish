@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { CardState, GameState, PlayerState } from '../protocol';
 import { CARD_H, CARD_W } from './cardMesh';
+import { MUTATE_PEEK } from './cardStatus';
 
 /**
  * Where every visible card should be. Battlefield geometry follows Arena's BattlefieldCardHolder regions
@@ -50,10 +51,21 @@ const OPP_REGIONS = {
 type Regions = typeof LOCAL_REGIONS;
 
 /**
- * How far each attachment pokes out below the card it's on, in card units (a card is 3.5 tall): enough to show
- * the badge along its bottom edge (counters, P/T), which reaches 0.68 up from it.
+ * How far each attachment pokes out above the card it's on, in card units (a card is 3.5 tall): its name bar and
+ * a margin to point at (to move an Equipment, say); one with counters or a P/T shows its badge in that strip too
+ * (the card moves it up there, see CardObject.setBadgeTop), so it pokes out further.
  */
-const ATTACH_PEEK = 0.9;
+const ATTACH_PEEK = 0.66;
+const ATTACH_PEEK_BADGE = 1.3;
+
+/** Whether an attachment shows a badge (counters, P/T, loyalty), and so pokes out far enough to show it. */
+export function attachmentHasBadge(c: CardState | undefined): boolean {
+  if (!c) return false;
+  return !!c.creature || !!c.planeswalker || Object.values(c.counters ?? {}).some((n) => n > 0);
+}
+function attachPeek(c: CardState | undefined): number {
+  return attachmentHasBadge(c) ? ATTACH_PEEK_BADGE : ATTACH_PEEK;
+}
 
 /** permanents on the battlefield drawn 32% larger than the region sizes above (10%, then 20% more) */
 const BOARD_SCALE = 1.32;
@@ -128,8 +140,48 @@ const MP_ACROSS_OFFSET = -6;
 /** side seats: their creature row's inner edge lands just outside your battlefield's width */
 const MP_SIDE_OFFSET = -24;
 
+/**
+ * Who still has a seat, and the table in the middle of rearranging itself. A game of three or more down to two
+ * becomes a duel: the lost players leave the table (`out`), and the two left take the duel's seats. While that
+ * happens (`morph`, t 0..1 eased), every seat still stands, the survivors' turned and slid part of the way from
+ * where they sat to their duel seat, so a side seat swings round to the far side rather than cutting across.
+ */
+export const seating: {
+  out: Set<number>;
+  morph: { t: number; survivors: Set<number>; leaving: Set<number> } | null;
+} = { out: new Set(), morph: null };
+
+/**
+ * How far a duel's opponent sits back from the middle (along -z), into the room above their board, so their
+ * creatures and what hangs off them aren't pressed up against yours.
+ */
+export const DUEL_OPP_OFFSET = -2.2;
+
+/** The ritual circle in the table's middle: round a duel's two mats (midway between them), and the larger one at a table of three or four. */
+export const DUEL_CIRCLE = { x: 0, z: -1.25 + DUEL_OPP_OFFSET / 2, r: 9 };
+export const TABLE_CIRCLE = { x: 0, z: 0, r: 14 };
+
+/** The duel's seats: both square to the table, you at its middle and the opponent across (the 2-player branch of seatsFor). */
+function duelOffset(local: boolean): number {
+  return local ? 0 : DUEL_OPP_OFFSET;
+}
+
 export function seatsFor(state: GameState, localId: number): Seat[] {
-  const order = [...state.players];
+  const seats = baseSeats(state, localId);
+  const m = seating.morph;
+  if (!m) return seats;
+  return seats.map((s) => {
+    if (!m.survivors.has(s.player.id)) return s;
+    // the short way round to square (a seat on your left turns clockwise to face you, one on your right back)
+    let d = -s.rotY;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return { ...s, rotY: s.rotY + d * m.t, offsetZ: s.offsetZ + (duelOffset(s.local) - s.offsetZ) * m.t };
+  });
+}
+
+function baseSeats(state: GameState, localId: number): Seat[] {
+  const order = state.players.filter((p) => !seating.out.has(p.id));
   const li = order.findIndex((p) => p.id === localId);
   const rotated = li >= 0 ? [...order.slice(li), ...order.slice(0, li)] : order;
   if (rotated.length <= 2) {
@@ -138,7 +190,7 @@ export function seatsFor(state: GameState, localId: number): Seat[] {
       regions: i === 0 ? LOCAL_REGIONS : OPP_REGIONS,
       piles: i === 0 ? LOCAL_PILES : OPP_PILES,
       rotY: 0,
-      offsetZ: 0,
+      offsetZ: duelOffset(i === 0),
       local: i === 0,
     }));
   }
@@ -213,6 +265,14 @@ export function tableMats(state: GameState, localId: number): THREE.Vector4[] {
     const xs = pts.map((p) => p.x);
     const zs = pts.map((p) => p.z);
     return new THREE.Vector4(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs));
+  });
+}
+
+/** The middle of each seat's mat on the table (tableMats order), wherever the seat stands this moment. */
+export function matCentres(state: GameState, localId: number): THREE.Vector3[] {
+  return seatsFor(state, localId).map((seat) => {
+    const r = matRect(seat);
+    return seatToWorld(seat, new THREE.Vector3(r.x + r.w / 2, 0, r.z + r.h / 2));
   });
 }
 
@@ -349,24 +409,29 @@ export function computeLayout(
           const off = Math.min(i, 3) * 0.32 * scale;
           // attackers step toward the opponent; blockers step out to meet them
           const attackPush = c.attacking || c.blocking ? (seat.local ? -1.4 : 1.4) : 0;
-          // attachments tuck under their host and poke out below its bottom edge, each a strip deeper than the
-          // last, far enough that the counters and P/T along their own bottom edge (a Jitte's charge counters)
-          // show; the host moves up by half of that, so the group stays centred in its row
+          // attachments tuck under their host and poke out above its top edge in a cascade, each a strip further
+          // up and further under than the last, so every name bar reads (up is toward the middle on your side, and
+          // into the room behind an opponent's row, so the host stays put and clear of the row below it); cards
+          // mutated under it poke out below its bottom edge, rules text showing (cardStatus draws them), and the
+          // host moves up by half of that
           const attached = attachments.get(id) ?? [];
-          const lift = (attached.length * ATTACH_PEEK * scale) / 2;
-          const local = new THREE.Vector3(x + (col.width * scale) / 2 + off, 0.02 + i * 0.012, zMid + attackPush - off * 0.35 - lift);
+          const peeks = attached.map((aid) => attachPeek(cards[aid]));
+          const below = (c.mutatedUnder?.length ?? 0) * MUTATE_PEEK * scale;
+          const local = new THREE.Vector3(x + (col.width * scale) / 2 + off, 0.02 + i * 0.012, zMid + attackPush - off * 0.35 - below / 2);
           const world = seatToWorld(seat, local);
           const rot = flat.clone();
           rot.y = seat.rotY + (c.tapped ? -Math.PI / 2 : 0);
           out.set(id, { space: 'table', pos: world, rot, scale, faceUp: c.visible, order: i });
 
-          // bottom edges are toward +z in every seat's own space (cards turn with their seat), so this is the
-          // bottom on every side of the table; an attachment controlled by someone else turns with its host
+          // top edges are toward -z in every seat's own space (cards turn with their seat), so this is the
+          // top on every side of the table; an attachment controlled by someone else turns with its host
           const hostHalf = (c.tapped ? CARD_W : CARD_H) / 2;
+          let reach = 0;
           attached.forEach((aid, ai) => {
             const at = cards[aid];
             const half = (at?.tapped ? CARD_W : CARD_H) / 2;
-            const a = new THREE.Vector3(local.x, 0.01 - (ai + 1) * 0.006, local.z + (hostHalf - half + ATTACH_PEEK * (ai + 1)) * scale);
+            reach += peeks[ai];
+            const a = new THREE.Vector3(local.x, 0.01 - (ai + 1) * 0.006, local.z - (hostHalf - half + reach) * scale);
             const aRot = flat.clone();
             aRot.y = seat.rotY + (at?.tapped ? -Math.PI / 2 : 0);
             out.set(aid, { space: 'table', pos: seatToWorld(seat, a), rot: aRot, scale, faceUp: true, order: -1 - ai });
@@ -562,7 +627,7 @@ export function seatRotation(state: GameState, localId: number, playerId: number
 /** Each player's avatar plate, as a point on the table. */
 export function avatarAnchor(state: GameState, localId: number, playerId: number): THREE.Vector3 | null {
   const seat = seatsFor(state, localId).find((s) => s.player.id === playerId);
-  if (!seat) return null;
+  if (!seat || seating.morph?.leaving.has(playerId)) return null;
   if (seat.local) return seatToWorld(seat, new THREE.Vector3(-17.5, 0, 12.2));
   // the seat on your left has its plate at its far end, clear of your commander in the bottom-left corner
   return seatToWorld(seat, new THREE.Vector3(seat.rotY > 0 ? 17 : -17, 0, -14.4));

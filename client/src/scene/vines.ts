@@ -567,6 +567,8 @@ class BodyBuffers {
 
 interface Grave {
   group: THREE.Group;
+  /** the middle of the ground it covers */
+  at: { x: number; z: number };
   textures: THREE.Texture[];
   crows: Crow[];
 }
@@ -1144,7 +1146,7 @@ export class VineDefeat {
       group.add(crow.root);
       crows.push(crow);
     }
-    this.graves.push({ group, textures, crows });
+    this.graves.push({ group, textures, crows, at: { x: (minX + maxX) / 2, z: (Math.min(...rects.map((r) => r.minZ)) + Math.max(...rects.map((r) => r.maxZ))) / 2 } });
     if (!animate) return;
 
     // the ground heaves up where the board went under, then the stones push up through it, one after another
@@ -1228,6 +1230,39 @@ export class VineDefeat {
   }
 
   /** A new game: anything still flying is cleared away, and the graves with it. */
+  /**
+   * The grave on a mat that's leaving the table (a game down to two closing up into a duel) goes back into the
+   * ground: its crows take off and fly away, and the heap and its headstones sink out of sight, over `seconds`.
+   */
+  lowerGrave(mat: MatBox, seconds: number): Promise<void> {
+    const cx = (mat.x + mat.z) / 2;
+    const cz = (mat.y + mat.w) / 2;
+    const g = this.graves.find((x) => x.at.x > mat.x && x.at.x < mat.z && x.at.z > mat.y && x.at.z < mat.w);
+    if (!g) return Promise.resolve();
+    for (const c of g.crows) {
+      this.stage.scene.attach(c.root);
+      // away from the table's middle, up and out past the edge
+      const out = new THREE.Vector3(cx, 0, cz).setY(0);
+      if (out.lengthSq() < 1) out.set(0, 0, -1);
+      out.normalize();
+      const to = c.root.position.clone().addScaledVector(out, 34).add(new THREE.Vector3((Math.random() - 0.5) * 10, 16 + Math.random() * 4, (Math.random() - 0.5) * 10));
+      c.flyOff(to);
+    }
+    const box = new THREE.Box3().setFromObject(g.group);
+    const drop = Math.max(1, box.max.y) + 0.3;
+    return new Promise((resolve) => {
+      gsap.to(g.group.position, {
+        y: -drop,
+        duration: seconds,
+        ease: 'sine.in',
+        onComplete: () => {
+          g.group.visible = false;
+          resolve();
+        },
+      });
+    });
+  }
+
   clear(): void {
     for (const c of this.clods) c.mesh.removeFromParent();
     this.clods.length = 0;

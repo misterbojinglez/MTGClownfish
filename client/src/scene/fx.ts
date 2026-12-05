@@ -183,6 +183,25 @@ export class Fx {
     }
   }
 
+  /** A shield counter is used up: its bubble shatters into glassy shards. */
+  shatter(pos: THREE.Vector3, scale = 1): void {
+    for (let i = 0; i < 80; i++) {
+      const a = (i / 80) * Math.PI * 2;
+      const r = rand(1.3, 2.0) * scale;
+      const speed = rand(3, 7) * scale;
+      this.particles.emit({
+        pos: pos.clone().add(new THREE.Vector3(Math.cos(a) * r, rand(0.2, 0.9), Math.sin(a) * r * 1.35)),
+        vel: new THREE.Vector3(Math.cos(a) * speed, rand(1, 4), Math.sin(a) * speed * 1.35),
+        color: Math.random() < 0.6 ? '#bff4ff' : '#fff6d8',
+        size: rand(0.14, 0.32),
+        life: rand(0.35, 0.8),
+        drag: 2.5,
+        gravity: 6,
+      });
+    }
+    this.flash(pos, '#9fe8ff', 1.6 * scale, 0.25);
+  }
+
   /** Sparks where a hit connects. */
   impact(pos: THREE.Vector3, color = '#ffb35a', power = 1): void {
     const n = Math.round(40 + power * 18);

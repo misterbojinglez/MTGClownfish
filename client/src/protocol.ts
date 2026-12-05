@@ -55,6 +55,27 @@ export interface CardState {
   counters?: Record<string, number>;
   attachedTo?: number | null;
   colors?: string;
+  /** phased out: treated as though it doesn't exist until its controller's next untap step */
+  phasedOut?: boolean;
+  /** battlefield, face down: how it got that way (ward: disguise or cloak, with ward {2}), and its P/T ("2/2") */
+  faceDownKind?: 'ward' | 'morph' | 'manifest';
+  faceDownPT?: string;
+  /** players who goaded it (it attacks each combat, someone other than them if it can) */
+  goadedBy?: number[];
+  /** suspected: menace, and can't block */
+  suspected?: boolean;
+  /** detained: can't attack or block, and its activated abilities can't be activated */
+  detained?: boolean;
+  /** won't untap during its controller's next untap step */
+  noUntap?: boolean;
+  /** what ward asks for ("{2}", "3 life", "discard a card"; "" when unknown) */
+  wardCost?: string;
+  /** an effect setting its base P/T or taking its abilities: "0/1 Insect • No abilities" */
+  override?: string;
+  /** a clone: the card it really is, under the copy */
+  cloneOf?: { name: string; set?: string; cn?: string | null };
+  /** mutated: the cards merged under the top one, top to bottom */
+  mutatedUnder?: { name: string; set?: string; cn?: string | null }[];
 }
 
 export interface PlayerState {
@@ -71,6 +92,12 @@ export interface PlayerState {
   poison: number;
   /** speed (Start your engines!), 1 to 4, once they have any */
   speed?: number;
+  /** the monarch (draws at their end step; dealt combat damage, the attacker takes the crown) */
+  monarch?: boolean;
+  /** has the initiative (ventures into Undercity) */
+  initiative?: boolean;
+  /** the dungeon they're in and the room they've reached */
+  dungeon?: { name: string; room: string };
   counters: Record<string, number>;
   mana: Record<string, number>;
   zones: {
@@ -103,6 +130,8 @@ export interface StackItem {
   ability: boolean;
   trigger: boolean;
   targets: Ref[];
+  /** an ability: what "always pass on this" remembers it by (matched per ability, see autoYieldKey) */
+  yieldKey?: string;
 }
 
 export interface Attack {
@@ -145,6 +174,8 @@ export interface ResolvingSource {
 export interface Prompt {
   /** Pass Turn is in effect */
   passing?: boolean;
+  /** an optional trigger of yours is being asked about: what "always yes / no" remembers it by */
+  triggerKey?: string;
   /** targets: at most one from each player's cards; or all from one player's */
   onePer?: 'player';
   samePlayer?: boolean;
@@ -362,6 +393,7 @@ export type ServerMsg =
   | { type: 'talkState'; on: boolean; lines: TalkLine[]; deals: TalkDeal[] }
   | TalkLine
   | { type: 'deals'; deals: TalkDeal[] }
+  | ({ type: 'autoDecisions' } & AutoDecisions)
   | { type: 'offer'; id: number; state: OfferState };
 
 /** Something said at the table (or, system, a word from the table itself: a deal struck or broken). */
@@ -456,7 +488,23 @@ export interface LobbyState {
   you: number;
   /** the AIs talk during the game */
   talk: boolean;
+  /** how savvy the AI seats are */
+  skill: 'easy' | 'medium' | 'hard' | 'expert';
   /** the relay couldn't be reached, etc. */
   problem: string | null;
   seats: LobbySeat[];
+}
+
+/** Remembered answers kept for this player at the current scope (keys are per ability, as autoYieldKey makes them). */
+export interface AutoDecisions {
+  enabled: boolean;
+  scope: 'game' | 'session' | 'always';
+  yields: string[];
+  triggers: { key: string; decision: 'accept' | 'decline' }[];
+}
+
+/** Forge's per-ability form of a yield key: the "Card (id): " prefix off, so every copy of the ability matches. */
+export function autoYieldKey(raw: string): string {
+  const i = raw.indexOf('): ');
+  return i >= 0 ? raw.slice(i + 3) : raw;
 }

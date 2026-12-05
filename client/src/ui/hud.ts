@@ -1,4 +1,4 @@
-import type { CardState, ChoiceOption, GameState, PlayerState, Prompt, RequestMsg, ResolvingSource, Selection } from '../protocol';
+import { autoYieldKey, type AutoDecisions, type CardState, type ChoiceOption, type GameState, type PlayerState, type Prompt, type RequestMsg, type ResolvingSource, type Selection } from '../protocol';
 import { DEFAULT_SETTINGS, onSettings, setSetting, type Settings } from '../settings';
 import { cardArtUrl, cardImageUrl, cardZoomUrl } from '../scene/textures';
 import { STEPS, fullControl, onStops, resetStops, setFullControl, setStop, stopsNow } from '../stops';
@@ -136,6 +136,12 @@ export interface HudHandlers {
   clearBlocks(): void;
   /** ask again about orders you chose to keep */
   forgetOrders(): void;
+  /** always pass (or stop) when an ability with this key is on the Stack */
+  autoYield(key: string, on: boolean): void;
+  /** always answer this optional trigger yes, no, or ask again */
+  triggerDecision(key: string, decision: 'accept' | 'decline' | 'ask'): void;
+  /** forget every remembered answer */
+  autoDecisionsClear(): void;
   /** where something is on screen (a card on the table, a player's badge), or null */
   anchor(o: { card?: number; player?: number }): { x: number; y: number } | null;
   concede(): void;
@@ -216,6 +222,15 @@ export class Hud {
   private readonly lifeBtn = h('button', 'sub-btn life-btn');
   private readonly resolveAllBtn = h('button', 'sub-btn resolve-all-btn');
   private readonly floatingBtn = h('button', 'sub-btn floating-btn');
+  /** an optional trigger being asked about: always answer it yes, or no */
+  private readonly alwaysRow = h('div', 'always-row');
+  private readonly alwaysYes = h('button', 'sub-btn always-btn', 'Always yes');
+  private readonly alwaysNo = h('button', 'sub-btn always-btn', 'Always no');
+  private alwaysKey: string | null = null;
+  /** remembered answers kept for you (the bridge's list), for the Stack panel and Settings */
+  private autoDecisions: AutoDecisions | null = null;
+  /** the open Settings dialog redraws its list of remembered answers through this */
+  private onAutoDecisions: (() => void) | null = null;
   private readonly phaseBar = h('div', 'phase-bar');
   private readonly fullChip = h('button', 'full-chip');
   /** Pass Turn is in effect: the button takes it back */
@@ -259,7 +274,13 @@ export class Hud {
     floating.title = 'Spend the mana floating in your pool on this cost';
     floating.onclick = () => this.handlers.useFloating();
     floating.style.display = 'none';
-    column.append(pass, undo, life, floating, all, pair);
+    this.alwaysYes.title = 'Use this trigger every time without asking (change it in Settings)';
+    this.alwaysNo.title = 'Decline this trigger every time without asking (change it in Settings)';
+    this.alwaysYes.onclick = () => this.alwaysKey && this.handlers.triggerDecision(this.alwaysKey, 'accept');
+    this.alwaysNo.onclick = () => this.alwaysKey && this.handlers.triggerDecision(this.alwaysKey, 'decline');
+    this.alwaysRow.append(this.alwaysNo, this.alwaysYes);
+    this.alwaysRow.style.display = 'none';
+    column.append(pass, undo, life, floating, all, this.alwaysRow, pair);
     this.promptBox.append(this.promptSource, this.promptText, column);
     const phaseWrap = h('div', 'phase-wrap');
     phaseWrap.append(this.turnLabel, this.phaseBar);
@@ -648,6 +669,40 @@ export class Hud {
     row('autoDamage', 'Assign damage for me', 'Combat damage goes lethal to each blocker in turn, and the rest tramples over.', onOff);
     row('confirmCosts', 'Confirm activation costs', 'Ask before paying life or sacrificing a card for an ability you activate, such as a fetchland. Costs an opponent’s card asks of you always ask.', onOff);
     row('attackCount', 'Attack count for stacks', 'Clicking a stack of creatures while declaring attackers asks how many of them attack.', onOff);
+    rows.append(h('div', 'settings-group', 'Remembered answers'));
+    row('autoDecisions', 'Remember answers', 'Offer “always pass” on abilities in The Stack and “Always yes / Always no” on optional triggers, and use what you chose. Off: you’re asked every time.', onOff);
+    row('autoDecisionScope', 'Remember for', 'How long a new choice lasts. It covers every copy of that ability, on any card.', [
+      ['game', 'This game'],
+      ['session', 'This session'],
+      ['always', 'Always'],
+    ]);
+    // what's remembered right now, each with a way to forget it
+    const kept = h('div', 'kept-list');
+    const drawKept = () => {
+      const d = this.autoDecisions;
+      kept.replaceChildren();
+      const items: [string, string, () => void][] = [
+        ...(d?.yields ?? []).map((k): [string, string, () => void] => ['Always pass', k, () => this.handlers.autoYield(k, false)]),
+        ...(d?.triggers ?? []).map((t): [string, string, () => void] => [t.decision === 'accept' ? 'Always yes' : 'Always no', t.key, () => this.handlers.triggerDecision(t.key, 'ask')]),
+      ];
+      if (!items.length) {
+        kept.append(h('div', 'kept-empty', 'Nothing remembered yet. Choose “always pass” on an ability in The Stack, or “Always yes / no” when a trigger asks.'));
+        return;
+      }
+      for (const [kind, text, forget] of items) {
+        const r = h('div', 'kept-row');
+        const x = h('button', 'kept-forget', 'Forget');
+        x.onclick = forget;
+        r.append(h('span', `kept-kind${kind === 'Always no' ? ' no' : ''}`, kind), h('span', 'kept-text', tidyMessage(text)), x);
+        kept.append(r);
+      }
+      const all = h('button', 'link-btn kept-clear', 'Forget all');
+      all.onclick = () => this.handlers.autoDecisionsClear();
+      kept.append(all);
+    };
+    drawKept();
+    this.onAutoDecisions = drawKept;
+    rows.append(kept);
     panel.append(rows);
     const unsubscribe = onSettings((st) => syncs.forEach((f) => f(st)));
     const buttons = h('div', 'modal-buttons');
@@ -657,6 +712,7 @@ export class Hud {
     const close = () => {
       unsubscribe();
       stopFullscreen();
+      this.onAutoDecisions = null;
       window.removeEventListener('keydown', onKey, true);
       modal.classList.add('out');
       setTimeout(() => modal.remove(), 160);
@@ -906,6 +962,26 @@ export class Hud {
     this.floatingBtn.style.display = paying && floating > 0 ? '' : 'none';
     if (paying && floating > 0) this.floatingBtn.textContent = `Use floating mana (${floating})`;
     if (lp && canPayLife) this.lifeBtn.textContent = lp.shards > 1 ? `Pay ${lp.each} life · ${lp.shards} left` : `Pay ${lp.each} life`;
+    // an optional trigger being asked about: "Always yes" / "Always no" (when remembered answers are on)
+    this.alwaysKey = prompt.triggerKey && !waiting ? prompt.triggerKey : null;
+    this.alwaysRow.style.display = this.alwaysKey && this.autoDecisions?.enabled !== false ? '' : 'none';
+  }
+
+  /** The bridge's list of remembered answers changed: the Stack panel's marks, the prompt and Settings follow. */
+  setAutoDecisions(d: AutoDecisions): void {
+    this.autoDecisions = d;
+    if (!d.enabled) this.alwaysRow.style.display = 'none';
+    else if (this.alwaysKey) this.alwaysRow.style.display = '';
+    this.stackKey = '';
+    this.setStack(this.stackLast.state, this.stackLast.localId);
+    this.onAutoDecisions?.();
+  }
+
+  /** Whether you always pass on the ability with this yield key. */
+  private yieldsTo(key: string | undefined): boolean {
+    if (!key || !this.autoDecisions?.enabled) return false;
+    const k = autoYieldKey(key);
+    return this.autoDecisions.yields.some((y) => y === k || autoYieldKey(y) === k);
   }
 
   private myBlockers(state: GameState, localId: number): number[] {
@@ -1002,7 +1078,7 @@ export class Hud {
    */
   setStack(state: GameState | null, localId: number): void {
     const items = state?.stack ?? [];
-    const key = `${this.stackMin ? 'min|' : ''}${items.map((i) => `${i.id}:${i.source}:${i.text}`).join(',')}`;
+    const key = `${this.stackMin ? 'min|' : ''}${items.map((i) => `${i.id}:${i.source}:${i.text}:${this.yieldsTo(i.yieldKey) ? 1 : 0}`).join(',')}`;
     if (key === this.stackKey) return;
     this.stackKey = key;
     // something new joined while it was tucked aside: the tab pulses so it isn't missed
@@ -1064,6 +1140,18 @@ export class Hud {
       if (card?.visible) void cardImageUrl(card).then((url) => { if (url) face.style.backgroundImage = `url("${url}")`; });
       else face.textContent = name;
       el.append(face);
+      // an ability: "always pass on this" (every copy of it), lit while it's on
+      if (item.yieldKey && this.autoDecisions?.enabled !== false) {
+        const on = this.yieldsTo(item.yieldKey);
+        const chip = h('button', `stack-yield${on ? ' on' : ''}`, on ? '✓ Passing' : 'Always pass');
+        chip.title = on ? `You pass automatically on ${name}'s ability. Click to stop.` : `Always pass when ${name}'s ability is on the Stack (change it in Settings)`;
+        chip.setAttribute('aria-label', chip.title);
+        chip.onclick = (e) => {
+          e.stopPropagation();
+          this.handlers.autoYield(item.yieldKey!, !on);
+        };
+        el.append(chip);
+      }
       // hovering an item lifts it out of the row, shows what it targets (the table draws its tethers), its card's
       // full view, and what it does in the caption
       el.onmouseenter = () => {
@@ -1353,6 +1441,8 @@ export class Hud {
       plate.classList.toggle('active', p.id === state.activePlayer);
       plate.classList.toggle('priority', p.priority);
       plate.classList.toggle('lost', p.lost);
+      // no seat any more (the table closed up into a duel without them): nothing to stand on, so it goes
+      plate.classList.toggle('gone', p.lost && p.id !== localId && !screen.has(p.id));
       plate.classList.toggle('targetable', targetable.has(p.id) && defender !== p.id);
       plate.classList.toggle('defending', defender === p.id);
       // your badge comes forward while attackers are coming at you
@@ -1396,6 +1486,7 @@ export class Hud {
         }
       }
       plate.querySelector('.extras')!.textContent = extras.join(' · ');
+      this.crownAndTorch(plate, p);
       const mana = plate.querySelector<HTMLDivElement>('.mana')!;
       mana.innerHTML = '';
       for (const [color, n] of Object.entries(p.mana)) {
@@ -1407,6 +1498,36 @@ export class Hud {
     for (const p of state.players) {
       const plate = this.plates.get(p.id);
       if (plate) this.commanderArt(plate, p.id, p.commanders);
+    }
+  }
+
+  /**
+   * The monarch's crown over a player's portrait, and the initiative's torch beside it with the Undercity room
+   * they've reached (any dungeon's room shows on the torch's label; the torch itself only with the initiative).
+   */
+  private crownAndTorch(plate: HTMLElement, p: PlayerState): void {
+    const medal = plate.querySelector<HTMLElement>('.medal');
+    if (!medal) return;
+    const key = `${!!p.monarch}|${!!p.initiative}|${p.dungeon?.name ?? ''}|${p.dungeon?.room ?? ''}`;
+    if (medal.dataset.marks === key) return;
+    medal.dataset.marks = key;
+    medal.querySelector('.monarch-crown')?.remove();
+    medal.querySelector('.dungeon-mark')?.remove();
+    if (p.monarch) {
+      const crown = h('div', 'monarch-crown');
+      crown.title = `${p.name} is the monarch: draws a card at their end step; deal them combat damage to take the crown`;
+      crown.innerHTML = '<svg viewBox="0 0 48 32" aria-hidden="true"><defs><linearGradient id="crown-g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff2b8"/><stop offset="1" stop-color="#c8902a"/></linearGradient></defs><path d="M6 28 3 8l11 9 10-15 10 15 11-9-3 20z" fill="url(#crown-g)" stroke="#5a3a0c" stroke-width="2" stroke-linejoin="round"/><circle cx="24" cy="21" r="2.6" fill="#c42a1e"/><circle cx="14" cy="22" r="2" fill="#2f6fb0"/><circle cx="34" cy="22" r="2" fill="#2f6fb0"/></svg>';
+      medal.append(crown);
+    }
+    if (p.initiative || p.dungeon) {
+      const mark = h('div', `dungeon-mark${p.initiative ? ' initiative' : ''}`);
+      const room = p.dungeon?.room ?? '';
+      mark.title = p.initiative
+        ? `${p.name} has the initiative${room ? ` (Undercity: ${room})` : ''}: they venture at their upkeep; deal them combat damage to take it`
+        : `${p.dungeon!.name}: ${room}`;
+      mark.append(h('span', 'torch', p.initiative ? '🔥' : '⛫'));
+      if (room) mark.append(h('span', 'room', room));
+      medal.append(mark);
     }
   }
 
@@ -1524,6 +1645,15 @@ export class Hud {
         }
       }
       if (!moved) break;
+    }
+    // nor on the phase bar and turn label at the top middle (a plate riding with its seat as the table closes up
+    // into a duel would pass right over it): drop below it
+    const bar = this.phaseBar.parentElement?.getBoundingClientRect();
+    if (bar && bar.width > 0) {
+      for (const spot of out.values()) {
+        const overX = spot.x + PW / 2 > bar.left - 6 && spot.x - PW / 2 < bar.right + 6;
+        if (overX && spot.y - PH / 2 < bar.bottom + 4) spot.y = bar.bottom + 4 + PH / 2;
+      }
     }
     // nothing sits on the prompt and stack list in the bottom-right corner: slide left of it, then up past
     // any plate already there
