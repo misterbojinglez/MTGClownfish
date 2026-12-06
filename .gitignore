@@ -7,3 +7,6 @@ client/src-tauri/target/
 logs/
 .wrangler/
 New Design Reference/
+
+# shader experiments for card effects (kept out of the project)
+shader-lab/
