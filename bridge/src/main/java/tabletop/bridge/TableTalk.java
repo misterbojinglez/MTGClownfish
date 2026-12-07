@@ -754,7 +754,10 @@ final class TableTalk {
             final var raw = response.rawMessage();
             final boolean refused = raw.stopReason().filter(StopReason.REFUSAL::equals).isPresent();
             System.out.println("[tabletalk] request " + requests + " (" + model + "): " + (System.currentTimeMillis() - t0) + " ms, "
-                    + raw.usage().inputTokens() + " in / " + raw.usage().outputTokens() + " out" + (refused ? ", refused" : ""));
+                    + raw.usage().inputTokens() + " in / " + raw.usage().outputTokens() + " out / "
+                    // the cached system prompt is billed apart from the rest of the input: written once, then read
+                    + raw.usage().cacheCreationInputTokens().orElse(0L) + " cache write / "
+                    + raw.usage().cacheReadInputTokens().orElse(0L) + " cache read" + (refused ? ", refused" : ""));
             if (refused) return new Call(null, true);
             if (raw.stopReason().filter(StopReason.MAX_TOKENS::equals).isPresent()) return Call.NONE;
             // by type: a response can begin with thinking blocks
