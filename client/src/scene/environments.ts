@@ -3,7 +3,7 @@
 //   ritual: the painted arena of rune stone; mats bounded by cracks with lava beneath; embers rising (Stage).
 //   selesnya: the Selesnya enclave, built and lit in Blender (arenas/selesnya): a flagstone plaza in a mossy forest
 //           clearing, a tree of life inlaid in gold at its heart; low golden sunlight slanting in between the trunks,
-//           with motes in it, and leaves falling; mats are moss beds edged with roots; ancient trees, dryads'
+//           with motes in it, and leaves falling; mats are drawn round by living vines; ancient trees, dryads'
 //           statues, stone lanterns, ferns and benches round the mats (arenaSet.ts).
 //   orzhov: the Orzhov basilica, built and lit in Blender (arenas/orzhov): black and white marble with a great gilded
 //           medallion under the table, coloured light from the stained glass lying across it, beams of it in the air
@@ -13,8 +13,8 @@
 //           rippling, glinting and throwing caustics on the sand beneath; rock formations, seagrass beds and fish
 //           swimming under the surface (ShoalsLife).
 // Every environment's floor is one fragment shader over the same uniforms (Stage.buildTable), worked out from the
-// mats' world boxes, so it fits any seat arrangement. uMatLost[i] (0..1) is mat i's defeat: the enclave's moss bed
-// withers once vines have dragged the board under (vines.ts), the basilica's carpet burns away, the tide covers a lost
+// mats' world boxes, so it fits any seat arrangement. uMatLost[i] (0..1) is mat i's defeat: the enclave's
+// vine wilts once the brambles have dragged the board under (vines.ts), the basilica's carpet burns away, the tide covers a lost
 // sandbar (a stand-in), and the ritual mat collapses into magma instead.
 
 export type EnvId = 'ritual' | 'selesnya' | 'shoals' | 'orzhov';
@@ -46,7 +46,7 @@ export const ENVIRONMENTS: EnvInfo[] = [
 export const ORZHOV_FLOOR = { src: '/arena/orzhov/floor.webp', light: '/arena/orzhov/light.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
 
 /** The enclave's floor and lightmap (arenas/selesnya/render.py), laid out as the basilica's are. */
-export const SELESNYA_FLOOR = { src: '/arena/selesnya/floor.webp', light: '/arena/selesnya/light.webp', detail: '/arena/selesnya/moss.webp', detailSize: 12, w: 116, h: 104, v: 0.5226, ringR: 9 };
+export const SELESNYA_FLOOR = { src: '/arena/selesnya/floor.webp', light: '/arena/selesnya/light.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
 
 /** A Blender arena's floor: where it is, or null for the painted and procedural ones. */
 export function blenderFloor(id: EnvId): { src: string; light: string; detail?: string; detailSize?: number; w: number; h: number; v: number; ringR: number } | null {
@@ -612,18 +612,16 @@ const ORZHOV_MAIN = /* glsl */ `
 
 /**
  * The enclave: the Blender floor (the flagstone plaza in its clearing, the tree of life, the sunlight on them) under the
- * mats, which are beds of moss: deep and soft, greener and darker in drifts, starred here and there with tiny flowers,
- * edged by a living root that winds along each side; the stone just round them lies in their shade. Lit by
- * the lightmap rendered with the floor (the dappled light and the low sun's shafts lie across them) and by the
- * lanterns' pools (uSpots kind 2). A lost player's bed withers brown (after the brambles take their board, vines.ts).
+ * mats, which are the clearing itself (a touch dimmer, so the cards read) drawn round by a living vine: two strands
+ * twisting round each other along each edge, leaves sprouting off them on alternate sides, a bud here and there, a soft
+ * shadow under them. Lit by the lightmap rendered with the floor (the dappled light and the low sun's shafts lie across
+ * them) and the lanterns' pools (uSpots kind 2). A lost player's vine browns and wilts (after the brambles take their
+ * board, vines.ts).
  * The clearing falls into shadow toward the trees.
  */
 const SELESNYA_MAIN = /* glsl */ `
   uniform sampler2D uFloorLight;
   uniform float uHasLight;
-  uniform sampler2D uDetail;
-  uniform float uHasDetail;
-  uniform float uDetailSize;
   // the canopy moving overhead: soft shade drifting and swaying over the clearing (0 shade .. 1 lit)
   float leafShade(vec2 p) {
     vec2 sway = vec2(sin(uTime * 0.6), cos(uTime * 0.45)) * 0.35;
@@ -661,32 +659,47 @@ const SELESNYA_MAIN = /* glsl */ `
       vec4 b = uMats[i];
       float sd = sdBox(p, b);
       float lost = uMatLost[i];
-      if (sd > 0.5) continue;
-      if (sd > 0.0) { col *= 1.0 - 0.3 * smoothstep(0.5, 0.0, sd); continue; }
-      // moss: the tile rendered in Blender (cushions, turf, clover, flowers, a fallen leaf), sampled twice at different
-      // scales and turns so it doesn't visibly repeat, and broken into drifts of lighter and darker
-      vec3 moss;
-      if (uHasDetail > 0.5) {
-        vec2 q = p / uDetailSize;
-        vec3 t1 = texture2D(uDetail, q + float(i) * 0.37).rgb;
-        vec3 t2 = texture2D(uDetail, mat2(0.8, -0.6, 0.6, 0.8) * q * 0.61 + 0.5).rgb;
-        float mixer = smoothstep(0.35, 0.65, fbm(p * 0.12 + float(i)));
-        moss = mix(t1, t2, mixer) * 0.4;
-      } else {
-        moss = mix(vec3(0.035, 0.075, 0.012), vec3(0.12, 0.2, 0.035), fbm(p * 0.55));
-      }
-      moss *= 0.75 + 0.5 * fbm(p * 0.35 + float(i) * 4.0);
-      // a living root winding along the edge
-      float wob = (noise(p * 0.8 + float(i) * 5.0) - 0.5) * 0.6;
-      float root = smoothstep(0.17, 0.08, abs(sd + 0.32 + wob * 0.35));
-      float rootShade = 0.75 + 0.5 * noise(vec2((p.x + p.y) * 3.0, 0.0));
-      vec3 bed = moss * (0.32 + light * 2.0);
-      bed = mix(bed, vec3(0.16, 0.1, 0.05) * rootShade * (0.4 + light * 1.6), root);
-      // deeper toward the edge, where it meets the root
-      bed *= 0.82 + 0.18 * smoothstep(0.0, -0.6, sd);
-      // withered once the brambles have taken the board
-      vec3 dead = vec3(dot(bed, vec3(0.4, 0.45, 0.15))) * vec3(1.15, 0.9, 0.55) * 0.75;
-      col = mix(bed, dead, lost);
+      if (sd > 0.0) continue;
+      // the floor shows through, a touch dimmer so the cards read; the area is drawn by a living vine along its edge:
+      // two strands twisting round each other, leaves sprouting off them on alternate sides, now and then a bud
+      vec3 bed = col * 0.86;
+      vec2 c0 = (b.xy + b.zw) * 0.5, hb = (b.zw - b.xy) * 0.5;
+      float along = perimeter(p - c0, hb) * 4.0 * (hb.x + hb.y);
+      float wob = (noise(vec2(along * 0.35, float(i) * 3.0)) - 0.5) * 0.25;
+      float line = sd + 0.42 + wob;
+      float o1 = 0.13 * sin(along * 1.6 + float(i));
+      float o2 = 0.13 * sin(along * 1.6 + float(i) + 3.1416);
+      float d1 = abs(line - o1), d2 = abs(line - o2);
+      float strand = max(smoothstep(0.06, 0.025, d1), smoothstep(0.05, 0.02, d2) * 0.9);
+      // leaves: one every 0.75 along, each side in turn, a pointed oval angled off the stem
+      float cellL = floor(along / 0.75);
+      float side = mod(cellL, 2.0) * 2.0 - 1.0;
+      float u = (fract(along / 0.75) - 0.5) * 0.75;
+      float v = (line - o1) * side;
+      float tilt = 0.7;
+      vec2 lq = vec2(u * cos(tilt) - v * sin(tilt), u * sin(tilt) + v * cos(tilt)) - vec2(0.1, 0.17);
+      float leafD = (lq.x * lq.x) / (0.2 * 0.2) + (lq.y * lq.y) / (0.085 * 0.085);
+      float leaf = smoothstep(1.0, 0.75, leafD) * step(0.25, hash(vec2(cellL, float(i) + 1.0)));
+      float rib = smoothstep(0.012, 0.0, abs(lq.y)) * step(leafD, 1.0);
+      // buds: a few small blossoms on the strands
+      float bud = smoothstep(0.075, 0.045, length(vec2(u - 0.18, line - o2))) * step(0.86, hash(vec2(cellL, float(i) + 7.0)));
+      // a soft shadow under it all on the stone
+      float shade = smoothstep(0.32, 0.0, abs(line - 0.08));
+      bed *= 1.0 - 0.32 * shade;
+      vec3 lit = 0.35 + light * 1.9;
+      float hue = hash(vec2(cellL, float(i) + 3.0));
+      vec3 leafCol = mix(vec3(0.1, 0.24, 0.04), vec3(0.24, 0.38, 0.07), hue) * (0.85 + 0.3 * (1.0 - leafD));
+      leafCol = mix(leafCol, vec3(0.32, 0.45, 0.12), rib * 0.6);
+      vec3 stemCol = vec3(0.13, 0.15, 0.05) * (0.8 + 0.4 * noise(vec2(along * 6.0, 0.0)));
+      vec3 budCol = hash(vec2(cellL, 11.0)) > 0.5 ? vec3(0.95, 0.9, 0.82) : vec3(0.92, 0.55, 0.62);
+      // once the player has lost, the vine browns and wilts
+      vec3 brown = vec3(0.24, 0.16, 0.07);
+      leafCol = mix(leafCol, brown * (0.8 + 0.3 * hue), lost);
+      stemCol = mix(stemCol, brown * 0.6, lost);
+      bed = mix(bed, stemCol * lit, strand);
+      bed = mix(bed, leafCol * lit, leaf * (1.0 - lost * 0.5));
+      bed = mix(bed, budCol * lit, bud * (1.0 - lost));
+      col = bed;
     }
     // the canopy's shade moving over everything (the floor's own dapples are still; these drift and sway over them)
     col *= 0.78 + 0.34 * leafShade(p);
