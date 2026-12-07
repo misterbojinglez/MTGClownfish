@@ -879,6 +879,7 @@ hud.bind({
   // the stack as shown: a pass pressed before an opponent's newest spell reached the screen doesn't let it resolve unseen
   passTurn: () => bridge.act({ action: 'passUntilEndOfTurn', turn: table.state?.turn, stack: (table.state?.stack ?? []).map((s) => s.id) }),
   resumeTurn: () => bridge.act({ action: 'resumeTurn' }),
+  passUntilNextTurn: () => bridge.act({ action: 'passUntilNextTurn' }),
   forgetOrders: () => bridge.act({ action: 'forgetOrders' }),
   autoYield: (key, on) => bridge.autoYield(key, on),
   triggerDecision: (key, decision) => bridge.triggerDecision(key, decision),

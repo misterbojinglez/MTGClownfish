@@ -176,6 +176,8 @@ export interface ResolvingSource {
 export interface Prompt {
   /** Pass Turn is in effect */
   passing?: boolean;
+  /** ...and that it's until your next turn (Pass Turn held down), not the end of this one */
+  passingNext?: boolean;
   /** an optional trigger of yours is being asked about: what "always yes / no" remembers it by */
   triggerKey?: string;
   /** targets: at most one from each player's cards; or all from one player's */
@@ -446,6 +448,8 @@ export type Action =
   /** turn: the turn the client is showing, so a late click can't carry into the next turn */
   /** take Pass Turn back; ask again about orders that were to be remembered */
   | { action: 'resumeTurn' | 'forgetOrders' }
+  /** Pass Turn held down: pass priority until your next turn begins */
+  | { action: 'passUntilNextTurn' }
   | { action: 'passUntilEndOfTurn'; turn?: number; stack?: number[] }
   | { action: 'card'; id: number; button?: number }
   | { action: 'player'; id: number; button?: number }

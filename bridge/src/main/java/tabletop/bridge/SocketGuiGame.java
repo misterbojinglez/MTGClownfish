@@ -241,6 +241,8 @@ public class SocketGuiGame extends AbstractGuiGame {
         if (getGameController() instanceof forge.player.PlayerControllerHuman pch) {
             // Pass Turn is in effect (the button offers to take it back), and whether what's being aimed would hurt
             promptOut.addProperty("passing", pch.getYieldController().isYieldActive());
+            // ...and whether it's until your next turn (Pass Turn held down) rather than the end of this one
+            if (BridgeHumanPlayer.passingUntilNextTurn(pch)) promptOut.addProperty("passingNext", true);
             // an optional trigger being asked about: the prompt can offer "Always yes" / "Always no"
             final String asking = BridgeHumanPlayer.askingTrigger(pch);
             if (asking != null && pch.getInputQueue().getInput() instanceof forge.gamemodes.match.input.InputConfirm) promptOut.addProperty("triggerKey", asking);

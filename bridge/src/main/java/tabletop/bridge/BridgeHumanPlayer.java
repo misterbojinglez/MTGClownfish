@@ -85,6 +85,16 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
         return controller instanceof Controller c ? c.askingTrigger : null;
     }
 
+    /** "Pass until my next turn" (Pass Turn held down): start it, or stop it (Resume, or a plain Pass Turn). */
+    static void untilNextTurn(final Object controller, final boolean on) {
+        if (controller instanceof Controller c) c.setUntilNextTurn(on);
+    }
+
+    /** Whether the player is passing until their next turn. */
+    static boolean passingUntilNextTurn(final Object controller) {
+        return controller instanceof Controller c && c.untilNextTurnFrom >= 0;
+    }
+
     @Override
     public Player createIngamePlayer(final Game game, final int id) {
         final Player player = new Player(forge.util.GuiDisplayUtil.personalizeHuman(getName()), game, id);
@@ -95,6 +105,44 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
     private static final class Controller extends PlayerControllerHuman {
         Controller(final Game game, final Player player, final LobbyPlayerHuman lobby) {
             super(game, player, lobby);
+        }
+
+        // ---- passing until your next turn -----------------------------------------------------------------
+
+        /**
+         * The turn "Pass until my next turn" was asked on, or -1. It's Forge's yield to a marker at your upkeep, but
+         * that yield is interrupted (cleared) when an opponent casts a spell or attacks you, which over a table's
+         * worth of turns would stop it almost at once: here it goes on, as MTGO's F6 does, through every opponent's
+         * turn until yours begins. You're still asked whatever the game needs of you (blocks, targets, choices).
+         */
+        private volatile int untilNextTurnFrom = -1;
+
+        void setUntilNextTurn(final boolean on) {
+            if (!on) {
+                untilNextTurnFrom = -1;
+                return;
+            }
+            untilNextTurnFrom = getGame().getPhaseHandler().getTurn();
+            armNextTurnMarker();
+        }
+
+        /** Forge's marker at your next upkeep (at or past it already this turn: the one after). */
+        private void armNextTurnMarker() {
+            final forge.game.player.PlayerView me = getPlayer().getView();
+            final boolean atOrPast = forge.gamemodes.match.YieldController.isPriorityAtOrPastMarker(getGame().getView(), me, forge.game.phase.PhaseType.UPKEEP);
+            sendYieldUpdate(new forge.gamemodes.match.YieldUpdate.SetMarker(me, forge.game.phase.PhaseType.UPKEEP, atOrPast));
+        }
+
+        /** At each of your priorities while passing until your next turn: done once it has come, else keep passing. */
+        private void keepPassingUntilNextTurn() {
+            if (untilNextTurnFrom < 0) return;
+            final forge.game.phase.PhaseHandler ph = getGame().getPhaseHandler();
+            if (ph.isPlayerTurn(getPlayer()) && ph.getTurn() > untilNextTurnFrom) {
+                untilNextTurnFrom = -1;
+            } else if (!getYieldController().isYieldActive()) {
+                // an opponent's spell or attack interrupted the yield: it goes on
+                armNextTurnMarker();
+            }
         }
 
         // ---- mana: the wheel, tapping everything at once, and costs that needn't be confirmed ----------------
@@ -362,6 +410,7 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
             tapAll = null;
             flushHeldReveal();
             digs.clear();
+            keepPassingUntilNextTurn();
             eachPlayer = null;
             nextDig = List.of();
             multi = null;

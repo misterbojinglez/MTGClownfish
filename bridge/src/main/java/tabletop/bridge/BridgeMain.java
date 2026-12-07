@@ -802,6 +802,8 @@ public final class BridgeMain {
                     if (unseen != null) {
                         gui.tell(unseen + " just went on the stack, so Pass Turn waited for you. Pass again to let it resolve.");
                     } else {
+                        // a plain Pass Turn takes over from passing until your next turn
+                        BridgeHumanPlayer.untilNextTurn(controller, false);
                         YieldController.endTurn(controller, gui.getCurrentPlayer());
                         // declaring attackers isn't a priority prompt, so the yield alone never moves past it and
                         // Pass Turn seemed to do nothing: it means attacking with nothing, so any attackers picked
@@ -814,8 +816,19 @@ public final class BridgeMain {
                     }
                 }
             }
+            // Pass Turn held down: pass until your next turn begins (through every opponent's turn, as MTGO's F6)
+            case "passUntilNextTurn" -> {
+                BridgeHumanPlayer.untilNextTurn(controller, true);
+                // declaring your attackers isn't a priority prompt: as Pass Turn does, it means attacking with nothing
+                // (the priority you hold now passes by itself: Forge passes a sitting prompt when a yield is set)
+                if ("InputAttack".equals(gui.currentInputSimpleName())) {
+                    if ("Call Back".equals(gui.cancelLabel())) controller.selectButtonCancel();
+                    controller.selectButtonOk();
+                }
+            }
             // takes Pass Turn back: the rest of the turn stops for the player again
             case "resumeTurn" -> {
+                BridgeHumanPlayer.untilNextTurn(controller, false);
                 if (controller instanceof forge.player.PlayerControllerHuman pch) {
                     pch.getYieldController().clearActiveYieldAndDispatch();
                     gui.refreshField();
