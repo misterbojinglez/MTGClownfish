@@ -806,10 +806,13 @@ final class TableTalk {
     }
 
     private static final String[] PERSONAS = {
-        "dry and deadpan, says little, notices everything", "a cheerful optimist who compliments good plays, even ones that hurt",
-        "a sly schemer, always angling for a deal that favours them a little", "blunt and competitive, calls out the biggest threat at the table",
-        "a grudge-holder who remembers every point of damage", "a storyteller who narrates the battle with mock grandeur",
-        "a nervous player who insists they're no threat to anyone", "a friendly trash-talker who gives as good as they get",
+        "blunt and competitive, calls out the biggest threat at the table and plays to win",
+        "a Magic lore buff who shares the story behind the cards on the table: their planes, characters and history "
+                + "(only lore they're sure of, never made up)",
+        "a politics player, always working the table: brokering deals, pointing fingers, keeping the peace when it "
+                + "suits them",
+        "a card-price watcher who remarks on what the cards on the table are worth (rough impressions, never exact "
+                + "figures: prices change) and quips about what they recently bought or opened",
     };
 
     private String systemPrompt() {
