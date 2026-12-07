@@ -59,7 +59,13 @@ import java.util.concurrent.TimeUnit;
  * table, and otherwise only when enough has happened, with a pause between.
  */
 final class TableTalk {
-    private static final String MODEL = "claude-opus-5-5";
+    /** table banter: quick and cheap matters more than depth */
+    private static final String MODEL = "claude-haiku-5-5";
+    /**
+     * where a request Haiku refuses is tried once more: Haiku 5.5 has no server-side fallback (its safety classifiers
+     * can decline banter that only sounds harsh, trash talk and threat assessment), so the retry is made here
+     */
+    private static final String FALLBACK_MODEL = "claude-opus-5-5";
     /** at least this long between remarks nobody asked for */
     private static final long QUIET_MS = 30_000;
     /** requests in one game, so a long one can't run up a bill */
@@ -712,31 +718,47 @@ final class TableTalk {
             sb.append("</table_so_far>\n\nWhat do the AI players say now?");
             prompt = sb.toString();
         }
+        final Call first = call(MODEL, prompt);
+        return first.refused() ? call(FALLBACK_MODEL, prompt).reply() : first.reply();
+    }
+
+    /** One trip to Claude: the reply (null when there's none to use), and whether the model declined the request. */
+    private record Call(Reply reply, boolean refused) {
+        static final Call NONE = new Call(null, false);
+    }
+
+    private Call call(final String model, final String prompt) {
         try {
             if (client == null) {
                 client = (key != null && !key.isBlank()
                         ? AnthropicOkHttpClient.builder().apiKey(key.trim()).timeout(Duration.ofSeconds(40)).maxRetries(1).build()
                         : AnthropicOkHttpClient.fromEnv());
             }
-            final StructuredMessageCreateParams<Reply> params = MessageCreateParams.builder()
-                    .model(MODEL)
+            final var builder = MessageCreateParams.builder()
+                    .model(model)
+                    // room for the reply and for Haiku's thinking, which is on by default (kept short by low effort)
                     .maxTokens(4000L)
                     .systemOfTextBlockParams(List.of(TextBlockParam.builder().text(system)
                             .cacheControl(CacheControlEphemeral.builder().build()).build()))
-                    // a refused request is retried on a fallback model instead of just stopping
-                    .putAdditionalHeader("anthropic-beta", "server-side-fallback-2026-07-01")
-                    .putAdditionalBodyProperty("fallbacks", JsonValue.from("default"))
-                    // table banter: quick and cheap matters more than depth
                     .outputConfig(new StructuredOutputConfig.Builder<Reply>().format(Reply.class).effort(OutputConfig.Effort.LOW).build())
-                    .addUserMessage(prompt)
-                    .build();
+                    .addUserMessage(prompt);
+            if (!model.equals(MODEL)) {
+                // the retry on Opus: Opus can still pass a refusal on to a fallback model server-side (Haiku can't:
+                // there, "fallbacks" does nothing, and a list of models is turned down)
+                builder.putAdditionalHeader("anthropic-beta", "server-side-fallback-2026-07-01")
+                        .putAdditionalBodyProperty("fallbacks", JsonValue.from("default"));
+            }
+            final StructuredMessageCreateParams<Reply> params = builder.build();
             final long t0 = System.currentTimeMillis();
             final StructuredMessage<Reply> response = client.messages().create(params);
             final var raw = response.rawMessage();
-            System.out.println("[tabletalk] request " + requests + ": " + (System.currentTimeMillis() - t0) + " ms, "
-                    + raw.usage().inputTokens() + " in / " + raw.usage().outputTokens() + " out");
-            if (raw.stopReason().filter(r -> r.equals(StopReason.REFUSAL) || r.equals(StopReason.MAX_TOKENS)).isPresent()) return null;
-            return response.content().stream().flatMap(b -> b.text().stream()).map(x -> x.text()).findFirst().orElse(null);
+            final boolean refused = raw.stopReason().filter(StopReason.REFUSAL::equals).isPresent();
+            System.out.println("[tabletalk] request " + requests + " (" + model + "): " + (System.currentTimeMillis() - t0) + " ms, "
+                    + raw.usage().inputTokens() + " in / " + raw.usage().outputTokens() + " out" + (refused ? ", refused" : ""));
+            if (refused) return new Call(null, true);
+            if (raw.stopReason().filter(StopReason.MAX_TOKENS::equals).isPresent()) return Call.NONE;
+            // by type: a response can begin with thinking blocks
+            return new Call(response.content().stream().flatMap(b -> b.text().stream()).map(x -> x.text()).findFirst().orElse(null), false);
         } catch (final NoCredentialsException | CredentialResolutionException e) {
             stop("Tabletalk needs a Claude API key: add one on the game setup screen.");
         } catch (final UnauthorizedException | PermissionDeniedException e) {
@@ -752,7 +774,7 @@ final class TableTalk {
             if (m.contains("api key") || m.contains("apikey") || m.contains("credential")) stop("Tabletalk needs a Claude API key: add one on the game setup screen.");
             else if (!closed) System.err.println("[tabletalk] couldn't reach Claude: " + e);
         }
-        return null;
+        return Call.NONE;
     }
 
     /** It can't go on this game (no key, a bad one): say so once, and leave the deals made to run out. */
