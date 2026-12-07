@@ -4,9 +4,9 @@ import { CANVAS_FONT, cardFaceTexture, roundRect } from './textures';
 
 /**
  * What's happening to a permanent beyond its printed self, drawn over it on the battlefield: goad, suspicion,
- * frost (detained, stunned, kept from untapping), indestructible, hexproof/shroud, shield counters, phasing; the
+ * ward's forcefield, frost (detained, stunned, kept from untapping), indestructible, hexproof/shroud, shield counters, phasing; the
  * face-down card's emblem, the commander's crown notch, a clone's mirror tab, and the labels that go with them
- * (who goaded it, its ward cost, an override stamp).
+ * (who goaded it, an override stamp).
  *
  * Every frame effect is one small shader on one shared plane geometry. Effects whose look is the same on every card
  * (suspicion, frost, indestructible, shield, phasing) share a single material each, so a 4-player board of goaded
@@ -24,13 +24,13 @@ export function tickStatus(dt: number): void {
   TIME.value += dt;
 }
 
-type Kind = 'goad' | 'suspect' | 'frost' | 'indestructible' | 'hexproof' | 'shield' | 'phase';
-const KIND_ID: Record<Kind, number> = { goad: 0, suspect: 1, frost: 2, indestructible: 3, hexproof: 4, shield: 5, phase: 6 };
+type Kind = 'goad' | 'suspect' | 'frost' | 'indestructible' | 'hexproof' | 'shield' | 'phase' | 'ward';
+const KIND_ID: Record<Kind, number> = { goad: 0, suspect: 1, frost: 2, indestructible: 3, hexproof: 4, shield: 5, phase: 6, ward: 7 };
 /**
  * drawn in this order, bottom to top: all above the face and foil, below the labels and badge, and well off the face
  * (a hair's gap loses the depth test to the face on a tilted, floating card seen from the camera's distance)
  */
-const KIND_Z: Record<Kind, number> = { phase: 0.028, suspect: 0.03, frost: 0.032, indestructible: 0.034, goad: 0.036, hexproof: 0.038, shield: 0.04 };
+const KIND_Z: Record<Kind, number> = { phase: 0.028, suspect: 0.03, frost: 0.032, indestructible: 0.034, goad: 0.036, hexproof: 0.038, ward: 0.039, shield: 0.04 };
 
 /** wide enough for the shield bubble and goad's outer glow */
 const PLANE = { w: CARD_W * 1.32, h: CARD_H * 1.24 };
@@ -51,6 +51,10 @@ float hexLines(vec2 p) {
   vec2 g = dot(a, a) < dot(b, b) ? a : b;
   vec2 q = abs(g); float d = max(dot(q, normalize(vec2(1.0, 1.7320508))), q.x);
   return smoothstep(0.42, 0.5, d);
+}
+float vnoise(vec2 p) {
+  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 void main() {
   vec2 p = (vUv - 0.5) * SIZE;
@@ -106,6 +110,25 @@ void main() {
   float sheen = 0.5 + 0.5 * sin(atan(p.y, p.x) * 3.0 + uTime * 1.4);
   col = mix(vec3(0.55, 0.92, 1.0), vec3(1.0, 0.96, 0.75), sheen);
   a = rim * (0.4 + 0.4 * sheen) + (1.0 - smoothstep(0.0, 1.0, e)) * 0.05;
+#elif KIND == 7
+  // ward: a teal forcefield over the card: a shimmering membrane of flowing energy across its face, a bright rim
+  // with arcs of light chasing round it, and now and then a ripple spreading out from the middle
+  float inside = 1.0 - smoothstep(-0.02, 0.04, d);
+  vec2 w = p * 1.6 + vec2(vnoise(p * 1.3 + uTime * 0.35), vnoise(p * 1.3 - uTime * 0.3)) * 1.2;
+  float flow = vnoise(w + vec2(0.0, uTime * 0.5));
+  float veins = smoothstep(0.08, 0.0, abs(flow - 0.5)) * 0.9;
+  float ang = atan(p.y, p.x);
+  float arcs = pow(0.5 + 0.5 * sin(ang * 3.0 - uTime * 2.6), 6.0) + pow(0.5 + 0.5 * sin(ang * 5.0 + uTime * 1.9), 10.0) * 0.6;
+  float rim = smoothstep(0.12, 0.0, abs(d + 0.02));
+  float halo = step(0.0, d) * smoothstep(0.22, 0.0, d);
+  float r = length(p / HALF);
+  float wave = fract(uTime * 0.3);
+  float ripple = smoothstep(0.09, 0.0, abs(r - wave * 1.5)) * (1.0 - wave);
+  vec2 sc = floor(p * 6.0); vec2 sf = fract(p * 6.0) - 0.5;
+  float spark = step(0.97, hash(sc + floor(uTime * 8.0)));
+  float crackle = spark * smoothstep(0.18, 0.0, length(sf)) * inside;
+  col = mix(vec3(0.1, 0.75, 0.7), vec3(0.75, 1.0, 0.95), clamp(veins * 0.6 + arcs * rim + ripple + crackle, 0.0, 1.0));
+  a = inside * (0.07 + veins * 0.22 + ripple * 0.35 + crackle * 0.6) + rim * (0.35 + 0.55 * arcs) + halo * (0.18 + 0.3 * arcs);
 #else
   // phased out: cyan and violet scanlines shimmering over the faded card
   float inside = 1.0 - smoothstep(-0.01, 0.01, d);
@@ -289,7 +312,6 @@ function pill(g: CanvasRenderingContext2D, x: number, y: number, text: string, b
 /** what a card's labels say, so the canvas is redrawn only when that changes */
 interface Labels {
   goad: string | null;
-  ward: string | null;
   suspected: boolean;
   override: string | null;
   cloneOf: string | null;
@@ -342,6 +364,7 @@ export class CardStatus {
     this.frame('hexproof', faceUp && (kws.includes('Hexproof') || kws.includes('Shroud')));
     this.frame('shield', (counters.Shield ?? counters.SHIELD ?? 0) > 0);
     this.frame('phase', !!s.phasedOut);
+    this.frame('ward', faceUp && (!!s.ward || kws.includes('Ward')));
     this.aimGoad(ctx);
 
     // the face-down card's emblem, on its back
@@ -376,7 +399,6 @@ export class CardStatus {
     this.syncLabels(
       {
         goad: s.goadedBy?.length ? `Goaded: ${s.goadedBy.map((id) => ctx.playerName(id)).join(', ')}` : null,
-        ward: faceUp && (s.ward || kws.includes('Ward')) ? (!s.wardCost ? 'Ward' : s.wardCost.startsWith('{') ? `Ward ${s.wardCost}` : `Ward: ${s.wardCost}`) : null,
         suspected: !!s.suspected,
         override: faceUp ? (s.override ?? null) : null,
         cloneOf: faceUp && s.cloneOf ? s.cloneOf.name : null,
@@ -485,7 +507,7 @@ export class CardStatus {
     const key = JSON.stringify(l);
     if (key === this.labelKey) return;
     this.labelKey = key;
-    const any = l.goad || l.ward || l.suspected || l.override || l.cloneOf;
+    const any = l.goad || l.suspected || l.override || l.cloneOf;
     if (!any) {
       if (this.labelMesh) this.labelMesh.visible = false;
       return;
@@ -509,8 +531,6 @@ export class CardStatus {
     if (l.cloneOf) pill(g, 10, 0.39 * CARD_H * PX - 4, `↺ ${l.cloneOf}`, 'rgba(18,28,40,0.82)', '#cfe8ff', 'rgba(170,215,255,0.8)');
     // who goaded it: across the art, under the "Must attack" tag's place
     if (l.goad) pill(g, W / 2, 0.27 * CARD_H * PX, l.goad, 'rgba(120,10,14,0.92)', '#ffe9e4', '#ff8a70', 'center');
-    // ward's cost, on a shield at the right edge of the art
-    if (l.ward) pill(g, W - 8, 0.4 * CARD_H * PX, `⛨ ${l.ward}`, 'rgba(14,70,86,0.92)', '#e6fbff', '#7fe0f0', 'right');
     // suspected: a crossed-out shield at the left of the art's foot
     if (l.suspected) {
       const x = 34;
