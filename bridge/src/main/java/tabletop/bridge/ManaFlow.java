@@ -29,7 +29,8 @@ import java.util.Map;
  *   <li>Added: {@code from} is the card that made it. Mana handed back when a cast is cancelled comes back from
  *       what it was spent on ({@code refund}, {@code from} that card).</li>
  *   <li>Removed: {@code to} is the card of the spell or ability it paid for (engine patch 0011: the pool says what
- *       it's paying for while the mana leaves), none for mana that left any other way (an undone mana ability).</li>
+ *       it's paying for while the mana leaves), none for mana that left any other way (an undone mana ability).
+ *       A test payment (whether a cost could be paid, refunded at once) isn't mana leaving, and isn't tagged.</li>
  * </ul>
  * {@code id} is the same mana in both, so the client can send mana tapped in the middle of paying straight from
  * its source to the spell. Emptying (Cleared) isn't tagged. Runs on the game thread, from the match's event
@@ -97,6 +98,10 @@ final class ManaFlow {
                     }
                 }
             } else {
+                // only a test (can this be paid?, asked at each of your priorities of every card you might cast): the
+                // mana comes straight back, so it's still in the pool as far as anyone can see. Kept as it was, its
+                // refund then adds nothing new (followed, it flew into each card in hand and back out of it)
+                if (e.mode() == EventValueChangeType.Removed && pool.isPayingTest()) return;
                 final SpellAbility paying = pool.getPayingFor();
                 final Card host = paying == null ? null : paying.getHostCard();
                 final Integer to = host == null ? null : host.getId();
