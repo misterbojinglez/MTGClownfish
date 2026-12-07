@@ -117,3 +117,39 @@ Bundle families give the event → effect map Arena uses; we author our own effe
 `Card.MovementPayload_NonStack_VFX`, `Card.ChoiceVFX`, `Card.Highlight`, `Avatar.DeathVFX`, `Avatar.HighlightVFX`,
 `Ability.GainVfx`, `Projectile.SplinePayload`, `Resource.SplinePayload` (mana), `RegionTransfer.RegionVFX`,
 `Card.DepthArtAnimSettings` (parallax "depth art").
+
+## Card materials — observed (`Shader_CardAdvanced`, `Bucket_Card.MaterialOverride`)
+
+Read the same way as the rest of this file: the card shader's declared property list (names, display names,
+defaults) and the values its materials set. No shader code was read or copied.
+
+Arena draws card faces with one configurable shader, **"Sourcery/Card Advanced"** (124 properties). A premium
+treatment is a material with some of its features switched on, not a separate effect laid over the card:
+
+- **Lighting**: ambient + diffuse on the art, plus specular highlights (`_Specular`, `_Gloss`, a per-texel
+  `_SpecularMap`), cube-map reflections (`_CubeMap`, often a noise cube named `NoiseCube`, masked by
+  `_ReflectionMap`, scaled by `_ReflectionScale`), rim lighting (`_RimColor`, `_RimPower`) and a normal map
+  (`_BumpMap`).
+- **Masks are often the art itself**: the stained-glass planeswalker frame uses the main texture as its specular,
+  reflection and emission map, so the bright parts of the art shine and dark inks don't.
+- **Depth art** (`_UseDepth`): `_DepthFoilDistTex` ("Secondary (R: Foil, G: Distortion)": a per-card mask of where
+  the foil goes and where the image distorts), `_DepthUtilityTex` ("Utility Map (RGB: Distortion - Repeat)", a tiling
+  distortion texture), `_DepthDistortionSpeed`, `_DepthDistColor` ("DistanceColor"), `_ViewDirOffset`.
+- **Emission**: `_EmissionMap` with an optional rotation, scrolling noise masks (`_EmissionNoise*`) and waveforms
+  that pulse it (`_UseEmissionWaveforms` sine / triangle / saw / noise, each with a frequency and amplitude).
+- **Others**: Nyx starfields (`_StarMap`, `_StarLabelMap`, `_StarTwinkleSpeed` / `Amount`), morphing between two arts
+  (`_Morph2Tex`, a noise map and an edge ramp), two decal layers with their own normal and specular maps, a jiggle
+  (vertex wobble), dissolve, faded and dimmed states, a legendary toggle.
+
+Values on real materials:
+
+| Material | On | Values |
+|---|---|---|
+| Stained-glass planeswalker frame | specular, bump, reflections (NoiseCube), reflection map, specular map, emission map — all masked by the art | gloss 0.09, specular 0.3 |
+| Showcase "ACES Elemental" gold | specular, bump, reflections, rim, emission waveforms (noise + sine) | gloss 1.05, specular 0.55, reflection 0.245, rim (1, 0.62, 0) power 1.0, sine freq 15.5 amp 0.114, waveform intensity 3.69, depth distortion speed 1.84 |
+| Showcase "ACES Elemental" blue | specular, bump, reflections, depth (foil/distortion mask) | reflection 0.389, waveform intensity 0.16 |
+| Depth art on the battlefield | specular, depth, decal | gloss 0.09, specular 0.3 |
+
+So a foil reads as lit from within: a modest, low-gloss shine and reflection masked by the art's light areas and
+added to it, rather than a layer blended over the whole face. (shader-lab's "Lit from beneath" foil blend follows
+this.)
