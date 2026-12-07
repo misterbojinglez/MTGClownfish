@@ -8,7 +8,8 @@ import { CommandAura } from '../scene/commandAura';
 import { tickStatus, type StatusContext } from '../scene/cardStatus';
 import { MonarchDust } from '../scene/monarchDust';
 import { GhostSkulls } from '../scene/ghostSkull';
-import { Magic } from '../scene/magic';
+import { Magic, type Hue } from '../scene/magic';
+import { ManaFlow, type ManaTarget } from '../scene/manaFlow';
 import { SPOT_POS, SPOT_SCALE, Spotlight } from '../scene/spotlight';
 import { Collapse } from '../scene/collapse';
 import { VineDefeat, type VineTarget } from '../scene/vines';
@@ -92,6 +93,7 @@ export class Table {
 
   private readonly fx: Fx;
   private readonly magic: Magic;
+  private readonly manaFlow: ManaFlow;
   private readonly spotlight: Spotlight;
   private readonly collapse: Collapse;
   /** the meadow's defeat: vines dragging the lost board under */
@@ -144,6 +146,7 @@ export class Table {
     this.fx = new Fx(stage);
     this.spotlight = new Spotlight(stage);
     this.magic = new Magic(stage);
+    this.manaFlow = new ManaFlow(stage, this.magic, () => this.timeScale);
     this.collapse = new Collapse(stage, this.magic);
     this.vines = new VineDefeat(stage);
     this.arrows = new Arrows(stage);
@@ -1122,6 +1125,9 @@ export class Table {
           if (settings.particles !== 'off') jobs.push(this.stage.counterPalm(settings.floorDetail === 'low'));
           break;
         }
+        case 'ManaPool':
+          this.manaMoves(e, snaps);
+          break;
         case 'TurnBegan': {
           const pid = (e.turnOwner as Ref)?.player;
           const name = s.players.find((p) => p.id === pid)?.name;
@@ -1566,6 +1572,67 @@ export class Table {
     const at = this.badgeAt?.(id);
     if (!anchor || !at) return anchor;
     return this.screenToTable(at, anchor);
+  }
+
+  /** Where a colour of mana in a player's pool is on screen: its pip on their plate (set by the HUD's owner). */
+  poolAt: ((playerId: number, color: string) => { x: number; y: number } | null) | null = null;
+  /** A mote of mana reached a player's pool (the HUD's owner makes its pip glow). */
+  onManaPooled: ((playerId: number, color: string) => void) | null = null;
+
+  /**
+   * Mana moving (the bridge's ManaFlow says what moved, from where, to what): made, each mana's mote leaves its
+   * source for its player's pool; spent, it goes from the pool (or, still on its way there, turns in flight) into
+   * the card of the spell or ability it pays for. Mana handed back by a cancelled cast returns from that card.
+   * Spent on nothing we can point at, a mote still flying fades; one already in the pool just goes with its pip.
+   */
+  private manaMoves(e: GameEvent, snaps: Map<number, Snapshot>): void {
+    const flow = e.flow as { id: number; color: string; from?: number; to?: number; refund?: boolean }[] | undefined;
+    const pid = (e.player as Ref)?.player;
+    if (!flow?.length || pid == null || settings.particles === 'off') return;
+    const added = e.mode === 'Added';
+    // a source making several at once (Sol Ring's two) sends them one after another
+    const fromSource = new Map<number, number>();
+    for (const m of flow) {
+      const hue = ('WUBRG'.includes(m.color) && m.color.length === 1 ? m.color : 'C') as Hue;
+      const pool: ManaTarget = () => this.manaPoolPoint(pid, m.color);
+      const key = (added ? m.from : m.to) ?? -1;
+      const nth = fromSource.get(key) ?? 0;
+      fromSource.set(key, nth + 1);
+      if (added) {
+        const start = (m.from != null ? this.effectOrigin(m.from, snaps.get(m.from)) : null) ?? pool();
+        if (!start) continue;
+        this.manaFlow.emerge(m.id, hue, start, pool, { landing: 'pool', delay: nth * 0.09, glint: !m.refund, onLand: () => this.onManaPooled?.(pid, m.color) });
+        continue;
+      }
+      const to = m.to != null ? this.manaTarget(m.to) : null;
+      if (this.manaFlow.redirect(m.id, to, to ? 'card' : 'fade')) continue;
+      if (!to) continue;
+      const start = pool();
+      if (start) this.manaFlow.emerge(m.id, hue, start, to, { landing: 'card', delay: nth * 0.07, glint: false });
+    }
+  }
+
+  /** Where a mote of mana joins a player's pool: under its pip on screen, at the height of their seat (lifted as arrows are). */
+  private manaPoolPoint(pid: number, color: string): THREE.Vector3 | null {
+    const anchor = this.playerWorld(pid);
+    if (!anchor) return null;
+    const at = this.poolAt?.(pid, color) ?? this.badgeAt?.(pid);
+    if (!at) return anchor;
+    const p = this.screenToTable(at, anchor);
+    // screenToTable lowers its point from the ray by an arrow's lift; the mote stays on the ray, right under the pip
+    return p.setY(p.y + 0.3);
+  }
+
+  /**
+   * Where mana spent on a card goes, followed as it moves: the card itself while it's in sight (on the table, or on
+   * its way to the Stack), else its card in the Stack panel (effectOrigin), else its caster.
+   */
+  private manaTarget(id: number): ManaTarget {
+    return () => {
+      const obj = this.cards.get(id);
+      if (obj && obj.root.visible && !this.tucked.has(id) && obj.root.parent) return obj.root.getWorldPosition(new THREE.Vector3());
+      return this.effectOrigin(id);
+    };
   }
 
   /** Where a Stack item is on screen (set by the HUD's owner): its card in the Stack panel, or the panel's tab. */

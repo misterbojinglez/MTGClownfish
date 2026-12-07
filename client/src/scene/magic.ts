@@ -19,7 +19,7 @@ export function huesOf(colors: string | undefined): Hue[] {
 // ---- sprite atlas -------------------------------------------------------------------------------
 
 const CELL = 128;
-const GRID = 4;
+const GRID = 5;
 export const enum Frame {
   Leaf = 0,
   Smoke = 1,
@@ -32,6 +32,18 @@ export const enum Frame {
   Leaf2 = 8,
   Wisp = 9,
   Splat = 10,
+  /** the mana symbols, our own glyphs on a glowing ring (from the effects lab): sun, drop, skull, flame, tree, diamond */
+  ManaW = 11,
+  ManaU = 12,
+  ManaB = 13,
+  ManaR = 14,
+  ManaG = 15,
+  ManaC = 16,
+}
+
+/** a colour of mana's symbol in the atlas */
+export function manaFrame(h: Hue): Frame {
+  return { W: Frame.ManaW, U: Frame.ManaU, B: Frame.ManaB, R: Frame.ManaR, G: Frame.ManaG, C: Frame.ManaC }[h];
 }
 
 function buildAtlas(): THREE.Texture {
@@ -201,6 +213,93 @@ function buildAtlas(): THREE.Texture {
       g.lineTo(Math.cos(a + 0.15) * 26, Math.sin(a + 0.15) * 26);
       g.fill();
     }
+  });
+  // the mana symbols: a glyph on a ring, drawn twice (blurred under sharp) so each carries its own glow
+  const glyph = (i: number, draw: () => void) => {
+    for (const [blur, alpha] of [[5, 0.4], [0, 1]]) {
+      cell(i, () => {
+        g.filter = blur ? `blur(${blur}px)` : 'none';
+        g.globalAlpha = alpha;
+        g.strokeStyle = g.fillStyle = '#ffffff';
+        g.lineWidth = 4;
+        g.beginPath();
+        g.arc(0, 0, 52, 0, Math.PI * 2);
+        g.stroke();
+        g.beginPath();
+        draw();
+      });
+    }
+  };
+  glyph(Frame.ManaW, () => {
+    g.arc(0, 0, 15, 0, Math.PI * 2);
+    g.fill();
+    for (let k = 0; k < 8; k++) {
+      const a = (k / 8) * Math.PI * 2;
+      g.beginPath();
+      g.moveTo(Math.cos(a - 0.16) * 21, Math.sin(a - 0.16) * 21);
+      g.lineTo(Math.cos(a) * 38, Math.sin(a) * 38);
+      g.lineTo(Math.cos(a + 0.16) * 21, Math.sin(a + 0.16) * 21);
+      g.fill();
+    }
+  });
+  glyph(Frame.ManaU, () => {
+    g.moveTo(0, -36);
+    g.bezierCurveTo(14, -14, 26, 2, 26, 14);
+    g.arc(0, 14, 26, 0, Math.PI);
+    g.bezierCurveTo(-26, 2, -14, -14, 0, -36);
+    g.fill();
+  });
+  glyph(Frame.ManaB, () => {
+    g.arc(0, -6, 26, Math.PI * 0.9, Math.PI * 2.1);
+    g.lineTo(18, 22);
+    g.lineTo(-18, 22);
+    g.closePath();
+    g.fill();
+    g.globalCompositeOperation = 'destination-out';
+    for (const ex of [-11, 11]) {
+      g.beginPath();
+      g.arc(ex, -4, 7, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.beginPath();
+    g.moveTo(0, 6);
+    g.lineTo(-4, 13);
+    g.lineTo(4, 13);
+    g.fill();
+    for (const tx of [-9, 0, 9]) g.fillRect(tx - 2, 16, 4, 8);
+    g.globalCompositeOperation = 'source-over';
+  });
+  glyph(Frame.ManaR, () => {
+    g.moveTo(0, 34);
+    g.bezierCurveTo(-26, 30, -28, 4, -12, -10);
+    g.bezierCurveTo(-10, 0, -6, 4, -2, 6);
+    g.bezierCurveTo(-8, -12, 0, -26, 8, -36);
+    g.bezierCurveTo(8, -18, 26, -8, 24, 12);
+    g.bezierCurveTo(22, 28, 12, 34, 0, 34);
+    g.fill();
+  });
+  glyph(Frame.ManaG, () => {
+    for (const [x, y, rad] of [[0, -14, 18], [-15, -2, 15], [15, -2, 15], [0, 4, 15]]) {
+      g.moveTo(x + rad, y);
+      g.arc(x, y, rad, 0, Math.PI * 2);
+    }
+    g.fill();
+    g.beginPath();
+    g.moveTo(-5, 12);
+    g.lineTo(5, 12);
+    g.lineTo(7, 34);
+    g.lineTo(-7, 34);
+    g.closePath();
+    g.fill();
+  });
+  glyph(Frame.ManaC, () => {
+    g.lineWidth = 6;
+    g.moveTo(0, -34);
+    g.lineTo(26, 0);
+    g.lineTo(0, 34);
+    g.lineTo(-26, 0);
+    g.closePath();
+    g.stroke();
   });
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;

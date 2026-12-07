@@ -290,6 +290,8 @@ public final class BridgeMain {
             public void receiveGameEvent(final GameEvent event) {
                 // before the event goes out: a creature's death is sent with what killed it (the ghostly skull)
                 Deaths.watch(thisMatch.getGame(), event);
+                // and mana moving in or out of a pool with where it came from and what it paid for
+                ManaFlow.watch(thisMatch.getGame(), event);
                 for (final SocketGuiGame v : views) v.onGameEvent(event);
                 final JsonObject countered = Counters.watch(thisMatch.getGame(), event);
                 if (countered != null) for (final SocketGuiGame v : views) v.onExtraEvent(countered);

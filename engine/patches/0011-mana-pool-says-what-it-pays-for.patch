@@ -1,0 +1,44 @@
+diff --git a/forge-game/src/main/java/forge/game/mana/ManaPool.java b/forge-game/src/main/java/forge/game/mana/ManaPool.java
+index 79d59b9e9b7..c8cd906adc2 100644
+--- a/forge-game/src/main/java/forge/game/mana/ManaPool.java
++++ b/forge-game/src/main/java/forge/game/mana/ManaPool.java
+@@ -49,6 +49,8 @@ import java.util.*;
+ public class ManaPool extends ManaConversionMatrix implements Iterable<Mana> {
+     private final Player owner;
+     private final ArrayListMultimap<Byte, Mana> floatingMana = ArrayListMultimap.create();
++    /** the spell or ability mana is leaving the pool to pay for, while it leaves (for its Removed event) */
++    private SpellAbility payingFor;
+ 
+     public ManaPool(final Player player) {
+         owner = player;
+@@ -255,14 +257,28 @@ public class ManaPool extends ManaConversionMatrix implements Iterable<Mana> {
+         }
+         // only pay mana into manaCost when the Mana could be removed from the Mana pool
+         // if the mana wasn't in the mana pool then something is wrong
+-        if (!removeMana(mana)) {
+-            return false;
++        final SpellAbility wasPayingFor = payingFor;
++        payingFor = sa;
++        try {
++            if (!removeMana(mana)) {
++                return false;
++            }
++        } finally {
++            payingFor = wasPayingFor;
+         }
+         manaCost.payMana(mana, this);
+ 
+         return true;
+     }
+ 
++    /**
++     * While a Removed event for mana spent on a cost is being handled: the spell or ability it pays for (null for
++     * mana leaving any other way: emptied, undone), so whoever watches the pool can see where it went.
++     */
++    public SpellAbility getPayingFor() {
++        return payingFor;
++    }
++
+     public final boolean isEmpty() {
+         return floatingMana.isEmpty();
+     }

@@ -1753,6 +1753,23 @@ export class Hud {
     return r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
   }
 
+  /** Where a colour of mana in a player's pool is on screen: its pip on their plate, else their pool. */
+  poolPip(playerId: number, color: string): { x: number; y: number } | null {
+    const plate = this.plates.get(playerId);
+    const el = plate?.querySelector<HTMLElement>(`.mana .pip-${color}`) ?? plate?.querySelector<HTMLElement>('.mana');
+    const r = el?.getBoundingClientRect();
+    return r && r.width > 0 ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+  }
+
+  /** A mote of mana arrived in a player's pool: its pip flares. */
+  poolGlow(playerId: number, color: string): void {
+    const pip = this.plates.get(playerId)?.querySelector<HTMLElement>(`.mana .pip-${color}`);
+    if (!pip) return;
+    pip.classList.remove('pip-land');
+    void pip.offsetWidth;
+    pip.classList.add('pip-land');
+  }
+
   plateRect(playerId: number): DOMRect | null {
     return this.plates.get(playerId)?.getBoundingClientRect() ?? null;
   }

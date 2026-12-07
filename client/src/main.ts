@@ -33,6 +33,8 @@ new RadialMenu(() => hud.radialActions(), () => document.body.classList.contains
 table.badgeAt = (id) => hud.badgeCenter(id);
 // tethers from a spell or ability on the Stack start at its card in the panel; hovering one shows its targets
 table.stackAt = (itemId) => hud.stackAnchor(itemId);
+table.poolAt = (pid, color) => hud.poolPip(pid, color);
+table.onManaPooled = (pid, color) => hud.poolGlow(pid, color);
 hud.onStackHover = (itemId) => table.focusStack(itemId);
 const director = new CameraDirector(stage);
 table.onOpponentCast = (card, who) => hud.revealCast(card, `${who} casts ${card.name}`, 2200);

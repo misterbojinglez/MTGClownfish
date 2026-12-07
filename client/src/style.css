@@ -377,6 +377,20 @@ button {
   color: #111;
 }
 
+/* a mote of mana arriving in the pool (ManaFlow): the pip flares */
+.pip-land {
+  animation: pip-land 0.45s ease-out;
+}
+
+@keyframes pip-land {
+  0% { transform: scale(1.45); box-shadow: 0 0 14px 5px rgba(255, 255, 255, 0.85); filter: brightness(1.6); }
+  100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(255, 255, 255, 0); filter: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pip-land { animation: none; }
+}
+
 .pip-W { background: #fff3c2; }
 .pip-U { background: #5fb4ff; }
 .pip-B { background: #a98ad0; }

@@ -1206,6 +1206,7 @@ public final class Serializer {
             }
         }
         Deaths.annotate(o, event);
+        ManaFlow.annotate(o, event);
         return o;
     }
 

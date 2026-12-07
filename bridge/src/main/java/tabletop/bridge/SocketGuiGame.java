@@ -277,7 +277,8 @@ public class SocketGuiGame extends AbstractGuiGame {
         boolean meaningful = changed.size() > 0;
         for (final JsonElement e : pendingEvents) {
             final String kind = e.isJsonObject() && e.getAsJsonObject().has("event") ? e.getAsJsonObject().get("event").getAsString() : "";
-            if (!NOISE_EVENTS.contains(kind)) {
+            // (mana moving is drawn: a pool event saying where its mana came from or went is worth sending)
+            if (!NOISE_EVENTS.contains(kind) || e.getAsJsonObject().has("flow")) {
                 meaningful = true;
                 break;
             }
