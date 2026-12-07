@@ -665,35 +665,36 @@ const SELESNYA_MAIN = /* glsl */ `
       vec3 bed = col * 0.86;
       vec2 c0 = (b.xy + b.zw) * 0.5, hb = (b.zw - b.xy) * 0.5;
       float along = perimeter(p - c0, hb) * 4.0 * (hb.x + hb.y);
-      float wob = (noise(vec2(along * 0.35, float(i) * 3.0)) - 0.5) * 0.25;
-      float line = sd + 0.42 + wob;
-      float o1 = 0.13 * sin(along * 1.6 + float(i));
-      float o2 = 0.13 * sin(along * 1.6 + float(i) + 3.1416);
+      float wob = (noise(vec2(along * 0.25, float(i) * 3.0)) - 0.5) * 0.35;
+      float line = sd + 0.7 + wob;
+      float o1 = 0.24 * sin(along * 0.95 + float(i));
+      float o2 = 0.24 * sin(along * 0.95 + float(i) + 3.1416);
       float d1 = abs(line - o1), d2 = abs(line - o2);
-      float strand = max(smoothstep(0.06, 0.025, d1), smoothstep(0.05, 0.02, d2) * 0.9);
+      float strand = max(smoothstep(0.12, 0.06, d1), smoothstep(0.1, 0.05, d2) * 0.9);
       // leaves: one every 0.75 along, each side in turn, a pointed oval angled off the stem
-      float cellL = floor(along / 0.75);
+      float cellL = floor(along / 1.2);
       float side = mod(cellL, 2.0) * 2.0 - 1.0;
-      float u = (fract(along / 0.75) - 0.5) * 0.75;
+      float u = (fract(along / 1.2) - 0.5) * 1.2;
       float v = (line - o1) * side;
       float tilt = 0.7;
-      vec2 lq = vec2(u * cos(tilt) - v * sin(tilt), u * sin(tilt) + v * cos(tilt)) - vec2(0.1, 0.17);
-      float leafD = (lq.x * lq.x) / (0.2 * 0.2) + (lq.y * lq.y) / (0.085 * 0.085);
+      vec2 lq = vec2(u * cos(tilt) - v * sin(tilt), u * sin(tilt) + v * cos(tilt)) - vec2(0.18, 0.3);
+      float leafD = (lq.x * lq.x) / (0.36 * 0.36) + (lq.y * lq.y) / (0.15 * 0.15);
       float leaf = smoothstep(1.0, 0.75, leafD) * step(0.25, hash(vec2(cellL, float(i) + 1.0)));
-      float rib = smoothstep(0.012, 0.0, abs(lq.y)) * step(leafD, 1.0);
+      float rib = smoothstep(0.022, 0.0, abs(lq.y)) * step(leafD, 1.0);
       // buds: a few small blossoms on the strands
-      float bud = smoothstep(0.075, 0.045, length(vec2(u - 0.18, line - o2))) * step(0.86, hash(vec2(cellL, float(i) + 7.0)));
+      float bud = smoothstep(0.13, 0.08, length(vec2(u - 0.3, line - o2))) * step(0.86, hash(vec2(cellL, float(i) + 7.0)));
       // a soft shadow under it all on the stone
-      float shade = smoothstep(0.32, 0.0, abs(line - 0.08));
-      bed *= 1.0 - 0.32 * shade;
+      float shade = smoothstep(0.55, 0.0, abs(line - 0.12));
+      bed *= 1.0 - 0.4 * shade;
       vec3 lit = 0.35 + light * 1.9;
       float hue = hash(vec2(cellL, float(i) + 3.0));
-      vec3 leafCol = mix(vec3(0.1, 0.24, 0.04), vec3(0.24, 0.38, 0.07), hue) * (0.85 + 0.3 * (1.0 - leafD));
-      leafCol = mix(leafCol, vec3(0.32, 0.45, 0.12), rib * 0.6);
-      vec3 stemCol = vec3(0.13, 0.15, 0.05) * (0.8 + 0.4 * noise(vec2(along * 6.0, 0.0)));
+      // brown and gold, to stand out against the green floor: bark-brown strands, leaves from olive-gold to gilt
+      vec3 leafCol = mix(vec3(0.42, 0.3, 0.07), vec3(0.78, 0.58, 0.16), hue) * (0.85 + 0.3 * (1.0 - leafD));
+      leafCol = mix(leafCol, vec3(0.95, 0.78, 0.35), rib * 0.6);
+      vec3 stemCol = vec3(0.26, 0.15, 0.06) * (0.8 + 0.4 * noise(vec2(along * 6.0, 0.0)));
       vec3 budCol = hash(vec2(cellL, 11.0)) > 0.5 ? vec3(0.95, 0.9, 0.82) : vec3(0.92, 0.55, 0.62);
-      // once the player has lost, the vine browns and wilts
-      vec3 brown = vec3(0.24, 0.16, 0.07);
+      // once the player has lost, the vine dulls to a dead grey-brown and wilts
+      vec3 brown = vec3(0.16, 0.12, 0.08);
       leafCol = mix(leafCol, brown * (0.8 + 0.3 * hue), lost);
       stemCol = mix(stemCol, brown * 0.6, lost);
       bed = mix(bed, stemCol * lit, strand);

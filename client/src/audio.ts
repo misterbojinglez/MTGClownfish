@@ -89,7 +89,6 @@ export const TRACKS: Track[] = [
   { id: 'ebunny-pirate-adventure', artist: 'ebunny', title: 'Pirate Adventure (Acoustic)', src: '/music/ebunny-pirate-adventure.mp3', envs: ['shoals'] },
   { id: 'ebunny-epic-pirate-story', artist: 'ebunny', title: 'Epic Pirate Story', src: '/music/ebunny-epic-pirate-story.mp3', envs: ['shoals'] },
   { id: 'davix2006-hail-pirate-map', artist: 'davix2006', title: 'Hail Pirate Map', src: '/music/davix2006-hail-pirate-map.mp3', envs: ['shoals'] },
-  { id: 'vadim-makes-sound-atlas-england', artist: 'vadim_makes_sound', title: 'Atlas England', src: '/music/vadim-makes-sound-atlas-england.mp3', envs: ['selesnya'] },
   { id: 'geoffharvey-little-paradise', artist: 'geoffharvey', title: 'Little Paradise', src: '/music/geoffharvey-little-paradise.mp3', envs: ['selesnya'] },
   { id: 'harumachimusic-pastorale', artist: 'harumachimusic', title: 'Pastorale (Idyllic Irish Harp)', src: '/music/harumachimusic-pastorale.mp3', envs: ['selesnya'] },
 ];
