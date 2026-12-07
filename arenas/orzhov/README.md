@@ -33,6 +33,8 @@ to `client/public/arena/orzhov/light.webp` (the carpets are lit with it),
 (props laid out round the mats, and the light beams and dust, which mirror `church.py`'s windows and suns: change one,
 change both) and the `orzhov` floor shader in `client/src/scene/environments.ts` (the carpets).
 
+The shared helpers (materials, meshes, runes, the camera) are `arenas/kit.py`.
+
 Coordinates: Blender is Z-up, the game Y-up; game (x, y, z) is Blender (x, -z, y), one unit each (a card is 2.5
 wide). The medallion's centre is the table circle's, game (0, 0, -2.35). If the floor's area or framing changes,
 update `ORZHOV_FLOOR` in environments.ts.

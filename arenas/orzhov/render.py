@@ -14,6 +14,8 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+# the kit shared by every arena
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import church  # noqa: E402
 import floor  # noqa: E402
 import kit  # noqa: E402

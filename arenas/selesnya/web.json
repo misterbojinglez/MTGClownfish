@@ -1,0 +1,63 @@
+{
+ "what": "The contract between the Blender props (props_blend.py) and the game (client/src/scene/arenaSet.ts, the Selesnya config), for blender-to-web's build_web_glb.py and finish.py. Units are game units (a card is 2.5 wide), not metres.",
+ "model": {
+  "file": "selesnya-props.glb",
+  "root": "SELESNYA_PROPS",
+  "sections": {
+   "Tree": {
+    "collection": "10_tree",
+    "triangles": 9000,
+    "atlas_px": 2048
+   },
+   "Bench": {
+    "collection": "20_bench",
+    "triangles": 3000,
+    "atlas_px": 1024
+   },
+   "Statue": {
+    "collection": "30_statue",
+    "triangles": 8000,
+    "atlas_px": 1024
+   },
+   "Lantern": {
+    "collection": "40_lantern",
+    "triangles": 2500,
+    "atlas_px": 1024
+   },
+   "Fern": {
+    "collection": "50_fern",
+    "triangles": 2500,
+    "atlas_px": 512
+   }
+  },
+  "emissive": {
+   "lantern_light": {
+    "materials": [
+     "LanternGlow"
+    ],
+    "color": [
+     1.0,
+     0.82,
+     0.45
+    ]
+   }
+  },
+  "drop_objects": [],
+  "drop_materials": [],
+  "priority": {
+   "keep": [
+    "Tree",
+    "Statue"
+   ],
+   "give": []
+  },
+  "loose_max": 0.01,
+  "cull": "section",
+  "ao_distance": 1.2,
+  "normals": false
+ },
+ "page": {
+  "what": "Not a page: the game lays the props out round the players' mats (arenaSet.ts, mirrored in lookdev.py).",
+  "sections": []
+ }
+}
