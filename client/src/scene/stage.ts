@@ -8,10 +8,9 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createPalmPass, PALM_DURATION, PALM_IMPACT } from './counterPalm';
 import { onSettings, settings } from '../settings';
 import { uiZoom } from '../uiScale';
-import { envInfo, floorFragment, ORZHOV_FLOOR, type EnvId } from './environments';
-import { MeadowGrass } from './meadowGrass';
+import { blenderFloor, envInfo, floorFragment, type EnvId } from './environments';
 import { ShoalsLife } from './shoalsLife';
-import { OrzhovSet } from './orzhov';
+import { ArenaSet, ORZHOV, SELESNYA } from './arenaSet';
 
 // Camera framing measured from Arena's battlefield scenes (docs/arena-reference.md).
 export const CAMERA_FOV = 34;
@@ -97,9 +96,14 @@ export class Stage {
   /** the battlefield's environment (settings.environment) and what moves on it */
   private env: EnvId | null = null;
   private motes!: THREE.Points;
-  private grass!: MeadowGrass;
   private shoals!: ShoalsLife;
-  private orzhov!: OrzhovSet;
+  /** the Blender-built arenas' sets round the table (props, the sunlight in the air) */
+  private orzhov!: ArenaSet;
+  private selesnya!: ArenaSet;
+  /** the floor texture and lightmap the current environment wants (one arriving late for another is set aside) */
+  private wantFloor = '';
+  private wantLight = '';
+  private readonly lightTextures = new Map<string, THREE.Texture>();
   /** each environment's floor texture, loaded when first needed (the ritual painting, the basilica's floor) */
   private readonly floorTextures = new Map<string, THREE.Texture>();
   private lastMats: THREE.Vector4[] = [];
@@ -144,9 +148,9 @@ export class Stage {
     this.buildLights();
     this.buildTable();
     this.buildMotes();
-    this.grass = new MeadowGrass(this);
     this.shoals = new ShoalsLife(this);
-    this.orzhov = new OrzhovSet(this);
+    this.orzhov = new ArenaSet(this, ORZHOV);
+    this.selesnya = new ArenaSet(this, SELESNYA);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -368,7 +372,7 @@ export class Stage {
 
   /**
    * The battlefield's environment: its floor shader, what's beyond it, and what moves on it (embers for the
-   * ritual arena, blades of grass and thistledown for the meadow; the shoals' water moves in the floor itself).
+   * ritual arena, the Blender arenas' sets and sunlight; the shoals' water moves in the floor itself).
    */
   setEnvironment(id: EnvId): void {
     if (id === this.env) return;
@@ -379,13 +383,13 @@ export class Stage {
     (this.scene.background as THREE.Color).set(info.sky);
     (this.scene.fog as THREE.Fog).color.set(info.sky);
     this.motes.visible = id === 'ritual' && settings.particles !== 'off';
-    this.grass.setActive(false);
     this.shoals.setActive(false);
-    this.grass.setActive(id === 'meadow');
     this.shoals.setActive(id === 'shoals');
     this.orzhov.setActive(id === 'orzhov');
-    this.useFloorTexture(id === 'orzhov' ? ORZHOV_FLOOR.src : '/table-floor.jpg');
-    if (id === 'orzhov') this.useLightmap();
+    this.selesnya.setActive(id === 'selesnya');
+    const bf = blenderFloor(id);
+    this.useFloorTexture(bf ? bf.src : '/table-floor.jpg');
+    if (bf) this.useLightmap(bf.light);
     this.placeFloor();
     // daylight for the open-air tables: a brighter, neutral sky over the cards, the ground's colour beneath
     if (id === 'ritual') {
@@ -397,16 +401,21 @@ export class Stage {
       this.hemiLight.color.set('#ffe9cc');
       this.hemiLight.groundColor.set('#3a2a18');
       this.hemiLight.intensity = 0.6;
+    } else if (id === 'selesnya') {
+      // a forest clearing: sunlit leaves above, moss and earth below
+      this.hemiLight.color.set('#fff0cc');
+      this.hemiLight.groundColor.set('#2c3a14');
+      this.hemiLight.intensity = 0.7;
     } else {
-      this.hemiLight.color.set(id === 'meadow' ? '#f2f0e0' : '#e4f6ff');
-      this.hemiLight.groundColor.set(id === 'meadow' ? '#3a4a18' : '#7a6a46');
+      this.hemiLight.color.set('#e4f6ff');
+      this.hemiLight.groundColor.set('#7a6a46');
       this.hemiLight.intensity = 0.75;
     }
     this.renderer.shadowMap.needsUpdate = true;
     this.wake();
   }
 
-  /** The floor shader's uniforms, for what lives on it (MeadowGrass, ShoalsLife). */
+  /** The floor shader's uniforms, for what lives on it (ShoalsLife, the Blender arenas' sets). */
   get lifeUniforms(): Record<string, THREE.IUniform> {
     return this.tableMaterial.uniforms;
   }
@@ -417,7 +426,7 @@ export class Stage {
   }
 
   /**
-   * A lost player's mat (by tableMats index) in the meadow or the shoals: grown over / under the tide (0..1),
+   * A lost player's mat (by tableMats index) in the Blender arenas or the shoals: withered, burnt away, under the tide (0..1),
    * over `seconds`, or at once. Resolves when it's done. (The ritual mat collapses into magma instead: Collapse.)
    */
   setMatLost(index: number, seconds = 0): Promise<void> {
@@ -464,7 +473,7 @@ export class Stage {
   }
 
   /**
-   * Just where the mats and the ritual circle are, drawn on the floor (and kept clear by the long grass): cheap
+   * Just where the mats and the ritual circle are, drawn on the floor: cheap
    * enough to call every frame while the table rearranges itself. setTableLayout does this and dresses the rest.
    */
   setTableShape(mats: THREE.Vector4[], circle: { x: number; z: number; r: number }): void {
@@ -475,20 +484,20 @@ export class Stage {
     u.uMatCount.value = Math.min(4, mats.length);
     u.uCircle.value.set(circle.x, circle.z, circle.r);
     this.placeFloor();
-    this.grass.keepOff(mats);
     this.wake();
   }
 
   /**
    * Where the floor texture lies, from the table's circle: the ritual painting's glowing ring (12.1% of its width)
-   * on the circle; the basilica's medallion centred on it, the floor scaled with it (ORZHOV_FLOOR).
+   * on the circle; a Blender arena's medallion centred on it, the floor scaled with it (blenderFloor).
    */
   private placeFloor(): void {
     const u = this.tableMaterial.uniforms;
     const c = u.uCircle.value as THREE.Vector3;
-    if (this.env === 'orzhov') {
-      const k = c.z / ORZHOV_FLOOR.ringR;
-      u.uFloorRect.value.set(c.x, c.y, ORZHOV_FLOOR.w * k, ORZHOV_FLOOR.h * k);
+    const bf = this.env ? blenderFloor(this.env) : null;
+    if (bf) {
+      const k = c.z / bf.ringR;
+      u.uFloorRect.value.set(c.x, c.y, bf.w * k, bf.h * k);
     } else {
       const floorW = c.z / FLOOR_RING_RADIUS;
       u.uFloorRect.value.set(c.x, c.y, floorW, floorW / FLOOR_ASPECT);
@@ -498,6 +507,7 @@ export class Stage {
   /** Put an environment's floor texture under the floor shader (it shows once loaded; until then, plain stone). */
   private useFloorTexture(src: string): void {
     const u = this.tableMaterial.uniforms;
+    this.wantFloor = src;
     const have = this.floorTextures.get(src);
     if (have) {
       u.uFloor.value = have;
@@ -510,7 +520,7 @@ export class Stage {
       tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
       this.floorTextures.set(src, tex);
       // still wanted (the environment may have changed again while it loaded)
-      if ((this.env === 'orzhov') === (src === ORZHOV_FLOOR.src)) {
+      if (this.wantFloor === src) {
         u.uFloor.value = tex;
         u.uHasFloor.value = 1;
         this.wake();
@@ -518,12 +528,21 @@ export class Stage {
     });
   }
 
-  /** The basilica's lightmap, loaded once. */
-  private useLightmap(): void {
+  /** A Blender arena's lightmap (the light on its floor, on a white floor), each loaded once. */
+  private useLightmap(src: string): void {
     const u = this.tableMaterial.uniforms;
-    if (u.uHasLight.value) return;
-    new THREE.TextureLoader().load(ORZHOV_FLOOR.light, (tex) => {
+    this.wantLight = src;
+    const have = this.lightTextures.get(src);
+    if (have) {
+      u.uFloorLight.value = have;
+      u.uHasLight.value = 1;
+      return;
+    }
+    u.uHasLight.value = 0;
+    new THREE.TextureLoader().load(src, (tex) => {
       tex.colorSpace = THREE.SRGBColorSpace;
+      this.lightTextures.set(src, tex);
+      if (this.wantLight !== src) return;
       u.uFloorLight.value = tex;
       u.uHasLight.value = 1;
       this.wake();
@@ -561,9 +580,9 @@ export class Stage {
   setTableLayout(mats: THREE.Vector4[], circle: { x: number; z: number; r: number }): void {
     this.setTableShape(mats, circle);
     this.lastMats = mats.slice(0, 4);
-    this.grass.setMats(this.lastMats);
     this.shoals.setMats(this.lastMats);
     this.orzhov.setMats(this.lastMats);
+    this.selesnya.setMats(this.lastMats);
     let minX = -34, maxX = 34, minZ = -26, maxZ = 26;
     for (const m of mats) {
       minX = Math.min(minX, m.x - 6);
@@ -768,7 +787,7 @@ export class Stage {
         // pits where a lost player's mat collapsed (Collapse): the floor isn't drawn there, the pit is
         uHoles: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
         uHoleCount: { value: 0 },
-        // each mat's defeat in the meadow and the shoals (0..1): grown over, under the tide
+        // each mat's defeat in the Blender arenas and the shoals (0..1): withered, burnt away, under the tide
         uMatLost: { value: [0, 0, 0, 0] },
         // the environments' life (envLife.ts): its places on the ground, the shoals' rocks and fish
         uSpots: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },

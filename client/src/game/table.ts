@@ -8,7 +8,7 @@ import { CommandAura } from '../scene/commandAura';
 import { tickStatus, type StatusContext } from '../scene/cardStatus';
 import { MonarchDust } from '../scene/monarchDust';
 import { GhostSkulls } from '../scene/ghostSkull';
-import { Magic, type Hue } from '../scene/magic';
+import { Frame, Magic, type Hue } from '../scene/magic';
 import { ManaFlow, type ManaTarget } from '../scene/manaFlow';
 import { SPOT_POS, SPOT_SCALE, Spotlight } from '../scene/spotlight';
 import { Collapse } from '../scene/collapse';
@@ -40,7 +40,7 @@ const DEFAULT_MOVE = 0.8;
 const RESEAT_SECONDS = 2.8;
 /** the pause between the last defeat settling and the table closing up (ms) */
 const RESEAT_PAUSE_MS = 700;
-/** in the meadow, a lost player's card higher than this off the table is in the air: it fades rather than being seized */
+/** in the enclave, a lost player's card higher than this off the table is in the air: it fades rather than being seized */
 const LOST_RESTING_Y = 1.5;
 /** how long a lost player's flyers take to come down before the brambles seize them (ms) */
 const LANDING_MS = 450;
@@ -96,7 +96,7 @@ export class Table {
   private readonly manaFlow: ManaFlow;
   private readonly spotlight: Spotlight;
   private readonly collapse: Collapse;
-  /** the meadow's defeat: vines dragging the lost board under */
+  /** the enclave's defeat: vines dragging the lost board under */
   private readonly vines: VineDefeat;
   /** players whose mats have collapsed (they lost): nothing of theirs is drawn on the table any more */
   private readonly sunk = new Set<number>();
@@ -370,7 +370,7 @@ export class Table {
    * The table closes up into a duel. The two left turn and slide from where they sat into the duel's seats (one at
    * your side swings round to face you; one across draws in) and everything of theirs comes along, cards, piles,
    * plates and all, every frame; their mats travel and reshape into the duel's two; the lost players' mats shrink
-   * away and what marks their defeat heals over (the ritual's scar closes, the meadow's grave sinks and its crows
+   * away and what marks their defeat heals over (the ritual's scar closes, the enclave's grave sinks and its crows
    * fly off; the shoals' mats just go under), their plates fade; the camera glides to the duel's view, and the
    * long grass parts round the mats as they come. All on one ease, so it reads as one movement.
    */
@@ -400,7 +400,7 @@ export class Table {
     const remnants = before.flatMap((seat, i) => {
       if (!leaving.has(seat.player.id)) return [];
       if (env === 'ritual') return [this.collapse.close(fromMats[i], seconds * 0.85)];
-      if (env === 'meadow') return [this.vines.lowerGrave(fromMats[i], seconds * 0.7)];
+      if (env === 'selesnya') return [this.vines.lowerGrave(fromMats[i], seconds * 0.7)];
       return [];
     });
     // nothing on the table mid-tween: from here every frame puts each card where its seat has got to
@@ -832,7 +832,7 @@ export class Table {
    * everything of theirs on the table sinks and burns away into it.
    */
   private playerLost(pid: number, state: GameState): Promise<void> {
-    if (this.stage.environment() === 'meadow') return this.overgrown(pid, state);
+    if (this.stage.environment() === 'selesnya') return this.overgrown(pid, state);
     const done = this.lostMat(pid, state, true);
     for (const obj of this.cards.values()) {
       const s = obj.state;
@@ -861,8 +861,8 @@ export class Table {
   }
 
   /**
-   * A player lost in the meadow: vines burst from the ground and drag everything of theirs under (VineDefeat), and
-   * once the board has gone the grass grows back over their clearing.
+   * A player lost in the enclave: vines burst from the ground and drag everything of theirs under (VineDefeat), and
+   * once the board has gone their bed of moss withers.
    */
   private overgrown(pid: number, state: GameState): Promise<void> {
     // The brambles arch over what they seize, as high as it stands, so only what rests on the table is seized: a
@@ -903,7 +903,7 @@ export class Table {
         void Promise.all(each).then(() => resolve());
       }, landing ? LANDING_MS : 0);
     });
-    // the grass grows back round the grave as the board goes under
+    // the moss withers round the grave as the board goes under
     const regrown = new Promise<void>((resolve) => {
       setTimeout(() => void this.lostMat(pid, state, true).then(resolve), 2400 + (landing ? LANDING_MS : 0));
     });
@@ -924,9 +924,11 @@ export class Table {
     const i = seatsFor(state, this.localId).findIndex((s) => s.player.id === pid);
     const mat = tableMats(state, this.localId)[i];
     if (!mat) return Promise.resolve();
-    // joined after a loss in the meadow: its grave is already there
-    if (!animate && this.stage.environment() === 'meadow') this.vines.grave(mat, false);
-    if (this.stage.environment() !== 'ritual') return this.stage.setMatLost(i, animate ? 4 : 0);
+    // joined after a loss in the enclave: its grave is already there
+    if (!animate && this.stage.environment() === 'selesnya') this.vines.grave(mat, false);
+    // the basilica's carpet burns away (the floor shader), cinders rising off it as it goes
+    if (animate && this.stage.environment() === 'orzhov') this.cinders(mat, 4.5);
+    if (this.stage.environment() !== 'ritual') return this.stage.setMatLost(i, animate ? (this.stage.environment() === 'orzhov' ? 4.5 : 4) : 0);
     if (!animate) {
       this.collapse.scar(mat);
       return Promise.resolve();
@@ -934,7 +936,33 @@ export class Table {
     return this.collapse.play(mat);
   }
 
-  /** A card on a lost mat in the meadow or the shoals sinks a little and dissolves in the environment's colour. */
+  /**
+   * Cinders off a burning carpet (the basilica): over the burn, embers lift from all across the mat and drift up on
+   * the heat, cooling from orange to dull red as they rise, and small tongues of flame lick up while it's alight.
+   */
+  private cinders(mat: THREE.Vector4, seconds: number): void {
+    const r = (a: number, b: number) => a + Math.random() * (b - a);
+    const t0 = performance.now();
+    const add = this.magic.add;
+    const tick = () => {
+      const t = (performance.now() - t0) / 1000 / seconds;
+      if (t > 1.15) return;
+      // most while the fire is at its height, a few still lifting off the ash after
+      const n = Math.round(14 * Math.sin(Math.PI * Math.min(1, t)) + 2);
+      for (let k = 0; k < n; k++) {
+        const x = r(mat.x, mat.z), z = r(mat.y, mat.w);
+        add.emit({ pos: new THREE.Vector3(x, 0.15, z), vel: new THREE.Vector3(r(-0.4, 0.4), r(0.9, 2.4), r(-0.4, 0.4)), frame: Frame.Dot, color: Math.random() < 0.5 ? '#ffd27a' : '#ff9a3a', colorEnd: '#4a1206', size: r(0.08, 0.2), life: r(1.4, 2.8), drag: 0.6, gravity: -0.35, sway: 0.9, fadeIn: 0.08 });
+        if (t < 0.85 && Math.random() < 0.35) {
+          add.emit({ pos: new THREE.Vector3(r(mat.x, mat.z), 0.1, r(mat.y, mat.w)), vel: new THREE.Vector3(0, r(1.2, 2.2), 0), frame: Frame.Flame, color: '#ffcf6a', colorEnd: '#ff3a10', size: r(0.5, 0.95), life: r(0.35, 0.65), rot: r(-0.3, 0.3), grow: 0.5, drag: 2, fadeIn: 0.05 });
+        }
+      }
+      this.stage.wake();
+      setTimeout(tick, 60);
+    };
+    tick();
+  }
+
+  /** A card on a lost mat in the Blender arenas or the shoals sinks a little and dissolves in the environment's colour. */
   private fadeAway(obj: CardObject, delay: number): Promise<void> {
     gsap.killTweensOf(obj.root.position);
     const st = { v: 0 };

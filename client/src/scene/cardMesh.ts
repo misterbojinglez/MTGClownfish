@@ -374,7 +374,7 @@ export class CardObject {
   /** Idle hover for flyers, under body so it never fights the strike and wobble tweens. */
   private readonly lift = new THREE.Group();
   private hoverH = 0;
-  /** a flyer brought down to the table (the meadow's vines dragging it under): it stops floating, quickly */
+  /** a flyer brought down to the table (the enclave's vines dragging it under): it stops floating, quickly */
   grounded = false;
   onTable = false;
   /** dropped from the table and its materials freed: an animation still running on it must not put it back */

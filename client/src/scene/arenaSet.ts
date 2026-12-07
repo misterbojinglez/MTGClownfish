@@ -405,7 +405,7 @@ export class ArenaSet {
             p.z += cos(sway * 0.7) * 0.8 * uK;
             vec4 mv = modelViewMatrix * vec4(p, 1.0);
             gl_Position = projectionMatrix * mv;
-            gl_PointSize = (0.45 + 0.3 * seed.z) * uK * uScale / -mv.z;
+            gl_PointSize = (0.9 + 0.5 * seed.z) * uK * uScale / -mv.z;
             vSpin = sway * 0.8;
             // in at the top, out as it settles
             vAlpha = smoothstep(0.0, 0.08, h) * smoothstep(1.0, 0.85, h);

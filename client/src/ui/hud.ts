@@ -570,7 +570,7 @@ export class Hud {
     group('Random decks', 'EDHREC', 'Its commander rankings and average decks');
     group('Music', 'leberch · delosound · sonican', 'The Ritual Circle, licensed from Pixabay');
     group('Music of the Shoals', 'ebunny · davix2006', '“Pirate Adventure (Acoustic)”, “Epic Pirate Story” and “Hail Pirate Map”, licensed from Pixabay');
-    group('Music of the Meadow', 'vadim_makes_sound · geoffharvey · harumachimusic', '“Atlas England”, “Little Paradise” and “Pastorale (Idyllic Irish Harp)”, licensed from Pixabay');
+    group('Music of the Selesnya Enclave', 'vadim_makes_sound · geoffharvey · harumachimusic', '“Atlas England”, “Little Paradise” and “Pastorale (Idyllic Irish Harp)”, licensed from Pixabay');
     group('End-of-game theme', 'alexzavesa', '“Inspiring Epic Logo”, licensed from Pixabay');
     group('Sound effects', 'universfield · olivia_parker', 'Punch and impact sounds, licensed from Pixabay');
     group('Sounds of the brambles', 'floraphonic · soumages · kave_msri', 'Rope stretching, dry earth crumbling and crows calling, licensed from Pixabay');

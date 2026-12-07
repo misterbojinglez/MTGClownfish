@@ -52,7 +52,7 @@ const PUNCHES = ['/sfx/punch-1.mp3', '/sfx/punch-2.mp3', '/sfx/punch-3.mp3'];
 const PUNCH_TRIM = [1, 1.07, 1.2];
 const PUNCH_LEVEL = 0.5;
 /**
- * The Meadow's bramble moment (credited on the start screen's Credits; trimmed, 44.1 kHz, about -14.5 LUFS like
+ * The Selesnya enclave's bramble moment (credited on the start screen's Credits; trimmed, 44.1 kHz, about -14.5 LUFS like
  * the punches): the brambles' rope-like stretch as they tighten and tug, earth crumbling as the headstones break
  * through, and the crows' caws.
  */
@@ -79,7 +79,7 @@ export interface Track {
 
 /**
  * Background music for games, licensed from Pixabay (credited on the start screen's Credits). Each surrounding has
- * its own playlist (the Orzhov basilica shares the ritual arena's, for now). The Shoals and Meadow tracks were trimmed of
+ * its own playlist (the Orzhov basilica shares the ritual arena's, for now). The Shoals and Selesnya tracks (the Meadow's, before it became the enclave) were trimmed of
  * their silent ends and loudness-matched to -12.3 LUFS (-1 dBTP), like the end-of-game theme.
  */
 export const TRACKS: Track[] = [
@@ -89,9 +89,9 @@ export const TRACKS: Track[] = [
   { id: 'ebunny-pirate-adventure', artist: 'ebunny', title: 'Pirate Adventure (Acoustic)', src: '/music/ebunny-pirate-adventure.mp3', envs: ['shoals'] },
   { id: 'ebunny-epic-pirate-story', artist: 'ebunny', title: 'Epic Pirate Story', src: '/music/ebunny-epic-pirate-story.mp3', envs: ['shoals'] },
   { id: 'davix2006-hail-pirate-map', artist: 'davix2006', title: 'Hail Pirate Map', src: '/music/davix2006-hail-pirate-map.mp3', envs: ['shoals'] },
-  { id: 'vadim-makes-sound-atlas-england', artist: 'vadim_makes_sound', title: 'Atlas England', src: '/music/vadim-makes-sound-atlas-england.mp3', envs: ['meadow'] },
-  { id: 'geoffharvey-little-paradise', artist: 'geoffharvey', title: 'Little Paradise', src: '/music/geoffharvey-little-paradise.mp3', envs: ['meadow'] },
-  { id: 'harumachimusic-pastorale', artist: 'harumachimusic', title: 'Pastorale (Idyllic Irish Harp)', src: '/music/harumachimusic-pastorale.mp3', envs: ['meadow'] },
+  { id: 'vadim-makes-sound-atlas-england', artist: 'vadim_makes_sound', title: 'Atlas England', src: '/music/vadim-makes-sound-atlas-england.mp3', envs: ['selesnya'] },
+  { id: 'geoffharvey-little-paradise', artist: 'geoffharvey', title: 'Little Paradise', src: '/music/geoffharvey-little-paradise.mp3', envs: ['selesnya'] },
+  { id: 'harumachimusic-pastorale', artist: 'harumachimusic', title: 'Pastorale (Idyllic Irish Harp)', src: '/music/harumachimusic-pastorale.mp3', envs: ['selesnya'] },
 ];
 
 /** The playlist for the current surroundings, as indexes into TRACKS. */

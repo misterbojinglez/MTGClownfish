@@ -3,8 +3,8 @@ import type { Stage } from './stage';
 
 /**
  * Where the environments' life goes: open ground around the mats (never on them, where the cards lie), and of that
- * preferably where the camera can see it and the HUD doesn't cover it. The goat, the flower patches and lawns, the
- * rocks, seagrass beds and fish all choose their places from here.
+ * preferably where the camera can see it and the HUD doesn't cover it. The shoals' rocks, seagrass beds and fish
+ * choose their places from here.
  */
 
 /** the ground anything is ever placed on: x, z bounds (beyond it the camera never looks) */

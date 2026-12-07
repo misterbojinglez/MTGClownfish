@@ -14,7 +14,7 @@ export type StackHold = '0' | '1' | '2' | '3';
 
 export type OnOff = 'on' | 'off';
 /** the battlefield's surroundings (scene/environments.ts) */
-export type Environment = 'ritual' | 'meadow' | 'shoals' | 'orzhov';
+export type Environment = 'ritual' | 'selesnya' | 'shoals' | 'orzhov';
 /** the interface's size relative to Auto (which fits it to the window), in percent (uiScale.ts) */
 export type UiSize = '80' | '90' | '100' | '115' | '130' | '150';
 export const UI_SIZES: readonly UiSize[] = ['80', '90', '100', '115', '130', '150'];
@@ -52,7 +52,7 @@ export const DEFAULT_SETTINGS: Settings = { environment: 'ritual', frameRate: 'a
 
 const STORE_KEY = 'mtgclownfish.settings';
 const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
-  environment: ['ritual', 'meadow', 'shoals', 'orzhov'],
+  environment: ['ritual', 'selesnya', 'shoals', 'orzhov'],
   frameRate: ['auto', '30', '60', 'max'],
   particles: ['full', 'reduced', 'off'],
   floorDetail: ['high', 'low'],
@@ -74,6 +74,8 @@ function load(): Settings {
   const s: Settings = { ...DEFAULT_SETTINGS };
   try {
     const saved = JSON.parse(localStorage.getItem(STORE_KEY) ?? '{}') as Partial<Record<keyof Settings, unknown>>;
+    // the Meadow became the Selesnya enclave: whoever chose it gets the forest that replaced it
+    if (saved.environment === 'meadow') saved.environment = 'selesnya';
     for (const key of Object.keys(CHOICES) as (keyof Settings)[]) {
       const v = saved[key];
       if ((CHOICES[key] as readonly unknown[]).includes(v)) (s as Record<keyof Settings, unknown>)[key] = v;

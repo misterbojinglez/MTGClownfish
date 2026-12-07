@@ -6,7 +6,7 @@ import { sfx } from '../audio';
 import { Crow } from './crows';
 
 /**
- * The meadow's defeat: brambles bind the lost player's board and drag it under, and a grave is left where it was.
+ * The Selesnya enclave's defeat: brambles bind the lost player's board and drag it under, and a grave is left where it was.
  *
  * One orchestrated beat: the board is read as clusters (cards that overlap or nearly touch, such as a pile of
  * lands, an aura on its creature, a row of creatures, are bound together, and clusters are kept far enough apart
