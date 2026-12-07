@@ -40,10 +40,12 @@ import forge.game.zone.ZoneType;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
@@ -151,6 +153,13 @@ final class TableTalk {
     /** people who have said something since the last deal they were part of: only they can be party to one */
     private final Set<String> hasSpoken = new HashSet<>();
     private String board = "";
+    /**
+     * each player's turns so far, counted from the turn events: Forge's turn number counts every player's turns
+     * (in a four-player game, turn 3 is the third player's first), and the model took it for everyone's own count
+     * ("it's turn 3 and you've no land" to someone who hadn't had a turn). Forge's own count per player goes up
+     * only after the turn event, so it would be one short for whoever's turn is starting.
+     */
+    private final Map<String, Integer> turnsBegun = new HashMap<>();
     private int logRead;
     private int heat;
     private boolean wronged;
@@ -379,7 +388,8 @@ final class TableTalk {
                 logRead = all.size();
                 trim();
             }
-            if (event instanceof GameEventTurnBegan) {
+            if (event instanceof GameEventTurnBegan tb) {
+                if (tb.turnOwner() != null) turnsBegun.merge(tb.turnOwner().getName(), 1, Integer::sum);
                 if (heat == 0 && requests == 0) heat = 6; // hellos
                 heat += 1;
                 board = board();
@@ -424,6 +434,12 @@ final class TableTalk {
         });
     }
 
+    private static String ordinal(final int n) {
+        final int tens = n % 100;
+        final String suffix = tens >= 11 && tens <= 13 ? "th" : switch (n % 10) { case 1 -> "st"; case 2 -> "nd"; case 3 -> "rd"; default -> "th"; };
+        return n + suffix;
+    }
+
     /** What everyone at the table can see. */
     private String board() {
         final StringBuilder sb = new StringBuilder();
@@ -445,12 +461,15 @@ final class TableTalk {
                 else perms.add(c.getName() + (c.isCreature() ? " " + c.getNetPower() + "/" + c.getNetToughness() : ""));
             }
             sb.append(", ").append(lands).append(" lands");
+            final int turns = turnsBegun.getOrDefault(p.getName(), 0);
+            sb.append(turns == 0 ? ", hasn't had a turn yet" : ", " + turns + (turns == 1 ? " turn" : " turns") + " so far");
             if (perms.size() > 25) sb.append("; ").append(String.join(", ", perms.subList(0, 25))).append(" and ").append(perms.size() - 25).append(" more");
             else if (!perms.isEmpty()) sb.append("; ").append(String.join(", ", perms));
             sb.append('\n');
         }
         final Player active = game.getPhaseHandler().getPlayerTurn();
-        if (active != null) sb.append("It is ").append(active.getName()).append("'s turn (turn ").append(game.getPhaseHandler().getTurn()).append(").\n");
+        if (active != null) sb.append("It is ").append(active.getName()).append("'s turn, their ")
+                .append(ordinal(Math.max(1, turnsBegun.getOrDefault(active.getName(), 0)))).append(".\n");
         if (game.isGameOver()) sb.append("The game is over.\n");
         return sb.toString();
     }
@@ -810,6 +829,11 @@ final class TableTalk {
                 newest last). You see only what everyone sees. The AI players hold hands you don't know, so never claim \
                 to have a particular card, and never announce a specific play as certain: a separate engine chooses the \
                 plays.
+
+                The board says how many turns each player has had. The log's "Turn N" lines count every player's turns \
+                together, so in a four-player game turn 3 is only the third player's first turn: go by each player's own \
+                count. Few lands early on is normal, and a player who hasn't had a turn yet has none; don't tease anyone \
+                for being behind on lands until they've had a few turns.
 
                 A player named "You" is the human at this screen. The log says "You attack"; speak to them as "you", and \
                 write "You" in deal fields. Other players marked (human) are people too.
