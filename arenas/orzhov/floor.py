@@ -23,7 +23,7 @@ def materials():
         'black': kit.marble('MarbleBlack', (0.006, 0.006, 0.008), (0.24, 0.22, 0.2), (0.012, 0.011, 0.014), rough=0.1, scale=0.1),
         'gold': kit.metal('Gold', (1.0, 0.70, 0.28), rough=0.22),
         'gold_dark': kit.metal('GoldAged', (0.62, 0.42, 0.16), rough=0.38),
-        'rune_glow': kit.glow('RuneGlow', (0.72, 0.84, 1.0), 9.0),
+        'rune_glow': kit.glow('RuneGlow', (0.72, 0.84, 1.0), 2.2),
     }
 
 

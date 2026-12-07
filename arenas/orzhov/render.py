@@ -1,6 +1,7 @@
 """Renders the Orzhov basilica.
 
     blender -b --factory-startup -P render.py -- floor [--preview]     the game's floor texture (straight down)
+    blender -b --factory-startup -P render.py -- light [--preview]     the same light on a white floor (1024 wide)
     blender -b --factory-startup -P render.py -- lookdev [--preview]   the whole church from the game's camera
 
 Outputs land in arenas/orzhov/out/.
@@ -89,21 +90,33 @@ def reflection_sky():
 
 def floor_lights():
     """The floor as the church lights it: the low sun through the side windows (coloured shafts with the lead
-    lines in them), a dim fill under the vault, and the braziers' warm pools at the square's corners."""
+    lines in them) and a dim fill under the vault, low enough that the shafts stand out of the shadow."""
     c = CENTRE
-    church.suns(8.0)
-    fill = light('AREA', 'VaultFill', (c.x, c.y, church.WALL_H - 2), 7000, (1.0, 0.9, 0.78), size=100)
+    church.suns(SUN)
+    fill = light('AREA', 'VaultFill', (c.x, c.y, church.WALL_H - 2), 2400, (1.0, 0.9, 0.78), size=100)
     fill.visible_camera = False
     # (no braziers here: the game moves them with the seats, and draws their warm pools where they stand)
     reflection_sky()
 
 
-def render_floor(preview):
-    scene = kit.use_cycles(samples=48 if preview else 512)
+SUN = 11.0
+
+
+def render_floor(preview, lightmap=False):
+    """The floor texture; lightmap=True renders the same light falling on a plain white floor instead (the game
+    lights its carpets and dust with it, so they brighten where the window light lies)."""
+    scene = kit.use_cycles(samples=(32 if lightmap else 48) if preview else (128 if lightmap else 512))
     world()
     M = floor.materials()
     M['stone'] = kit.plain('Stone', (0.16, 0.15, 0.17), rough=0.7)
-    floor.build(M)
+    obs = floor.build(M)
+    if lightmap:
+        white = kit.plain('LightmapWhite', (0.8, 0.8, 0.8), rough=1.0, noise_amt=0.0)
+        for ob in obs:
+            ob.data.materials.clear()
+            ob.data.materials.append(white)
+        # the vault fill at about a quarter of white, the window pools near the top
+        scene.view_settings.exposure = -0.6
     church.build(M, show_to_camera=False)
     floor_lights()
     cam = bpy.data.cameras.new('Top')
@@ -115,11 +128,12 @@ def render_floor(preview):
     ob.location = (0, 0, 120)
     ob.rotation_euler = (0, 0, 0)
     scene.camera = ob
-    scale = 0.25 if preview else 1.0
+    scale = (0.25 if preview else 1.0) * (0.25 if lightmap else 1.0)
     scene.render.resolution_x = int(4096 * scale)
     scene.render.resolution_y = int(4096 * FLOOR_H / FLOOR_W * scale)
     scene.render.image_settings.file_format = 'PNG'
-    scene.render.filepath = os.path.join(OUT, 'floor_preview.png' if preview else 'floor.png')
+    name = 'light' if lightmap else 'floor'
+    scene.render.filepath = os.path.join(OUT, f'{name}_preview.png' if preview else f'{name}.png')
     bpy.ops.render.render(write_still=True)
 
 
@@ -131,6 +145,8 @@ def main():
     kit.clear_scene()
     if mode == 'floor':
         render_floor(preview)
+    elif mode == 'light':
+        render_floor(preview, lightmap=True)
     elif mode == 'lookdev':
         import lookdev
         lookdev.render(preview)

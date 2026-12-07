@@ -385,6 +385,7 @@ export class Stage {
     this.shoals.setActive(id === 'shoals');
     this.orzhov.setActive(id === 'orzhov');
     this.useFloorTexture(id === 'orzhov' ? ORZHOV_FLOOR.src : '/table-floor.jpg');
+    if (id === 'orzhov') this.useLightmap();
     this.placeFloor();
     // daylight for the open-air tables: a brighter, neutral sky over the cards, the ground's colour beneath
     if (id === 'ritual') {
@@ -514,6 +515,18 @@ export class Stage {
         u.uHasFloor.value = 1;
         this.wake();
       }
+    });
+  }
+
+  /** The basilica's lightmap, loaded once. */
+  private useLightmap(): void {
+    const u = this.tableMaterial.uniforms;
+    if (u.uHasLight.value) return;
+    new THREE.TextureLoader().load(ORZHOV_FLOOR.light, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      u.uFloorLight.value = tex;
+      u.uHasLight.value = 1;
+      this.wake();
     });
   }
 
@@ -749,6 +762,9 @@ export class Stage {
         uFloor: { value: null as THREE.Texture | null },
         uFloorRect: { value: new THREE.Vector4(0, -2.35, 9 / FLOOR_RING_RADIUS, 9 / FLOOR_RING_RADIUS / FLOOR_ASPECT) },
         uHasFloor: { value: 0 },
+        // the basilica's lightmap (the floor's light on a white floor), for what lies on the floor there: its carpets
+        uFloorLight: { value: null as THREE.Texture | null },
+        uHasLight: { value: 0 },
         // pits where a lost player's mat collapsed (Collapse): the floor isn't drawn there, the pit is
         uHoles: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
         uHoleCount: { value: 0 },

@@ -5,8 +5,9 @@
 //           around them bends in gusts that roll across the field (painted strokes and real blades, MeadowGrass);
 //           swathes of long and short grass, wildflower patches, and a goat grazing her lawns (goat.ts).
 //   orzhov: the Orzhov basilica, built and lit in Blender (arenas/orzhov): black and white marble with a great gilded
-//           medallion under the table, coloured light from the stained glass lying across it; mats inlaid in gold
-//           with glowing runes in the players' colours; pillars, statues, braziers and pews round the mats (orzhov.ts).
+//           medallion under the table, coloured light from the stained glass lying across it, beams of it in the air
+//           with dust drifting in them; mats are crimson carpet runners; pillars, statues, braziers and pews round the
+//           mats (orzhov.ts).
 //   shoals: shallow turquoise sea; mats are sandbars with water lapping and foaming at their shores, the sea
 //           rippling, glinting and throwing caustics on the sand beneath; rock formations, seagrass beds and fish
 //           swimming under the surface (ShoalsLife).
@@ -41,7 +42,7 @@ export const ENVIRONMENTS: EnvInfo[] = [
  * table circle's usual radius (9), and where the medallion's centre (the table circle's) sits in it, up from its
  * bottom edge. The floor is scaled with the circle, as the ritual painting is.
  */
-export const ORZHOV_FLOOR = { src: '/arena/orzhov/floor.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
+export const ORZHOV_FLOOR = { src: '/arena/orzhov/floor.webp', light: '/arena/orzhov/light.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
 
 export function envInfo(id: EnvId): EnvInfo {
   return ENVIRONMENTS.find((e) => e.id === id) ?? ENVIRONMENTS[0];
@@ -716,81 +717,70 @@ const SHOALS_MAIN = /* glsl */ `
 `;
 
 /**
- * The basilica: the Blender floor (marble, the gilded medallion, the stained glass light on it) under the mats.
- * Each mat is inlaid in the floor: a gold line at its edge and another inside it, between them a band of black
- * marble with runes glowing in the player's colours (pale silver-blue without a commander), a shimmer running round
- * them; inside, the floor a little darker so the cards read. A lost player's runes go out and their mat dims under
- * ash. Braziers (uSpots, kind 2) and candelabra (kind 3) throw warm, flickering pools round where they stand.
+ * The basilica: the Blender floor (marble, the gilded medallion, the stained glass light on it) under the mats, which
+ * are crimson carpet runners as a church lays down its aisles: a woven nap, a darker border with a gold thread, a
+ * gold edge, the marble just round it in their shadow. The carpets are lit by the same light as the floor, read
+ * from a lightmap rendered with it (uFloorLight: that light on a white floor), so the window pools lie across them
+ * too; a lost player's carpet greys under ash. Braziers (uSpots, kind 2) and candelabra (kind 3) throw warm,
+ * flickering pools round where they stand. The nave falls into shadow away from the table.
  */
 const ORZHOV_MAIN = /* glsl */ `
-  // one made-up rune in a cell (u along the band, v across it, both -0.5..0.5): a stave and a branch or two
-  float segDist(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
-  float rune(vec2 q, float seed) {
-    float d = segDist(q, vec2(0.0, -0.36), vec2(0.0, 0.36));
-    float h1 = hash(vec2(seed, 1.7)), h2 = hash(vec2(seed, 4.3)), h3 = hash(vec2(seed, 8.1));
-    float y1 = h1 < 0.5 ? 0.36 : 0.06;
-    d = min(d, segDist(q, vec2(0.0, y1), vec2(h2 < 0.5 ? -0.26 : 0.26, y1 - 0.24)));
-    if (h3 > 0.35) d = min(d, segDist(q, vec2(0.0, -0.1), vec2(h3 > 0.68 ? -0.26 : 0.26, h1 < 0.5 ? -0.34 : 0.14)));
-    if (h2 > 0.7) d = min(d, segDist(q, vec2(-0.2, 0.2), vec2(0.2, -0.05)));
-    return d;
-  }
+  uniform sampler2D uFloorLight;
+  uniform float uHasLight;
   void main() {
     vec2 p = vWorld.xz;
     holes(p);
+    vec2 fuv = vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, ORZ_V - (p.y - uFloorRect.y) / uFloorRect.w);
+    float inside = smoothstep(0.0, 0.025, fuv.x) * smoothstep(1.0, 0.975, fuv.x) * smoothstep(0.0, 0.025, fuv.y) * smoothstep(1.0, 0.975, fuv.y);
     vec3 col = vec3(0.05, 0.045, 0.055) * (0.75 + 0.5 * fbm(p * 0.07));
     if (uHasFloor > 0.5) {
-      vec2 fuv = vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, ORZ_V - (p.y - uFloorRect.y) / uFloorRect.w);
       vec3 f = texture2D(uFloor, clamp(fuv, 0.0, 1.0)).rgb;
-      float inside = smoothstep(0.0, 0.025, fuv.x) * smoothstep(1.0, 0.975, fuv.x) * smoothstep(0.0, 0.025, fuv.y) * smoothstep(1.0, 0.975, fuv.y);
-      // darker than rendered, and the brightest light (the window pools) compressed, so the cards stay the brightest thing
-      f = f * 0.66 / (1.0 + dot(f, vec3(0.3, 0.5, 0.2)) * 0.45);
+      // a touch darker than rendered, the brightest light (the window pools) eased off so the cards stay brightest
+      f = f * 0.8 / (1.0 + dot(f, vec3(0.3, 0.5, 0.2)) * 0.35);
       col = mix(col, f, inside);
     }
-    // lit from the middle: the nave falls into shadow away from the table
-    col *= mix(1.0, 0.42, smoothstep(26.0, 62.0, length(p - uCircle.xy)));
+    // the light falling here (for the carpets): the lightmap, or a dim even light until it has loaded
+    vec3 light = vec3(0.12);
+    if (uHasLight > 0.5) light = mix(light, texture2D(uFloorLight, clamp(fuv, 0.0, 1.0)).rgb, inside);
     // warm pools round the braziers and candelabra, flickering
+    vec3 warm = vec3(0.0);
     for (int i = 0; i < 8; i++) {
       if (i >= uSpotCount) break;
       vec4 s = uSpots[i];
       if (s.w < 1.5) continue;
       float d = length(p - s.xy) / s.z;
       float flick = 0.82 + 0.1 * sin(uTime * 7.3 + s.x) + 0.08 * sin(uTime * 13.1 + s.y * 1.7);
-      float pool = exp(-d * d * 2.6) * flick;
-      col += col * vec3(1.0, 0.55, 0.22) * pool * (s.w > 2.5 ? 0.7 : 1.4) + vec3(0.16, 0.06, 0.015) * pool;
+      warm += vec3(1.0, 0.5, 0.18) * exp(-d * d * 2.6) * flick * (s.w > 2.5 ? 0.35 : 0.7);
     }
-    // the mats, inlaid
+    col += col * warm * 2.0 + vec3(0.12, 0.045, 0.012) * warm;
+    light += warm * 0.35;
+    // the carpets
     for (int i = 0; i < 4; i++) {
       if (i >= uMatCount) break;
       vec4 b = uMats[i];
       float sd = sdBox(p, b);
-      if (sd > 0.35) continue;
+      if (sd > 0.45) continue;
+      // the marble round a carpet lies in its shadow
+      if (sd > 0.0) { col *= 1.0 - 0.35 * smoothstep(0.45, 0.0, sd); continue; }
       float lost = uMatLost[i];
-      if (sd < -1.15) {
-        // inside: darker so the cards read, and under ash once the player has lost
-        col *= 0.74;
-        col = mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))) * 0.45, lost * 0.85);
-        continue;
-      }
-      vec3 gold = vec3(0.95, 0.68, 0.28) * (0.7 + 0.45 * noise(p * 1.7 + float(i) * 7.0));
-      // the band between the lines: black marble with runes
-      float band = smoothstep(-0.12, -0.18, sd) * smoothstep(-1.08, -1.02, sd);
-      vec2 c = (b.xy + b.zw) * 0.5, h = (b.zw - b.xy) * 0.5;
-      float along = perimeter(p - c, h) * 4.0 * (h.x + h.y);
-      float cell = floor(along / 0.82);
-      vec2 q = vec2(fract(along / 0.82) - 0.5, (sd + 0.6) / 0.82);
-      float glyph = smoothstep(0.075, 0.03, rune(q, cell + float(i) * 31.0));
-      vec3 glowCol = identity(i, hash(vec2(cell, float(i))), vec3(0.72, 0.84, 1.0));
-      float shimmer = 0.65 + 0.35 * sin(uTime * 1.4 - along * 0.35);
-      vec3 bandCol = mix(col * 0.25, vec3(0.02, 0.018, 0.024), 0.7);
-      bandCol += glowCol * glyph * shimmer * 0.85 * (1.0 - lost);
-      // a soft glow spilling onto the stone either side of the band
-      col += glowCol * 0.025 * shimmer * (1.0 - lost) * smoothstep(0.35, -0.6, sd) * smoothstep(-1.15, -0.6, sd);
-      col = mix(col, bandCol, band);
-      // the gold lines: at the edge and inside it
-      float line = smoothstep(0.09, 0.03, abs(sd + 0.08)) + smoothstep(0.08, 0.025, abs(sd + 1.1));
-      col = mix(col, gold * mix(1.0, 0.45, lost), clamp(line, 0.0, 1.0));
-      if (sd < 0.0) col = mix(col, col * 0.82, smoothstep(-0.95, -1.15, sd));
+      // crimson wool: a fine weave, the nap brushed lighter and darker in drifts, worn a little paler where walked
+      float weave = 0.92 + 0.08 * sin(p.x * 38.0) * sin(p.y * 38.0);
+      float nap = 0.82 + 0.36 * fbm(p * 0.9 + float(i) * 5.0);
+      vec3 wool = vec3(0.2, 0.014, 0.02) * weave * nap;
+      // a border band of deeper red with a gold thread through it, then a gold edge
+      float border = smoothstep(-1.05, -0.95, sd);
+      wool = mix(wool, vec3(0.11, 0.008, 0.013) * weave, border);
+      float thread = smoothstep(0.05, 0.015, abs(sd + 0.6));
+      float edge = smoothstep(-0.16, -0.1, sd);
+      vec3 gold = vec3(0.62, 0.42, 0.14) * (0.8 + 0.4 * noise(p * 3.0));
+      wool = mix(wool, gold, max(thread * 0.85, edge));
+      vec3 carpet = wool * (0.3 + light * 1.7);
+      // the edge rolls down to the floor, a little darker
+      carpet *= 0.85 + 0.15 * smoothstep(0.0, -0.3, sd);
+      col = mix(carpet, vec3(dot(carpet, vec3(0.3, 0.5, 0.2))) * 0.5, lost * 0.85);
     }
+    // lit from the middle: the nave falls into shadow away from the table
+    col *= mix(1.0, 0.4, smoothstep(24.0, 60.0, length(p - uCircle.xy)));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }

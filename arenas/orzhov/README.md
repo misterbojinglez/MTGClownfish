@@ -18,6 +18,7 @@ blender-to-web skill (`~/.claude/skills/blender-to-web`). Everything is re-runna
 B=/Applications/Blender.app/Contents/MacOS/Blender
 cd arenas/orzhov
 $B -b --factory-startup -P render.py -- floor              # out/floor.png (4096 x 3672); add --preview to look
+$B -b --factory-startup -P render.py -- light              # out/light.png: the same light on a white floor (1024)
 $B -b --factory-startup -P render.py -- lookdev --preview  # out/game_duel, game_four, nave
 $B -b --factory-startup -P props_blend.py                  # out/props.blend
 mkdir -p web && cp web.json web/
@@ -26,9 +27,11 @@ $B -b <repo>/arenas/orzhov/out/props.blend --factory-startup -P build_web_glb.py
 python3 finish.py <repo>/arenas/orzhov/web/web.json --source <repo>/arenas/orzhov/out/props.blend   # look at web_out/compare_*.jpg
 ```
 
-Then into the client: `out/floor.png` to `client/public/arena/orzhov/floor.webp` (WebP, quality 88),
+Then into the client: `out/floor.png` to `client/public/arena/orzhov/floor.webp` (WebP, quality 88), `out/light.png`
+to `client/public/arena/orzhov/light.webp` (the carpets are lit with it),
 `web/web_out/props.glb` to `client/public/arena/orzhov/props.glb`. The game side is `client/src/scene/orzhov.ts`
-(props laid out round the mats) and the `orzhov` floor shader in `client/src/scene/environments.ts`.
+(props laid out round the mats, and the light beams and dust, which mirror `church.py`'s windows and suns: change one,
+change both) and the `orzhov` floor shader in `client/src/scene/environments.ts` (the carpets).
 
 Coordinates: Blender is Z-up, the game Y-up; game (x, y, z) is Blender (x, -z, y), one unit each (a card is 2.5
 wide). The medallion's centre is the table circle's, game (0, 0, -2.35). If the floor's area or framing changes,
