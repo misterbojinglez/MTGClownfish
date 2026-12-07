@@ -138,7 +138,11 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
             if (untilNextTurnFrom < 0) return;
             final forge.game.phase.PhaseHandler ph = getGame().getPhaseHandler();
             if (ph.isPlayerTurn(getPlayer()) && ph.getTurn() > untilNextTurnFrom) {
+                // your turn: done, and the yield ended here rather than left to Forge's marker. Set during your own
+                // turn, that marker ends only if Forge looks at it exactly in your upkeep; when it didn't (a four-player
+                // game's upkeep can go by without), it ran on through your whole turn
                 untilNextTurnFrom = -1;
+                if (getYieldController().isYieldActive()) getYieldController().clearActiveYieldAndDispatch();
             } else if (!getYieldController().isYieldActive()) {
                 // an opponent's spell or attack interrupted the yield: it goes on
                 armNextTurnMarker();
