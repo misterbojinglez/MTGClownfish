@@ -4,6 +4,9 @@
 //   meadow: a wind-swept field; mats are worn earth clearings fringed with clover and wildflowers, and the grass
 //           around them bends in gusts that roll across the field (painted strokes and real blades, MeadowGrass);
 //           swathes of long and short grass, wildflower patches, and a goat grazing her lawns (goat.ts).
+//   orzhov: the Orzhov basilica, built and lit in Blender (arenas/orzhov): black and white marble with a great gilded
+//           medallion under the table, coloured light from the stained glass lying across it; mats inlaid in gold
+//           with glowing runes in the players' colours; pillars, statues, braziers and pews round the mats (orzhov.ts).
 //   shoals: shallow turquoise sea; mats are sandbars with water lapping and foaming at their shores, the sea
 //           rippling, glinting and throwing caustics on the sand beneath; rock formations, seagrass beds and fish
 //           swimming under the surface (ShoalsLife).
@@ -12,7 +15,7 @@
 // over a lost clearing once vines have dragged the board under (vines.ts), the tide covers a lost sandbar (a stand-in),
 // and the ritual mat collapses into magma instead.
 
-export type EnvId = 'ritual' | 'meadow' | 'shoals';
+export type EnvId = 'ritual' | 'meadow' | 'shoals' | 'orzhov';
 
 export interface EnvInfo {
   id: EnvId;
@@ -30,7 +33,15 @@ export const ENVIRONMENTS: EnvInfo[] = [
   { id: 'ritual', name: 'Ritual Circle', blurb: 'Rune stone, lava and embers', thumb: '/env/ritual.jpg', sky: '#07060a', fade: '#ff7a2a' },
   { id: 'meadow', name: 'Meadow', blurb: 'Wind across a wildflower field', thumb: '/env/meadow.jpg', sky: '#5f6b3a', fade: '#b8e070' },
   { id: 'shoals', name: 'Shoals', blurb: 'Sandbars in a shallow sea', thumb: '/env/shoals.jpg', sky: '#0b3d63', fade: '#8fe6ff' },
+  { id: 'orzhov', name: 'Orzhov Basilica', blurb: 'Marble, gold and stained glass', thumb: '/env/orzhov.jpg', sky: '#08070a', fade: '#ffd98a' },
 ];
+
+/**
+ * The basilica's floor texture (arenas/orzhov/render.py, rendered straight down): the world area it covers at the
+ * table circle's usual radius (9), and where the medallion's centre (the table circle's) sits in it, up from its
+ * bottom edge. The floor is scaled with the circle, as the ritual painting is.
+ */
+export const ORZHOV_FLOOR = { src: '/arena/orzhov/floor.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
 
 export function envInfo(id: EnvId): EnvInfo {
   return ENVIRONMENTS.find((e) => e.id === id) ?? ENVIRONMENTS[0];
@@ -704,8 +715,90 @@ const SHOALS_MAIN = /* glsl */ `
   }
 `;
 
+/**
+ * The basilica: the Blender floor (marble, the gilded medallion, the stained glass light on it) under the mats.
+ * Each mat is inlaid in the floor: a gold line at its edge and another inside it, between them a band of black
+ * marble with runes glowing in the player's colours (pale silver-blue without a commander), a shimmer running round
+ * them; inside, the floor a little darker so the cards read. A lost player's runes go out and their mat dims under
+ * ash. Braziers (uSpots, kind 2) and candelabra (kind 3) throw warm, flickering pools round where they stand.
+ */
+const ORZHOV_MAIN = /* glsl */ `
+  // one made-up rune in a cell (u along the band, v across it, both -0.5..0.5): a stave and a branch or two
+  float segDist(vec2 p, vec2 a, vec2 b) { vec2 pa = p - a, ba = b - a; float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0); return length(pa - ba * h); }
+  float rune(vec2 q, float seed) {
+    float d = segDist(q, vec2(0.0, -0.36), vec2(0.0, 0.36));
+    float h1 = hash(vec2(seed, 1.7)), h2 = hash(vec2(seed, 4.3)), h3 = hash(vec2(seed, 8.1));
+    float y1 = h1 < 0.5 ? 0.36 : 0.06;
+    d = min(d, segDist(q, vec2(0.0, y1), vec2(h2 < 0.5 ? -0.26 : 0.26, y1 - 0.24)));
+    if (h3 > 0.35) d = min(d, segDist(q, vec2(0.0, -0.1), vec2(h3 > 0.68 ? -0.26 : 0.26, h1 < 0.5 ? -0.34 : 0.14)));
+    if (h2 > 0.7) d = min(d, segDist(q, vec2(-0.2, 0.2), vec2(0.2, -0.05)));
+    return d;
+  }
+  void main() {
+    vec2 p = vWorld.xz;
+    holes(p);
+    vec3 col = vec3(0.05, 0.045, 0.055) * (0.75 + 0.5 * fbm(p * 0.07));
+    if (uHasFloor > 0.5) {
+      vec2 fuv = vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, ORZ_V - (p.y - uFloorRect.y) / uFloorRect.w);
+      vec3 f = texture2D(uFloor, clamp(fuv, 0.0, 1.0)).rgb;
+      float inside = smoothstep(0.0, 0.025, fuv.x) * smoothstep(1.0, 0.975, fuv.x) * smoothstep(0.0, 0.025, fuv.y) * smoothstep(1.0, 0.975, fuv.y);
+      // darker than rendered, and the brightest light (the window pools) compressed, so the cards stay the brightest thing
+      f = f * 0.66 / (1.0 + dot(f, vec3(0.3, 0.5, 0.2)) * 0.45);
+      col = mix(col, f, inside);
+    }
+    // lit from the middle: the nave falls into shadow away from the table
+    col *= mix(1.0, 0.42, smoothstep(26.0, 62.0, length(p - uCircle.xy)));
+    // warm pools round the braziers and candelabra, flickering
+    for (int i = 0; i < 8; i++) {
+      if (i >= uSpotCount) break;
+      vec4 s = uSpots[i];
+      if (s.w < 1.5) continue;
+      float d = length(p - s.xy) / s.z;
+      float flick = 0.82 + 0.1 * sin(uTime * 7.3 + s.x) + 0.08 * sin(uTime * 13.1 + s.y * 1.7);
+      float pool = exp(-d * d * 2.6) * flick;
+      col += col * vec3(1.0, 0.55, 0.22) * pool * (s.w > 2.5 ? 0.7 : 1.4) + vec3(0.16, 0.06, 0.015) * pool;
+    }
+    // the mats, inlaid
+    for (int i = 0; i < 4; i++) {
+      if (i >= uMatCount) break;
+      vec4 b = uMats[i];
+      float sd = sdBox(p, b);
+      if (sd > 0.35) continue;
+      float lost = uMatLost[i];
+      if (sd < -1.15) {
+        // inside: darker so the cards read, and under ash once the player has lost
+        col *= 0.74;
+        col = mix(col, vec3(dot(col, vec3(0.3, 0.5, 0.2))) * 0.45, lost * 0.85);
+        continue;
+      }
+      vec3 gold = vec3(0.95, 0.68, 0.28) * (0.7 + 0.45 * noise(p * 1.7 + float(i) * 7.0));
+      // the band between the lines: black marble with runes
+      float band = smoothstep(-0.12, -0.18, sd) * smoothstep(-1.08, -1.02, sd);
+      vec2 c = (b.xy + b.zw) * 0.5, h = (b.zw - b.xy) * 0.5;
+      float along = perimeter(p - c, h) * 4.0 * (h.x + h.y);
+      float cell = floor(along / 0.82);
+      vec2 q = vec2(fract(along / 0.82) - 0.5, (sd + 0.6) / 0.82);
+      float glyph = smoothstep(0.075, 0.03, rune(q, cell + float(i) * 31.0));
+      vec3 glowCol = identity(i, hash(vec2(cell, float(i))), vec3(0.72, 0.84, 1.0));
+      float shimmer = 0.65 + 0.35 * sin(uTime * 1.4 - along * 0.35);
+      vec3 bandCol = mix(col * 0.25, vec3(0.02, 0.018, 0.024), 0.7);
+      bandCol += glowCol * glyph * shimmer * 0.85 * (1.0 - lost);
+      // a soft glow spilling onto the stone either side of the band
+      col += glowCol * 0.025 * shimmer * (1.0 - lost) * smoothstep(0.35, -0.6, sd) * smoothstep(-1.15, -0.6, sd);
+      col = mix(col, bandCol, band);
+      // the gold lines: at the edge and inside it
+      float line = smoothstep(0.09, 0.03, abs(sd + 0.08)) + smoothstep(0.08, 0.025, abs(sd + 1.1));
+      col = mix(col, gold * mix(1.0, 0.45, lost), clamp(line, 0.0, 1.0));
+      if (sd < 0.0) col = mix(col, col * 0.82, smoothstep(-0.95, -1.15, sd));
+    }
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
 /** The full fragment shader for an environment's floor. ringV: where the ritual painting's ring sits (Stage). */
 export function floorFragment(id: EnvId, ringV: number): string {
+  if (id === 'orzhov') return PRELUDE + ORZHOV_MAIN.replace('ORZ_V', ORZHOV_FLOOR.v.toFixed(4));
   const main = id === 'meadow' ? MEADOW_MAIN : id === 'shoals' ? SHOALS_MAIN : ritualMain(ringV.toFixed(3));
   return PRELUDE + main;
 }

@@ -1,0 +1,29 @@
+{
+ "what": "The contract between the Blender props (props_blend.py) and the game (client/src/scene/orzhov.ts), for blender-to-web's build_web_glb.py and finish.py. Units are game units (a card is 2.5 wide), not metres.",
+ "model": {
+  "file": "orzhov-props.glb",
+  "root": "ORZHOV_PROPS",
+  "sections": {
+   "Pillar": {"collection": "10_pillar", "triangles": 14000, "atlas_px": 2048},
+   "Pew": {"collection": "20_pew", "triangles": 2500, "atlas_px": 1024},
+   "Statue": {"collection": "30_statue", "triangles": 9000, "atlas_px": 1024},
+   "Brazier": {"collection": "40_brazier", "triangles": 5000, "atlas_px": 1024},
+   "Candelabrum": {"collection": "50_candelabrum", "triangles": 3500, "atlas_px": 1024}
+  },
+  "emissive": {
+   "coals": {"materials": ["Coals"], "color": [1.0, 0.36, 0.08]},
+   "flame": {"materials": ["Flame"], "color": [1.0, 0.72, 0.32]}
+  },
+  "drop_objects": [],
+  "drop_materials": [],
+  "priority": {"keep": ["Pillar", "Statue"], "give": []},
+  "loose_max": 0.01,
+  "cull": "section",
+  "ao_distance": 1.2,
+  "normals": false
+ },
+ "page": {
+  "what": "Not a page: the game lays the props out round the players' mats (orzhov.ts placements, mirrored in lookdev.py).",
+  "sections": []
+ }
+}

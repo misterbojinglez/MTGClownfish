@@ -8,9 +8,10 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createPalmPass, PALM_DURATION, PALM_IMPACT } from './counterPalm';
 import { onSettings, settings } from '../settings';
 import { uiZoom } from '../uiScale';
-import { envInfo, floorFragment, type EnvId } from './environments';
+import { envInfo, floorFragment, ORZHOV_FLOOR, type EnvId } from './environments';
 import { MeadowGrass } from './meadowGrass';
 import { ShoalsLife } from './shoalsLife';
+import { OrzhovSet } from './orzhov';
 
 // Camera framing measured from Arena's battlefield scenes (docs/arena-reference.md).
 export const CAMERA_FOV = 34;
@@ -98,6 +99,9 @@ export class Stage {
   private motes!: THREE.Points;
   private grass!: MeadowGrass;
   private shoals!: ShoalsLife;
+  private orzhov!: OrzhovSet;
+  /** each environment's floor texture, loaded when first needed (the ritual painting, the basilica's floor) */
+  private readonly floorTextures = new Map<string, THREE.Texture>();
   private lastMats: THREE.Vector4[] = [];
   private shake = 0;
   /** the view the menus' slow camera drift started from (null: not drifting), and how long it has drifted */
@@ -142,6 +146,7 @@ export class Stage {
     this.buildMotes();
     this.grass = new MeadowGrass(this);
     this.shoals = new ShoalsLife(this);
+    this.orzhov = new OrzhovSet(this);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -378,11 +383,19 @@ export class Stage {
     this.shoals.setActive(false);
     this.grass.setActive(id === 'meadow');
     this.shoals.setActive(id === 'shoals');
+    this.orzhov.setActive(id === 'orzhov');
+    this.useFloorTexture(id === 'orzhov' ? ORZHOV_FLOOR.src : '/table-floor.jpg');
+    this.placeFloor();
     // daylight for the open-air tables: a brighter, neutral sky over the cards, the ground's colour beneath
     if (id === 'ritual') {
       this.hemiLight.color.set('#c9c2ff');
       this.hemiLight.groundColor.set('#1a120c');
       this.hemiLight.intensity = 0.55;
+    } else if (id === 'orzhov') {
+      // indoors: warm candlelit stone, a little gold coming up off the marble
+      this.hemiLight.color.set('#ffe9cc');
+      this.hemiLight.groundColor.set('#3a2a18');
+      this.hemiLight.intensity = 0.6;
     } else {
       this.hemiLight.color.set(id === 'meadow' ? '#f2f0e0' : '#e4f6ff');
       this.hemiLight.groundColor.set(id === 'meadow' ? '#3a4a18' : '#7a6a46');
@@ -460,11 +473,48 @@ export class Stage {
     u.uMats.value = list;
     u.uMatCount.value = Math.min(4, mats.length);
     u.uCircle.value.set(circle.x, circle.z, circle.r);
-    // the floor painting's glowing ring (12.1% of its width) lands on the table's ritual circle
-    const floorW = circle.r / FLOOR_RING_RADIUS;
-    u.uFloorRect.value.set(circle.x, circle.z, floorW, floorW / FLOOR_ASPECT);
+    this.placeFloor();
     this.grass.keepOff(mats);
     this.wake();
+  }
+
+  /**
+   * Where the floor texture lies, from the table's circle: the ritual painting's glowing ring (12.1% of its width)
+   * on the circle; the basilica's medallion centred on it, the floor scaled with it (ORZHOV_FLOOR).
+   */
+  private placeFloor(): void {
+    const u = this.tableMaterial.uniforms;
+    const c = u.uCircle.value as THREE.Vector3;
+    if (this.env === 'orzhov') {
+      const k = c.z / ORZHOV_FLOOR.ringR;
+      u.uFloorRect.value.set(c.x, c.y, ORZHOV_FLOOR.w * k, ORZHOV_FLOOR.h * k);
+    } else {
+      const floorW = c.z / FLOOR_RING_RADIUS;
+      u.uFloorRect.value.set(c.x, c.y, floorW, floorW / FLOOR_ASPECT);
+    }
+  }
+
+  /** Put an environment's floor texture under the floor shader (it shows once loaded; until then, plain stone). */
+  private useFloorTexture(src: string): void {
+    const u = this.tableMaterial.uniforms;
+    const have = this.floorTextures.get(src);
+    if (have) {
+      u.uFloor.value = have;
+      u.uHasFloor.value = 1;
+      return;
+    }
+    u.uHasFloor.value = 0;
+    new THREE.TextureLoader().load(src, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+      this.floorTextures.set(src, tex);
+      // still wanted (the environment may have changed again while it loaded)
+      if ((this.env === 'orzhov') === (src === ORZHOV_FLOOR.src)) {
+        u.uFloor.value = tex;
+        u.uHasFloor.value = 1;
+        this.wake();
+      }
+    });
   }
 
   /** The circle setTableShape last drew. */
@@ -500,6 +550,7 @@ export class Stage {
     this.lastMats = mats.slice(0, 4);
     this.grass.setMats(this.lastMats);
     this.shoals.setMats(this.lastMats);
+    this.orzhov.setMats(this.lastMats);
     let minX = -34, maxX = 34, minZ = -26, maxZ = 26;
     for (const m of mats) {
       minX = Math.min(minX, m.x - 6);
@@ -723,12 +774,7 @@ export class Stage {
       fragmentShader: floorFragment('ritual', FLOOR_RING_V),
 
     });
-    new THREE.TextureLoader().load('/table-floor.jpg', (tex) => {
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-      this.tableMaterial.uniforms.uFloor.value = tex;
-      this.tableMaterial.uniforms.uHasFloor.value = 1;
-    });
+    this.useFloorTexture('/table-floor.jpg');
     const table = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), this.tableMaterial);
     table.rotation.x = -Math.PI / 2;
     table.position.y = -0.02;
