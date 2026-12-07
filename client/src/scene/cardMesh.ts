@@ -811,6 +811,7 @@ export class CardObject {
     this.time += dt;
     this.status.setFlash(this.hovered || this.highlight === 'target');
     if (this.state.goadedBy?.length) this.status.aimGoad(this.statusContext);
+    this.status.setFace(this.frontMat.map);
     this.status.tick(dt);
     // phased out: faded, greyed and lifted a little off the mat (eased in and out)
     const phaseTarget = this.state.phasedOut && this.state.zone === 'Battlefield' ? 1 : 0;

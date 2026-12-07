@@ -4,14 +4,14 @@ import { CANVAS_FONT, cardFaceTexture, roundRect } from './textures';
 
 /**
  * What's happening to a permanent beyond its printed self, drawn over it on the battlefield: goad, suspicion,
- * ward's forcefield, frost (detained, stunned, kept from untapping), indestructible, hexproof/shroud, shield counters, phasing; the
+ * ward's crystal, frost (detained, stunned, kept from untapping), indestructible, hexproof/shroud, shield counters, phasing; the
  * face-down card's emblem, the commander's crown notch, a clone's mirror tab, and the labels that go with them
  * (who goaded it, an override stamp).
  *
  * Every frame effect is one small shader on one shared plane geometry. Effects whose look is the same on every card
  * (suspicion, frost, indestructible, shield, phasing) share a single material each, so a 4-player board of goaded
- * or phased creatures costs one program and one material per effect; the two that differ per card (goad's chevrons
- * point away from whoever goaded it, the hexproof dome flashes on that card alone) are clones sharing the program.
+ * or phased creatures costs one program and one material per effect; the three that differ per card (goad's chevrons
+ * point away from whoever goaded it, the hexproof dome flashes on that card alone, ward's crystal refracts that card's face) are clones sharing the program.
  * Everything sits under the bottom badge (P/T, counters), and labels stay out of the bottom-right P/T corner.
  */
 
@@ -39,7 +39,7 @@ const FRAME_GEO = new THREE.PlaneGeometry(PLANE.w, PLANE.h);
 const VERT = `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
 const FRAG = `
-uniform float uTime; uniform vec2 uDir; uniform float uFlash;
+uniform float uTime; uniform vec2 uDir; uniform float uFlash; uniform sampler2D uFace; uniform float uHasFace;
 varying vec2 vUv;
 const vec2 SIZE = vec2(${PLANE.w.toFixed(4)}, ${PLANE.h.toFixed(4)});
 const vec2 HALF = vec2(${(CARD_W / 2).toFixed(4)}, ${(CARD_H / 2).toFixed(4)});
@@ -111,24 +111,31 @@ void main() {
   col = mix(vec3(0.55, 0.92, 1.0), vec3(1.0, 0.96, 0.75), sheen);
   a = rim * (0.4 + 0.4 * sheen) + (1.0 - smoothstep(0.0, 1.0, e)) * 0.05;
 #elif KIND == 7
-  // ward: a teal forcefield over the card: a shimmering membrane of flowing energy across its face, a bright rim
-  // with arcs of light chasing round it, and now and then a ripple spreading out from the middle
-  float inside = 1.0 - smoothstep(-0.02, 0.04, d);
-  vec2 w = p * 1.6 + vec2(vnoise(p * 1.3 + uTime * 0.35), vnoise(p * 1.3 - uTime * 0.3)) * 1.2;
-  float flow = vnoise(w + vec2(0.0, uTime * 0.5));
-  float veins = smoothstep(0.08, 0.0, abs(flow - 0.5)) * 0.9;
-  float ang = atan(p.y, p.x);
-  float arcs = pow(0.5 + 0.5 * sin(ang * 3.0 - uTime * 2.6), 6.0) + pow(0.5 + 0.5 * sin(ang * 5.0 + uTime * 1.9), 10.0) * 0.6;
-  float rim = smoothstep(0.12, 0.0, abs(d + 0.02));
-  float halo = step(0.0, d) * smoothstep(0.22, 0.0, d);
-  float r = length(p / HALF);
-  float wave = fract(uTime * 0.3);
-  float ripple = smoothstep(0.09, 0.0, abs(r - wave * 1.5)) * (1.0 - wave);
-  vec2 sc = floor(p * 6.0); vec2 sf = fract(p * 6.0) - 0.5;
-  float spark = step(0.97, hash(sc + floor(uTime * 8.0)));
-  float crackle = spark * smoothstep(0.18, 0.0, length(sf)) * inside;
-  col = mix(vec3(0.1, 0.75, 0.7), vec3(0.75, 1.0, 0.95), clamp(veins * 0.6 + arcs * rim + ripple + crackle, 0.0, 1.0));
-  a = inside * (0.07 + veins * 0.22 + ripple * 0.35 + crackle * 0.6) + rim * (0.35 + 0.55 * arcs) + halo * (0.18 + 0.3 * arcs);
+  // ward: a plate of cut crystal laid over the card: a lattice of triangular facets, each tilted its own way, so the
+  // card seen through it is broken up and shifted facet by facet, its colours split a little at every bend; a light
+  // sweeping slowly round catches the facets turned toward it, and the facet edges shine
+  float inside = 1.0 - smoothstep(-0.02, 0.0, d);
+  vec2 g = p * 1.7 + vec2(0.31, 0.17);
+  vec2 sk = vec2(g.x - g.y * 0.57735, g.y * 1.1547);
+  vec2 ci = floor(sk); vec2 f = fract(sk);
+  float up = step(f.x, f.y);
+  float e = up > 0.5 ? min(min(f.x, 1.0 - f.y), f.y - f.x) : min(min(f.y, 1.0 - f.x), f.x - f.y);
+  vec2 fid = ci + vec2(up * 0.37, up * 0.71);
+  vec3 n = normalize(vec3((vec2(hash(fid), hash(fid + 4.7)) - 0.5) * 0.8, 1.0));
+  vec2 uv = p / (HALF * 2.0) + 0.5;
+  vec2 off = n.xy * 0.034;
+  vec3 refr = vec3(texture2D(uFace, uv + off * 1.3).r, texture2D(uFace, uv + off).g, texture2D(uFace, uv + off * 0.7).b);
+  float t = uTime * 0.5;
+  vec3 L = normalize(vec3(cos(t) * 0.9, sin(t * 0.8) * 0.9, 1.0));
+  vec3 hv = normalize(L + vec3(0.0, 0.0, 1.0));
+  float spec = pow(max(dot(n, hv), 0.0), 400.0);
+  float shade = 0.95 + 0.25 * (dot(n, L) - 0.8);
+  float edge = 1.0 - smoothstep(0.0, max(fwidth(e) * 1.6, 0.02), e);
+  float edgeLit = edge * (0.3 + 0.7 * pow(0.5 + 0.5 * sin((p.x * 0.8 + p.y) * 1.6 - uTime * 1.4), 3.0));
+  vec3 face = refr * vec3(0.9, 1.0, 1.02) * shade + spec * vec3(0.8, 1.0, 1.0) * 0.55 + edgeLit * vec3(0.55, 0.92, 1.0) * 0.6;
+  float rim = smoothstep(0.05, 0.0, abs(d + 0.012));
+  col = mix(face, vec3(0.7, 0.98, 1.0), rim * 0.7);
+  a = inside * uHasFace * 0.97 + rim * 0.75;
 #else
   // phased out: cyan and violet scanlines shimmering over the faded card
   float inside = 1.0 - smoothstep(-0.01, 0.01, d);
@@ -141,7 +148,7 @@ void main() {
 
 function frameMaterial(kind: Kind): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
-    uniforms: { uTime: TIME, uDir: { value: new THREE.Vector2(0, 1) }, uFlash: { value: 0 } },
+    uniforms: { uTime: TIME, uDir: { value: new THREE.Vector2(0, 1) }, uFlash: { value: 0 }, uFace: { value: null as THREE.Texture | null }, uHasFace: { value: 0 } },
     defines: { KIND: KIND_ID[kind] },
     vertexShader: VERT,
     fragmentShader: FRAG,
@@ -156,7 +163,7 @@ const SHARED: Partial<Record<Kind, THREE.ShaderMaterial>> = {};
 function sharedMaterial(kind: Kind): THREE.ShaderMaterial {
   return (SHARED[kind] ??= frameMaterial(kind));
 }
-const PER_CARD = new Set<Kind>(['goad', 'hexproof']);
+const PER_CARD = new Set<Kind>(['goad', 'hexproof', 'ward']);
 
 // ---- emblems and notches (one texture each, shared) ----------------------------------------------------
 
@@ -412,6 +419,16 @@ export class CardStatus {
     if (!goad?.visible) return;
     const away = ctx.goadAway();
     if (away && away.lengthSq() > 0) (goad.material as THREE.ShaderMaterial).uniforms.uDir.value.copy(away).normalize();
+  }
+
+  /** The card's face, for the ward crystal to refract (cheap: called every frame, sets it only when it changes). */
+  setFace(tex: THREE.Texture | null): void {
+    const ward = this.frames.get('ward');
+    if (!ward?.visible) return;
+    const u = (ward.material as THREE.ShaderMaterial).uniforms;
+    if (u.uFace.value === tex) return;
+    u.uFace.value = tex;
+    u.uHasFace.value = tex ? 1 : 0;
   }
 
   /** The hexproof dome lights up while the card is hovered or targeted. */
