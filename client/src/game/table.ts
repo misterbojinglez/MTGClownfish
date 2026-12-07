@@ -655,6 +655,7 @@ export class Table {
 
   /** Tween a card to its placement within its current space (reflow, tap, hover). */
   private settle(obj: CardObject, p: Placement, duration: number): void {
+    if (obj.disposed) return;
     if (this.tucked.has(obj.id) && obj.state.zone === 'Stack') return;
     if (this.buried.has(obj.id)) return;
     obj.setSpace(p.space === 'table');
@@ -684,6 +685,7 @@ export class Table {
   /** Arc a card from where it is (in world space) to its new zone. */
   private fly(obj: CardObject, from: ZoneName | null, to: ZoneName | null, p: Placement, override?: number): Promise<void> {
     const key = `${from}>${to}`;
+    if (obj.disposed) return Promise.resolve();
     const duration = (override ?? MOVE_TIME[key] ?? DEFAULT_MOVE) / this.timeScale;
     const root = obj.root;
     this.flying.add(obj.id);
@@ -733,6 +735,10 @@ export class Table {
         },
         onComplete: () => {
           this.flying.delete(obj.id);
+          if (this.landings.get(obj.id) === landed) this.landings.delete(obj.id);
+          // gone while it flew (a token bounced to a hand, which then ceased to exist, dissolves mid-flight and is
+          // disposed before it lands): it stays gone, not re-attached half-drawn where it was headed
+          if (obj.disposed) return resolve();
           obj.setSpace(p.space === 'table');
           this.parentFor(p.space).attach(root);
           root.position.copy(p.pos);
@@ -750,7 +756,6 @@ export class Table {
           }
           else if (to === 'Graveyard' || to === 'Exile' || to === 'Command') sfx.place(this.panOf(end));
           if (reveal) obj.body.position.set(0, 0, 0);
-          if (this.landings.get(obj.id) === landed) this.landings.delete(obj.id);
           resolve();
         },
       });
