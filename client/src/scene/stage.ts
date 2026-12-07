@@ -407,7 +407,7 @@ export class Stage {
       // a forest clearing: sunlit leaves above, moss and earth below
       this.hemiLight.color.set('#fff0cc');
       this.hemiLight.groundColor.set('#2c3a14');
-      this.hemiLight.intensity = 0.7;
+      this.hemiLight.intensity = 0.56;
     } else {
       this.hemiLight.color.set('#e4f6ff');
       this.hemiLight.groundColor.set('#7a6a46');
