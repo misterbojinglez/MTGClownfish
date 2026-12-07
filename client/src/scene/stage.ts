@@ -103,6 +103,7 @@ export class Stage {
   /** the floor texture and lightmap the current environment wants (one arriving late for another is set aside) */
   private wantFloor = '';
   private wantLight = '';
+  private wantDetail = '';
   private readonly lightTextures = new Map<string, THREE.Texture>();
   /** each environment's floor texture, loaded when first needed (the ritual painting, the basilica's floor) */
   private readonly floorTextures = new Map<string, THREE.Texture>();
@@ -390,6 +391,7 @@ export class Stage {
     const bf = blenderFloor(id);
     this.useFloorTexture(bf ? bf.src : '/table-floor.jpg');
     if (bf) this.useLightmap(bf.light);
+    this.useDetail(bf?.detail ?? null, bf?.detailSize ?? 12);
     this.placeFloor();
     // daylight for the open-air tables: a brighter, neutral sky over the cards, the ground's colour beneath
     if (id === 'ritual') {
@@ -525,6 +527,34 @@ export class Stage {
         u.uHasFloor.value = 1;
         this.wake();
       }
+    });
+  }
+
+  /** A Blender arena's detail tile for its mats (repeating), each loaded once; null: none. */
+  private useDetail(src: string | null, size: number): void {
+    const u = this.tableMaterial.uniforms;
+    u.uDetailSize.value = size;
+    this.wantDetail = src ?? '';
+    if (!src) {
+      u.uHasDetail.value = 0;
+      return;
+    }
+    const have = this.lightTextures.get(src);
+    if (have) {
+      u.uDetail.value = have;
+      u.uHasDetail.value = 1;
+      return;
+    }
+    u.uHasDetail.value = 0;
+    new THREE.TextureLoader().load(src, (tex) => {
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+      this.lightTextures.set(src, tex);
+      if (this.wantDetail !== src) return;
+      u.uDetail.value = tex;
+      u.uHasDetail.value = 1;
+      this.wake();
     });
   }
 
@@ -784,6 +814,10 @@ export class Stage {
         // the basilica's lightmap (the floor's light on a white floor), for what lies on the floor there: its carpets
         uFloorLight: { value: null as THREE.Texture | null },
         uHasLight: { value: 0 },
+        // a Blender arena's detail tile for its mats (the enclave's moss), and the world size one tile covers
+        uDetail: { value: null as THREE.Texture | null },
+        uHasDetail: { value: 0 },
+        uDetailSize: { value: 12 },
         // pits where a lost player's mat collapsed (Collapse): the floor isn't drawn there, the pit is
         uHoles: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
         uHoleCount: { value: 0 },

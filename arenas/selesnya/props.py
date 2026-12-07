@@ -12,8 +12,13 @@ from propkit import box, cyl, join, lathe, sphere, torus
 
 
 def materials():
+    import floor
     return {
-        'bark': kit.wood('TreeBark', (0.2, 0.13, 0.07), (0.08, 0.05, 0.025)),
+        'bark': floor.bark('TreeBark'),
+        'rock': kit.plain('BoulderStone', (0.36, 0.36, 0.33), rough=0.85, noise_amt=0.45, noise_scale=1.8),
+        'cap': kit.plain('MushroomCap', (0.62, 0.32, 0.12), rough=0.55, noise_amt=0.25, noise_scale=6.0),
+        'stalk': kit.plain('MushroomStalk', (0.82, 0.78, 0.68), rough=0.7, noise_amt=0.1),
+        'leaf_dark': kit.plain('LeafDark', (0.08, 0.2, 0.04), rough=0.6, noise_amt=0.4, noise_scale=5.0),
         'moss': kit.plain('PropMoss', (0.13, 0.24, 0.05), rough=0.95, noise_amt=0.45, noise_scale=3.0),
         'stone': kit.plain('LanternStone', (0.42, 0.42, 0.38), rough=0.8, noise_amt=0.35, noise_scale=2.5),
         'statue': kit.plain('DryadStone', (0.55, 0.55, 0.5), rough=0.75, noise_amt=0.3, noise_scale=2.0),
@@ -144,29 +149,60 @@ def bench(M):
 
 
 def fern(M):
-    """A fern: a dozen fronds arching out from the ground."""
+    """A fern: fronds arching out of a crown, each carrying pairs of leaflets that shrink toward its tip."""
+    import plants
+    ob = plants.fern({'fern': M['leaf']}, fronds=11, size=1.5, name='frond')
+    return join('Fern', [ob])
+
+
+def bush(M):
+    """A leafy bush: a dome of overlapping leaves, darker within, round a few woody stems."""
+    import plants
+    from mathutils import Vector
+    bm = bmesh.new()
+    rng = kit.RNG
+    for _ in range(420):
+        # a point on a squat dome, the leaf lying along its surface, pointing outward and a little down
+        a = rng.uniform(0, math.tau)
+        el = math.acos(rng.uniform(0.05, 1.0))
+        r = 1.7 * rng.uniform(0.85, 1.05)
+        n = Vector((math.cos(a) * math.sin(el), math.sin(a) * math.sin(el), math.cos(el)))
+        p = Vector((n.x * r * 1.2, n.y * r * 1.2, 0.2 + n.z * r * 0.9))
+        tangent = Vector((-math.sin(a), math.cos(a), 0)).lerp(Vector((0, 0, -1)), 0.3).normalized()
+        plants.leaf_faces(bm, p, tangent.cross(n).normalized() * rng.choice((-1, 1)) + n * 0.4, n, rng.uniform(0.45, 0.7), rng.uniform(0.16, 0.24), steps=4, fold=0.2, curl=0.2)
+    leaves = plants.finish('leaves', bm, M['leaf'])
+    inner = sphere('inner', M['leaf_dark'], 1.5, (0, 0, 1.0), scale=(1.15, 1.15, 0.75), segs=16)
+    stems = [tube(f'stem{i}', M['wood'], [(0, 0, 0), (math.cos(i) * 0.4, math.sin(i) * 0.4, 0.8), (math.cos(i) * 0.8, math.sin(i) * 0.8, 1.5)], 0.12, 0.05, segs=6) for i in range(4)]
+    return join('Bush', [leaves, inner] + stems)
+
+
+def mushrooms(M):
+    """A cluster of mushrooms at the foot of things: five of them, big and small, leaning."""
     p = []
     rng = kit.RNG
-    for i in range(12):
-        a = math.tau * i / 12 + rng.uniform(-0.2, 0.2)
-        L = rng.uniform(2.2, 3.2)
-        d = Vector((math.cos(a), math.sin(a), 0))
-        pts = []
-        for k in range(8):
-            t = k / 7
-            q = d * L * t
-            pts.append((q.x, q.y, 0.2 + 1.6 * math.sin(math.pi * t * 0.8) * (1 - 0.3 * t)))
-        bm = bmesh.new()
-        kit.stroke_faces(bm, [(x, y) for x, y, _ in pts], 0.55, 0.0)
-        frond = kit.mesh_object(f'frond{i}', bm, M['leaf'])
-        # lift each vertex to its point's height along the frond
-        for v in frond.data.vertices:
-            t = min(1.0, Vector((v.co.x, v.co.y)).length / L)
-            v.co.z = 0.2 + 1.6 * math.sin(math.pi * t * 0.8) * (1 - 0.3 * t)
-        sol = frond.modifiers.new('thick', 'SOLIDIFY')
-        sol.thickness = 0.04
-        p.append(frond)
-    return join('Fern', p)
+    for i in range(6):
+        a = math.tau * i / 6 + rng.uniform(-0.3, 0.3)
+        d = rng.uniform(0.0, 0.7)
+        k = rng.uniform(0.6, 1.4)
+        x, y = math.cos(a) * d, math.sin(a) * d
+        p.append(lathe(f'stalk{i}', M['stalk'], [(0, 0), (0.12 * k, 0), (0.1 * k, 0.55 * k), (0, 0.55 * k)], segs=12, loc=(x, y, 0)))
+        p.append(lathe(f'cap{i}', M['cap'], [(0, 0.5 * k), (0.42 * k, 0.5 * k), (0.36 * k, 0.65 * k), (0.18 * k, 0.76 * k), (0, 0.78 * k)], segs=18, loc=(x, y, 0)))
+    return join('Mushrooms', p)
 
 
-BUILDERS = {'Tree': tree, 'Lantern': lantern, 'Statue': statue, 'Bench': bench, 'Fern': fern}
+def boulder(M):
+    """A mossy boulder: a rounded rock, moss over its top and down its shaded side."""
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=3, radius=1.4)
+    rng = kit.RNG
+    for v in bm.verts:
+        v.co.x *= 1.3
+        v.co += v.co.normalized() * (math.sin(v.co.x * 2.1) * math.cos(v.co.y * 1.7) * 0.18 + rng.uniform(-0.04, 0.04))
+        v.co.z = v.co.z * 0.75 + 0.7
+    rock = kit.mesh_object('rock', bm, M['rock'])
+    moss = sphere('moss', M['moss'], 1.45, (0.1, 0.2, 1.25), scale=(1.25, 1.0, 0.45), segs=18)
+    return join('Boulder', [rock, moss])
+
+
+BUILDERS = {'Tree': tree, 'Lantern': lantern, 'Statue': statue, 'Bench': bench, 'Fern': fern,
+            'Bush': bush, 'Mushrooms': mushrooms, 'Boulder': boulder}

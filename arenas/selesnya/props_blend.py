@@ -15,7 +15,7 @@ import kit  # noqa: E402
 import props  # noqa: E402
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out')
-COLLECTIONS = {'Tree': '10_tree', 'Bench': '20_bench', 'Statue': '30_statue', 'Lantern': '40_lantern', 'Fern': '50_fern'}
+COLLECTIONS = {'Tree': '10_tree', 'Bench': '20_bench', 'Statue': '30_statue', 'Lantern': '40_lantern', 'Fern': '50_fern', 'Bush': '60_bush', 'Mushrooms': '70_mushrooms', 'Boulder': '80_boulder'}
 
 kit.clear_scene()
 M = props.materials()

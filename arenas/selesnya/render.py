@@ -80,11 +80,92 @@ def fill():
     return ob
 
 
+def render_crop(cx, cy, size):
+    """A close look at part of the floor (for judging its detail), 1024 square."""
+    scene = kit.use_cycles(samples=96)
+    world()
+    floor.build(floor.materials())
+    grove.build(show_to_camera=False)
+    grove.suns()
+    fill()
+    reflection_sky()
+    cam = bpy.data.cameras.new('Crop')
+    cam.type = 'ORTHO'
+    cam.ortho_scale = size
+    ob = bpy.data.objects.new('Crop', cam)
+    scene.collection.objects.link(ob)
+    ob.location = (cx, cy, 120)
+    scene.camera = ob
+    scene.render.resolution_x = scene.render.resolution_y = 1024
+    scene.render.filepath = os.path.join(OUT, 'crop.png')
+    bpy.ops.render.render(write_still=True)
+
+
+def render_moss_tile(size=12.0, px=1024):
+    """A seamless tile of moss for the mats: cushions shouldered together, short turf, clover, a few flowers and fallen
+    leaves, over a moss surface; anything near an edge repeated across it, so the tile meets itself without a seam.
+    Lit softly from straight above (the game lights it again with the lightmap, so it carries no light of its own)."""
+    import random
+    import plants as P
+    scene = kit.use_cycles(samples=192)
+    world(0.0)
+    PM = P.materials()
+    lib = P.library(PM)
+    import bmesh
+    bm = bmesh.new()
+    kit.rect_faces(bm, -size, -size, 2 * size, 2 * size, 0.0)
+    kit.mesh_object('Bed', bm, P.moss_material('MossBed'))
+    rng = random.Random(5)
+    coll = bpy.data.collections.new('Tile')
+    scene.collection.children.link(coll)
+    plan = [('moss', 420, 1.0, 0.45), ('turf', 520, 0.75, 0.3), ('clover', 160, 1.0, 0.3), ('flower', 26, 0.9, 0.3), ('leaf', 40, 0.9, 0.3)]
+    for kind, n, sz, var in plan:
+        for _ in range(n):
+            x, y = rng.uniform(0, size), rng.uniform(0, size)
+            k = sz * rng.uniform(1 - var, 1 + var)
+            rot = rng.uniform(0, math.tau)
+            tilt = 0.25 if kind == 'leaf' else 0.0
+            tx, ty = rng.uniform(-tilt, tilt), rng.uniform(-tilt, tilt)
+            for dx in (-size, 0, size):
+                for dy in (-size, 0, size):
+                    if (dx or dy) and not (x + dx > -1.0 and x + dx < size + 1.0 and y + dy > -1.0 and y + dy < size + 1.0):
+                        continue
+                    ob = bpy.data.objects.new(kind, lib[kind].data)
+                    ob.location = (x + dx, y + dy, 0.01 if kind == 'leaf' else 0.0)
+                    ob.scale = (k, k, k)
+                    ob.rotation_euler = (tx, ty, rot)
+                    coll.objects.link(ob)
+    ld = bpy.data.lights.new('Soft', 'AREA')
+    ld.energy = 6000
+    ld.size = 40
+    lo = bpy.data.objects.new('Soft', ld)
+    scene.collection.objects.link(lo)
+    lo.location = (size / 2, size / 2, 25)
+    # and a sun from up the table at fifty degrees, so the cushions and blades have relief
+    sd = bpy.data.lights.new('Key', 'SUN')
+    sd.energy = 3.0
+    sd.angle = math.radians(8)
+    so = bpy.data.objects.new('Key', sd)
+    scene.collection.objects.link(so)
+    so.rotation_euler = (math.radians(40), 0, math.radians(200))
+    cam = bpy.data.cameras.new('Tile')
+    cam.type = 'ORTHO'
+    cam.ortho_scale = size
+    co = bpy.data.objects.new('Tile', cam)
+    scene.collection.objects.link(co)
+    co.location = (size / 2, size / 2, 30)
+    scene.camera = co
+    scene.render.resolution_x = scene.render.resolution_y = px
+    scene.render.filepath = os.path.join(OUT, 'moss.png')
+    bpy.ops.render.render(write_still=True)
+
+
 def render_floor(preview, lightmap=False):
     scene = kit.use_cycles(samples=(32 if lightmap else 48) if preview else (128 if lightmap else 512))
     world()
     M = floor.materials()
-    obs = floor.build(M)
+    # the lightmap is only where the light falls: no plants needed (and none to repaint white)
+    obs = floor.build(M, plants=not lightmap)
     if lightmap:
         white = kit.plain('LightmapWhite', (0.8, 0.8, 0.8), rough=1.0, noise_amt=0.0)
         for ob in obs:
@@ -120,6 +201,10 @@ def main():
     kit.clear_scene()
     if mode == 'floor':
         render_floor(preview)
+    elif mode == 'moss':
+        render_moss_tile()
+    elif mode == 'crop':
+        render_crop(float(args[1]), float(args[2]), float(args[3]))
     elif mode == 'light':
         render_floor(preview, lightmap=True)
     elif mode == 'lookdev':

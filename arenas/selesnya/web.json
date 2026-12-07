@@ -26,8 +26,23 @@
    },
    "Fern": {
     "collection": "50_fern",
-    "triangles": 2500,
+    "triangles": 9000,
+    "atlas_px": 1024
+   },
+   "Bush": {
+    "collection": "60_bush",
+    "triangles": 9000,
+    "atlas_px": 1024
+   },
+   "Mushrooms": {
+    "collection": "70_mushrooms",
+    "triangles": 2000,
     "atlas_px": 512
+   },
+   "Boulder": {
+    "collection": "80_boulder",
+    "triangles": 3000,
+    "atlas_px": 1024
    }
   },
   "emissive": {
@@ -54,7 +69,7 @@
   "loose_max": 0.01,
   "cull": "section",
   "ao_distance": 1.2,
-  "normals": false
+  "normals": true
  },
  "page": {
   "what": "Not a page: the game lays the props out round the players' mats (arenaSet.ts, mirrored in lookdev.py).",

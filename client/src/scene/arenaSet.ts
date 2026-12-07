@@ -134,9 +134,10 @@ function selesnyaApertures(): Aperture[] {
 export const SELESNYA: ArenaConfig = {
   name: 'selesnya',
   glb: '/arena/selesnya/props.glb',
-  kinds: ['Tree', 'Bench', 'Statue', 'Lantern', 'Fern'],
+  kinds: ['Tree', 'Bench', 'Statue', 'Lantern', 'Fern', 'Bush', 'Mushrooms', 'Boulder'],
   // an ancient tree 7 out from each far corner and a dryad's statue outward of it facing the table; a stone lantern
-  // at every corner; a fern off each side; benches of living wood beyond the sides, facing in
+  // at every corner, a bush beside the near ones; down each side a fern, mossy boulders and mushrooms at their
+  // feet; benches of living wood beyond the sides, facing in
   placements(mats) {
     if (!mats.length) return [];
     const b = matBox(mats);
@@ -144,11 +145,16 @@ export const SELESNYA: ArenaConfig = {
     for (const [sx, x] of [[-1, b.minX - CORNER], [1, b.maxX + CORNER]] as const) {
       for (const z of [b.minZ - CORNER, b.maxZ + CORNER]) {
         out.push({ kind: 'Lantern', x: x - sx * 6.5, z, light: { y: 4.3, pool: 5.5 } });
-        if (z > b.centre.z) continue;
+        if (z > b.centre.z) {
+          out.push({ kind: 'Bush', x, z, face: b.centre });
+          continue;
+        }
         out.push({ kind: 'Tree', x, z, face: b.centre });
         out.push({ kind: 'Statue', x: x + sx * 6.5, z, face: b.centre });
       }
       out.push({ kind: 'Fern', x: x - sx * 2, z: b.centre.z });
+      for (const dz of [-9, 9]) out.push({ kind: 'Boulder', x: x + sx * 1.5, z: b.centre.z + dz, face: b.centre });
+      for (const dz of [-4.5, 5]) out.push({ kind: 'Mushrooms', x: x - sx * 1.2, z: b.centre.z + dz });
       for (let z = b.minZ; z < b.maxZ; z += 9) out.push({ kind: 'Bench', x: x + sx * 11, z, face: { x: b.centre.x, z } });
     }
     return out;
@@ -156,7 +162,7 @@ export const SELESNYA: ArenaConfig = {
   apertures: selesnyaApertures(),
   centreY: 2.35,
   propLight: { color: '#ffcf7a', intensity: 40, flicker: 0.4 },
-  beamStrength: 0.07,
+  beamStrength: 0.17,
   motes: 700,
   leaves: 70,
 };
@@ -395,20 +401,25 @@ export class ArenaSet {
           uniform float uTime; uniform float uScale; uniform float uK;
           attribute vec3 seed; attribute vec3 color; varying vec3 vColor; varying float vAlpha; varying float vSpin;
           void main() {
-            // falls from 26 to the table in its own time, then starts again from the top
+            // each leaf's own cycle: it falls from 26 to the ground, swaying and turning, then lies there a while,
+            // still, fading away, and a new one starts falling elsewhere above
             float fall = 26.0 * uK;
-            float h = fract(uTime * 0.025 * seed.y + seed.x) ;
+            float h = fract(uTime * 0.02 * seed.y + seed.x);
+            float f = min(h / 0.68, 1.0);
+            float landed = step(0.68, h);
             vec3 p = position;
-            p.y = (1.0 - h) * fall;
+            p.y = mix((1.0 - f) * fall, 0.06, landed);
             float sway = uTime * 0.9 * seed.y + seed.x * 7.0;
-            p.x += sin(sway) * 1.6 * uK + h * 6.0 * uK;
-            p.z += cos(sway * 0.7) * 0.8 * uK;
+            // the sway eases out over the last of the fall, so it drifts to a stop and lies just where it touched down
+            float ease = 1.0 - smoothstep(0.8, 1.0, f);
+            p.x += sin(sway) * 1.6 * uK * ease + f * 6.0 * uK;
+            p.z += cos(sway * 0.7) * 0.8 * uK * ease;
             vec4 mv = modelViewMatrix * vec4(p, 1.0);
             gl_Position = projectionMatrix * mv;
             gl_PointSize = (0.9 + 0.5 * seed.z) * uK * uScale / -mv.z;
-            vSpin = sway * 0.8;
-            // in at the top, out as it settles
-            vAlpha = smoothstep(0.0, 0.08, h) * smoothstep(1.0, 0.85, h);
+            vSpin = mix(sway * 0.8, seed.x * 13.0, landed);
+            // in at the top; on the ground, fading away
+            vAlpha = smoothstep(0.0, 0.06, h) * mix(1.0, smoothstep(1.0, 0.78, h), landed);
             vColor = color;
           }`,
         fragmentShader: /* glsl */ `

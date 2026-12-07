@@ -46,10 +46,10 @@ export const ENVIRONMENTS: EnvInfo[] = [
 export const ORZHOV_FLOOR = { src: '/arena/orzhov/floor.webp', light: '/arena/orzhov/light.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
 
 /** The enclave's floor and lightmap (arenas/selesnya/render.py), laid out as the basilica's are. */
-export const SELESNYA_FLOOR = { src: '/arena/selesnya/floor.webp', light: '/arena/selesnya/light.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
+export const SELESNYA_FLOOR = { src: '/arena/selesnya/floor.webp', light: '/arena/selesnya/light.webp', detail: '/arena/selesnya/moss.webp', detailSize: 12, w: 116, h: 104, v: 0.5226, ringR: 9 };
 
 /** A Blender arena's floor: where it is, or null for the painted and procedural ones. */
-export function blenderFloor(id: EnvId): typeof ORZHOV_FLOOR | null {
+export function blenderFloor(id: EnvId): { src: string; light: string; detail?: string; detailSize?: number; w: number; h: number; v: number; ringR: number } | null {
   return id === 'orzhov' ? ORZHOV_FLOOR : id === 'selesnya' ? SELESNYA_FLOOR : null;
 }
 
@@ -621,6 +621,16 @@ const ORZHOV_MAIN = /* glsl */ `
 const SELESNYA_MAIN = /* glsl */ `
   uniform sampler2D uFloorLight;
   uniform float uHasLight;
+  uniform sampler2D uDetail;
+  uniform float uHasDetail;
+  uniform float uDetailSize;
+  // the canopy moving overhead: soft shade drifting and swaying over the clearing (0 shade .. 1 lit)
+  float leafShade(vec2 p) {
+    vec2 sway = vec2(sin(uTime * 0.6), cos(uTime * 0.45)) * 0.35;
+    float a = noise(p * 0.16 + vec2(uTime * 0.012, uTime * 0.008) + sway * 0.4);
+    float b = noise(p * 0.42 - vec2(uTime * 0.02, -uTime * 0.015) + sway);
+    return smoothstep(0.3, 0.72, a * 0.6 + b * 0.4);
+  }
   void main() {
     vec2 p = vWorld.xz;
     holes(p);
@@ -653,18 +663,19 @@ const SELESNYA_MAIN = /* glsl */ `
       float lost = uMatLost[i];
       if (sd > 0.5) continue;
       if (sd > 0.0) { col *= 1.0 - 0.3 * smoothstep(0.5, 0.0, sd); continue; }
-      // moss: deep, soft, in drifts, a fine fuzz over it
-      float drift = fbm(p * 0.55 + float(i) * 4.0);
-      float fuzz = noise(p * 11.0) * 0.6 + noise(p * 23.0) * 0.4;
-      vec3 moss = mix(vec3(0.035, 0.075, 0.012), vec3(0.12, 0.2, 0.035), drift) * (0.78 + 0.4 * fuzz);
-      // tiny flowers here and there
-      vec2 cell = floor(p * 1.3);
-      vec2 cf = fract(p * 1.3) - 0.5 - (vec2(hash(cell + 7.1), hash(cell + 3.3)) - 0.5) * 0.6;
-      float hc = hash(cell + float(i) * 17.0);
-      if (hc > 0.9) {
-        vec3 petal = hc > 0.97 ? vec3(0.9, 0.42, 0.55) : hc > 0.94 ? vec3(0.95, 0.72, 0.2) : vec3(0.9, 0.88, 0.8);
-        moss = mix(moss, petal * 0.7, smoothstep(0.1, 0.06, length(cf)));
+      // moss: the tile rendered in Blender (cushions, turf, clover, flowers, a fallen leaf), sampled twice at different
+      // scales and turns so it doesn't visibly repeat, and broken into drifts of lighter and darker
+      vec3 moss;
+      if (uHasDetail > 0.5) {
+        vec2 q = p / uDetailSize;
+        vec3 t1 = texture2D(uDetail, q + float(i) * 0.37).rgb;
+        vec3 t2 = texture2D(uDetail, mat2(0.8, -0.6, 0.6, 0.8) * q * 0.61 + 0.5).rgb;
+        float mixer = smoothstep(0.35, 0.65, fbm(p * 0.12 + float(i)));
+        moss = mix(t1, t2, mixer) * 0.4;
+      } else {
+        moss = mix(vec3(0.035, 0.075, 0.012), vec3(0.12, 0.2, 0.035), fbm(p * 0.55));
       }
+      moss *= 0.75 + 0.5 * fbm(p * 0.35 + float(i) * 4.0);
       // a living root winding along the edge
       float wob = (noise(p * 0.8 + float(i) * 5.0) - 0.5) * 0.6;
       float root = smoothstep(0.17, 0.08, abs(sd + 0.32 + wob * 0.35));
@@ -677,6 +688,8 @@ const SELESNYA_MAIN = /* glsl */ `
       vec3 dead = vec3(dot(bed, vec3(0.4, 0.45, 0.15))) * vec3(1.15, 0.9, 0.55) * 0.75;
       col = mix(bed, dead, lost);
     }
+    // the canopy's shade moving over everything (the floor's own dapples are still; these drift and sway over them)
+    col *= 0.78 + 0.34 * leafShade(p);
     col *= mix(1.0, 0.42, smoothstep(24.0, 60.0, length(p - uCircle.xy)));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
