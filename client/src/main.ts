@@ -128,13 +128,16 @@ function worthSeeing(m: UpdateMsg): boolean {
 /**
  * Several updates as one: card changes merged in order (each update carries only what changed), everything
  * else from the newest. Only the newest one's events are kept, plus the last turn start so the camera
- * still knows whose turn it is.
+ * still knows whose turn it is, and every mana pool event saying where mana went.
  */
 function mergeUpdates(msgs: UpdateMsg[]): UpdateMsg {
   const last = msgs[msgs.length - 1];
   const cards: UpdateMsg['state']['cards'] = {};
   for (const m of msgs) Object.assign(cards, m.state.cards);
-  const events = [...last.events];
+  // mana moving too (the motes from each source to the pool, and on into what it paid for): dropping a pool event
+  // lost the mote from the land, and the mana then came out of the pool alone, from over your hand
+  const mana = msgs.slice(0, -1).flatMap((m) => m.events).filter((e) => e.event === 'ManaPool' && e.flow);
+  const events = [...mana, ...last.events];
   const turnBegan = msgs.flatMap((m) => m.events).filter((e) => e.event === 'TurnBegan').pop();
   if (turnBegan && !events.includes(turnBegan)) events.unshift(turnBegan);
   return { ...last, events, state: { ...last.state, cards } };

@@ -295,6 +295,10 @@ export class Arrows {
     this.material = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      // always over the table and everything on it, as Arena draws its targeting lines: near its ends the arc comes
+      // down to card height, and cards between it and the camera hid it (your hand and the Stack panel's cards are
+      // drawn after, in their own pass, so they stay on top of it)
+      depthTest: false,
       blending: THREE.AdditiveBlending,
       // the ribbon lies flat; whichever way its triangles wind, it must be visible from above
       side: THREE.DoubleSide,

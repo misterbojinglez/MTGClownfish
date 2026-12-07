@@ -1630,6 +1630,9 @@ export class Table {
   private manaTarget(id: number): ManaTarget {
     return () => {
       const obj = this.cards.get(id);
+      // an opponent's spell paid for before it's shown leaving their hand (their hand is off the top of the screen):
+      // toward them, until it moves to the Stack and the mote follows it there
+      if (obj && obj.state.zone === 'Hand' && obj.state.controller != null && obj.state.controller !== this.localId) return this.playerArrowEnd(obj.state.controller);
       if (obj && obj.root.visible && !this.tucked.has(id) && obj.root.parent) return obj.root.getWorldPosition(new THREE.Vector3());
       return this.effectOrigin(id);
     };
