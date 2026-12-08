@@ -162,7 +162,7 @@ export const SELESNYA: ArenaConfig = {
   apertures: selesnyaApertures(),
   centreY: 2.35,
   propLight: { color: '#ffcf7a', intensity: 40, flicker: 0.4 },
-  beamStrength: 0.22,
+  beamStrength: 0.19,
   motes: 700,
   leaves: 70,
 };
