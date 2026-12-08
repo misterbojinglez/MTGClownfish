@@ -338,7 +338,10 @@ export class DeckSetup {
             nameRow.append(input, die);
             who.append(nameRow);
           }
-          who.append(h('div', 'seat-role', i === 0 ? 'Your deck' : 'Opponent'));
+          // the role, and for an opponent its gameplan button beside it on the same line (keeps the rows short)
+          const roleRow = h('div', 'seat-role-row');
+          roleRow.append(h('div', 'seat-role', i === 0 ? 'Your deck' : 'Opponent'));
+          who.append(roleRow);
           if (i > 0) {
             // a random seat's button first asks for a deck (a gameplan is written for one), then opens the plan
             const chooseDeck = async (): Promise<SeatChoice> => {
@@ -348,7 +351,7 @@ export class DeckSetup {
               this.saveSeats(format, count, choices);
               return picked;
             };
-            who.append(this.gameplanButton(format, choices[i], chooseDeck, render));
+            roleRow.append(this.gameplanButton(format, choices[i], chooseDeck, render));
           }
           const tile = this.choiceTile(choices[i], format);
           tile.classList.add('seat-deck');
@@ -375,10 +378,14 @@ export class DeckSetup {
           }
           render();
         });
-        ov.append(talkRow);
+        // the game's options side by side, so the whole screen fits without scrolling: Tabletalk and the AI's skill
+        // on the left, the battlefield on the right
         const skill = skillRow(aiSkill(), setAiSkill);
-        ov.append(skill);
-        ov.append(environmentRow());
+        const opts = h('div', 'setup-opts');
+        const left = h('div', 'setup-opts-col');
+        left.append(talkRow, skill);
+        opts.append(left, environmentRow());
+        ov.append(opts);
 
         const keyLine = h('div', 'setup-key');
         const keySet = !!claudeKey();
@@ -422,7 +429,7 @@ export class DeckSetup {
           buildIn(rows, 0.24, 0.08);
           buildIn(rows.map((r) => r.querySelector('.seat-badge')), 0.42, 0.08);
           const after = 0.24 + rows.length * 0.08 + 0.06;
-          buildIn([talkRow, skill, keyLine, actions], after, 0.07);
+          buildIn([talkRow, skill, opts.lastElementChild, keyLine, actions], after, 0.07);
         } else if (anim === 'seats') {
           buildIn(rows, 0, 0.05);
         }

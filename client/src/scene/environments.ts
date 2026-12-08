@@ -706,10 +706,14 @@ const SELESNYA_MAIN = /* glsl */ `
     col *= 0.78 + 0.34 * leafShade(p);
     // toned down in the shade, kept bright where the sun falls, so the shafts of light carry the clearing
     float sun = smoothstep(0.5, 1.05, dot(light, vec3(0.333)));
-    col *= mix(0.62, 0.88, sun);
-    // a contrast curve: the pale stone's highlights brought down, the shadows deepened, the colour kept
+    col *= mix(0.86, 0.94, sun);
+    // the tone curve: highlights rolled off (the pale stone stops glaring), mid-tones left as they are, and an S in
+    // the shadows so the unlit ground keeps its depth and detail rather than going murky; colour a little richer
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
-    float curved = pow(lum, 1.25) * 0.95;
+    float knee = 0.42;
+    float hi = lum > knee ? knee + (lum - knee) / (1.0 + (lum - knee) * 3.2) : lum;
+    float sh = smoothstep(0.0, knee, hi);
+    float curved = lum > knee ? hi : hi * (0.85 + 0.15 * sh);
     col *= curved / max(lum, 1e-4);
     col = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 1.12);
     col *= mix(1.0, 0.42, smoothstep(24.0, 60.0, length(p - uCircle.xy)));
