@@ -732,6 +732,7 @@ public final class BridgeMain {
                         return;
                     }
                 }
+                BridgeHumanPlayer.noteOkPressed(controller);
                 controller.selectButtonOk();
             }
             case "cancel" -> controller.selectButtonCancel();

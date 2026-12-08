@@ -249,6 +249,12 @@ public class SocketGuiGame extends AbstractGuiGame {
             if (pch.getInputQueue().getInput() instanceof forge.gamemodes.match.input.InputSelectTargets t) {
                 final forge.game.spellability.SpellAbility sa = targeting(t);
                 if (harmful(sa)) promptOut.addProperty("harmful", true);
+                // bad for a card it's aimed at (destroy, damage, a curse): aimed at your own, the client asks first
+                if (hurtsCard(sa)) promptOut.addProperty("hurtsCard", true);
+                // a spell being cast with convoke or improvise: its creatures (artifacts) are tapped after the
+                // targets are chosen, which the client says, so a click on one now isn't taken for tapping it
+                final String tapsFor = tapsForCost(sa, pch.getPlayer());
+                if (tapsFor != null) promptOut.addProperty("tapsFor", tapsFor);
                 // "for each player, up to one ..." / "... controlled by different players" / "... from a single graveyard"
                 final forge.game.spellability.TargetRestrictions tr = sa == null ? null : sa.getTargetRestrictions();
                 if (tr != null && (tr.isForEachPlayer() || tr.isDifferentControllers())) promptOut.addProperty("onePer", "player");
@@ -582,12 +588,20 @@ public class SocketGuiGame extends AbstractGuiGame {
         final JsonObject lifePay = lifePayment();
         synchronized (snapshotLock) {
             putLifePay(lifePay);
+            // the convoke (improvise, waterbend) prompt: OK with nothing picked taps for you (BridgeHumanPlayer's
+            // Auto), and Forge's Cancel taps nothing, leaving the cost to mana; the spell goes on either way
+            String l1 = label1, l2 = label2;
+            if (getGameController() instanceof forge.player.PlayerControllerHuman pch
+                    && pch.getInputQueue().getInput() instanceof forge.gamemodes.match.input.InputSelectCardsForConvokeOrImprovise conv) {
+                l1 = conv.getSelected().isEmpty() ? "Auto" : "Done";
+                l2 = "Mana only";
+            }
             final JsonObject ok = new JsonObject();
-            ok.addProperty("label", label1);
+            ok.addProperty("label", l1);
             ok.addProperty("enabled", enable1);
             ok.addProperty("focus", focus1);
             final JsonObject cancel = new JsonObject();
-            cancel.addProperty("label", label2);
+            cancel.addProperty("label", l2);
             cancel.addProperty("enabled", enable2);
             prompt.add("ok", ok);
             prompt.add("cancel", cancel);
@@ -808,6 +822,33 @@ public class SocketGuiGame extends AbstractGuiGame {
     }
 
     /** Whether the spell or ability being aimed is bad for the player it's aimed at. */
+    private static boolean hurtsCard(final forge.game.spellability.SpellAbility sa) {
+        return sa != null && sa.getApi() != null && (sa.getApi() == forge.game.ability.ApiType.Destroy
+                || sa.getApi() == forge.game.ability.ApiType.DealDamage || sa.isCurse());
+    }
+
+    /**
+     * "Convoke" or "Improvise" when the spell whose targets are being chosen is being cast and will ask next which
+     * creatures (artifacts) to tap: it has the keyword, it's not a copy, and there's something untapped to tap.
+     */
+    private static String tapsForCost(final forge.game.spellability.SpellAbility sa, final forge.game.player.Player me) {
+        if (sa == null) return null;
+        final forge.game.spellability.SpellAbility root = sa.getRootAbility();
+        final forge.game.card.Card host = root.getHostCard();
+        if (host == null || root.isCopied()) return null;
+        final boolean convoke = root.isSpell() && host.hasKeyword(forge.game.keyword.Keyword.CONVOKE) || root.hasParam("TapCreaturesForMana");
+        final boolean improvise = root.isSpell() && host.hasKeyword(forge.game.keyword.Keyword.IMPROVISE);
+        if (!convoke && !improvise) return null;
+        // already on the stack (a spell choosing new targets): nothing more to pay
+        if (me.getGame().getStack().getInstanceMatchingSpellAbilityID(root) != null) return null;
+        for (final forge.game.card.Card c : me.getCardsIn(forge.game.zone.ZoneType.Battlefield)) {
+            if (c.isTapped() || !c.canTap()) continue;
+            if (convoke && c.isCreature()) return "Convoke";
+            if (improvise && c.isArtifact()) return "Improvise";
+        }
+        return null;
+    }
+
     private static boolean harmful(final forge.game.spellability.SpellAbility sa) {
         return sa != null && sa.getApi() != null && (HARMFUL.contains(sa.getApi()) || sa.isCurse());
     }

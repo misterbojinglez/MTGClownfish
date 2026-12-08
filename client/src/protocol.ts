@@ -185,6 +185,10 @@ export interface Prompt {
   samePlayer?: boolean;
   /** what's being aimed is bad for the player it's aimed at */
   harmful?: boolean;
+  /** ...or for the card it's aimed at (destroy, damage, a curse) */
+  hurtsCard?: boolean;
+  /** choosing targets for a spell being cast with convoke or improvise: what to tap comes after the targets */
+  tapsFor?: 'Convoke' | 'Improvise';
   /** declaring attackers: creatures that must attack (`at`: whom, when only some defenders will do) */
   mustAttack?: { card: number; at?: string }[];
   message: string;

@@ -415,6 +415,36 @@ export default function cases(h) {
     await cast('Stoke the Flames', { targets: [AI()] });
     eq(lifeAI(), 16, 'AI life');
   });
+  test('convoke: Auto taps creatures first (the smallest) and keeps the lands', async () => {
+    await setup({ human: 'Swamp;Swamp;Swamp;Swamp;Typhoid Rats;Grizzly Bears;Grizzly Bears;Goblin Piker;Craw Wurm', ai: 'Colossal Dreadmaw', hand: 'Pile On', library: L(4, 'Swamp') });
+    const seen = {};
+    await cast('Pile On', { targets: [on('Colossal Dreadmaw', false).id], convoke: 'auto', onPrompt: (p) => {
+      if (p.input === 'InputSelectTargets') seen.tapsFor = p.tapsFor, seen.hurtsCard = p.hurtsCard;
+      if (p.input === 'InputSelectCardsForConvokeOrImprovise') seen.buttons = `${p.ok?.label}/${p.cancel?.label}`;
+    } });
+    eq(seen.tapsFor, 'Convoke', 'the target prompt says convoke comes next');
+    eq(seen.hurtsCard, true, 'the target prompt says Pile On hurts its target');
+    eq(seen.buttons, 'Auto/Mana only', 'convoke prompt buttons');
+    expect(!on('Colossal Dreadmaw', false), 'Dreadmaw destroyed');
+    const tapped = (n) => field().filter((c) => c.name === n && c.tapped).length;
+    eq(tapped('Typhoid Rats') + tapped('Grizzly Bears') + tapped('Goblin Piker'), 4, 'creatures tapped (Rats for {B}, three for {3})');
+    eq(tapped('Craw Wurm'), 0, 'the biggest creature kept back');
+    eq(tapped('Swamp'), 0, 'lands tapped');
+  });
+  test('convoke: Mana only taps no creatures', async () => {
+    await setup({ human: 'Swamp;Swamp;Swamp;Swamp;Grizzly Bears;Grizzly Bears', ai: 'Colossal Dreadmaw', hand: 'Pile On', library: L(4, 'Swamp') });
+    await cast('Pile On', { targets: [on('Colossal Dreadmaw', false).id], convoke: 'none' });
+    expect(!on('Colossal Dreadmaw', false), 'Dreadmaw destroyed');
+    eq(field().filter((c) => c.creature && c.tapped).length, 0, 'creatures tapped');
+    eq(field().filter((c) => c.name === 'Swamp' && c.tapped).length, 4, 'lands tapped');
+  });
+  test('convoke: Auto with too few creatures pays the rest with lands', async () => {
+    await setup({ human: 'Swamp;Swamp;Swamp;Swamp;Grizzly Bears', ai: 'Colossal Dreadmaw', hand: 'Pile On', library: L(4, 'Swamp') });
+    await cast('Pile On', { targets: [on('Colossal Dreadmaw', false).id], convoke: 'auto' });
+    expect(!on('Colossal Dreadmaw', false), 'Dreadmaw destroyed');
+    eq(field().filter((c) => c.creature && c.tapped).length, 1, 'creatures tapped');
+    eq(field().filter((c) => c.name === 'Swamp' && c.tapped).length, 3, 'lands tapped');
+  });
   test('delve: graveyard cards help pay', async () => {
     await setup({ human: 'Island', hand: 'Treasure Cruise', grave: L(7, 'Plains'), library: L(6, 'Island') });
     answer(/delve/i, (req) => req.options.map((_, i) => i));

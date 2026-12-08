@@ -922,9 +922,25 @@ export class Hud {
     // Forge's status line counts game turns; show the active player's own count instead
     const active = state?.players.find((p) => p.id === state.activePlayer);
     if (active?.turns != null) msg = msg.replace(/^Turn: \d+ \((.+?)\)$/m, (_m, who: string) => `Turn: ${active.turns} (${who})`);
-    if (sel.cards.length && sel.max > 0) {
+    if (prompt.input === CONVOKE_INPUT) {
+      // Forge's "Choose creature to tap for Convoke.\nRemaining mana cost is {3}{B}", said plainly, with the buttons
+      const m = /Choose (.+?) to tap for (\w+)\.\s*Remaining mana cost is ([^\n.]*)/.exec(msg);
+      if (m) {
+        const [, noun, kind, left] = m;
+        const each = kind === 'Convoke' ? 'Each pays {1} or one mana of its colour' : 'Each pays {1}';
+        const head = `${kind}: click ${plural(noun)} to tap them. ${each}.\nStill to pay: ${left.trim() || 'nothing'}`;
+        msg = msg.slice(0, m.index) + head + msg.slice(m.index + m[0].length);
+      }
+      msg += sel.chosen.length
+        ? '\n(Done pays the rest with mana. Click a tapped one again to untap it)'
+        : `\n(Auto taps your ${plural(m ? m[1] : 'creature')} first and pays the rest with mana. Mana only taps none)`;
+    } else if (sel.cards.length && sel.max > 0) {
       const picked = sel.chosen.length;
       msg += sel.max > 1 ? `\n(${picked}/${sel.max} selected)` : '';
+    }
+    if (prompt.input === 'InputSelectTargets' && prompt.tapsFor) {
+      const noun = prompt.tapsFor === 'Convoke' ? 'creatures' : 'artifacts';
+      msg += `\n(Choose the target first. You choose ${noun} to tap for ${prompt.tapsFor} next)`;
     }
     if (sel.targets.some((t) => t?.player !== undefined)) msg += '\n(Click a player\'s portrait or their side of the table)';
     else if (prompt.input === 'InputAttack' && state && state.players.filter((p) => !p.lost).length > 2) msg += '\n(Drag a creature onto an opponent or their planeswalker, or click your creatures and then who to attack. Drag a box on the table to select several, then drag one of them)';
@@ -3011,7 +3027,15 @@ function stat(kind: string, n: number, title: string): HTMLElement {
 }
 
 /** Forge inputs where picking nothing can be a legal answer that's easy to give by accident. */
+/** Forge's prompt for the creatures (artifacts) to tap for convoke, improvise or waterbend */
+export const CONVOKE_INPUT = 'InputSelectCardsForConvokeOrImprovise';
+
 const SKIPPABLE_INPUTS = new Set(['InputSelectTargets', 'InputSelectCardsFromList', 'InputSelectEntitiesFromList']);
+
+/** "creature" → "creatures", "artifact or creature" → "artifacts or creatures" */
+function plural(noun: string): string {
+  return noun.split(' or ').map((w) => `${w}s`).join(' or ');
+}
 
 function tidyMessage(text: string): string {
   return text.replace(/ \(\d+\)/g, '').trim();

@@ -13,7 +13,7 @@ import { Stage } from './scene/stage';
 import { Table } from './game/table';
 import { Input, type AimTarget } from './game/input';
 import { CameraDirector } from './game/camera';
-import { Hud } from './ui/hud';
+import { CONVOKE_INPUT, Hud } from './ui/hud';
 import { TableTalk } from './ui/talk';
 import { RadialMenu } from './ui/radial';
 import { manaWheel } from './ui/manaWheel';
@@ -448,9 +448,10 @@ let latestPrompt: UpdateMsg['prompt'] | null = null;
 /** the newest prompt's number when auto-pay was armed: prompts numbered below it were before the click (still queued to show) */
 let autoPayAfter = 0;
 
-function armAutoPay(): void {
+/** movedOn: the cast is already past plain priority (a button on its convoke prompt), so a priority prompt ends it */
+function armAutoPay(movedOn = false): void {
   autoPayUntil = performance.now() + 30000;
-  autoPayMovedOn = false;
+  autoPayMovedOn = movedOn;
   autoPayAfter = latestPrompt?.inputId ?? 0;
 }
 
@@ -854,15 +855,38 @@ function sureOfTarget(t: { card?: number; player?: number }, go: () => void): vo
   }
   const c = t.card != null ? table.state?.cards[t.card] : undefined;
   const picked = table.selection.chosen.some((r) => r?.card === t.card);
+  // destroying or damaging your own permanent, when an opponent's would do: probably a slip (with convoke, often a
+  // click meant to tap the creature, which comes after the targets)
+  const theirsToo = table.selection.cards.some((id) => table.state?.cards[id]?.controller !== table.localId);
+  if (c && !picked && p.hurtsCard && theirsToo && table.selection.cards.includes(c.id) && c.zone === 'Battlefield' && c.controller === table.localId) {
+    const why = p.tapsFor
+      ? ` To tap it for ${p.tapsFor}, choose the target first: the ${p.tapsFor === 'Convoke' ? 'creatures' : 'artifacts'} to tap come next.`
+      : '';
+    return hud.confirmChoice(`Target your own ${c.name}?`, `This looks like something you’d aim at an opponent’s card.${why}`, 'Target it anyway', go, c);
+  }
   if (c && !picked && table.selection.cards.includes(c.id) && c.zone === 'Battlefield' && c.controller !== table.localId && c.ward) {
     return hud.confirmChoice(`${c.name} has ward`, 'Your spell or ability will be countered unless you pay its ward cost.', 'Target it anyway', go, c);
   }
   go();
 }
 
+/**
+ * The convoke prompt's buttons (Auto / Done / Mana only) go on to the payment for whatever the creatures left: it's
+ * paid automatically, however long the player took over which creatures to tap.
+ */
+function afterConvoke(): void {
+  if (table.prompt.input === CONVOKE_INPUT) armAutoPay(true);
+}
+
 hud.bind({
-  ok: () => bridge.act({ action: 'ok' }),
-  cancel: () => bridge.act({ action: 'cancel' }),
+  ok: () => {
+    afterConvoke();
+    bridge.act({ action: 'ok' });
+  },
+  cancel: () => {
+    afterConvoke();
+    bridge.act({ action: 'cancel' });
+  },
   // a plate click picks that player when the engine is asking for one; otherwise the camera goes to
   // their side (clicking the player already shown goes back to the whole table)
   player: (id) => {

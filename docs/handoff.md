@@ -144,6 +144,13 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   - `confirmPayment()` pays your own abilities' costs without asking (fetchlands, Treasures, life) unless Confirm
     activation costs is on, except a nonland permanent sacrificing itself for a non-mana ability (Dauthi
     Voidwalker): that always asks, since Undo can't bring the card back.
+  - `chooseCardsForConvokeOrImprovise()`: Forge chooses targets *before* the creatures to tap, so the target prompt
+    of a convoke/improvise spell carries `tapsFor` and says so, and aiming destroy/damage/a curse (`hurtsCard`) at
+    your own permanent asks first. The tap prompt's buttons are relabelled in `SocketGuiGame.updateButtons`:
+    **Auto** while nothing is picked (OK, caught by `noteOkPressed`; `autoConvoke` taps creatures for as much of
+    the cost as they can pay, coloured symbols first, smallest and least useful in the coming combat first), then
+    **Done**; **Mana only** is Forge's Cancel (taps none; the spell goes on). The client re-arms auto-pay on those
+    buttons, so what the creatures leave is paid from lands automatically. Keyword cases: `convoke: …`.
 - **Face-down cards you may look at, off the battlefield** (Gonti's exile, an impulse draw exiled face down; not a
   morph, whose real face would bring its real P/T): the state is
   serialized per viewer with `SocketGuiGame.mayPeek`, which sends the real face but keeps `faceDown: true` and adds

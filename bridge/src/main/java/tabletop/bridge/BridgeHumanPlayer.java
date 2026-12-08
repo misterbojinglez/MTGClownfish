@@ -67,6 +67,11 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
         return controller instanceof Controller c ? c.tapAllMana() : "Tap all isn't available here";
     }
 
+    /** OK is about to be pressed for this controller: on a convoke prompt with nothing picked, that's Auto. */
+    static void noteOkPressed(final Object controller) {
+        if (controller instanceof Controller c) c.noteOkPressed();
+    }
+
     /** whose seat this is: their remembered answers (AutoDecisions) are kept with them, across games */
     private final Client client;
 
@@ -1130,6 +1135,118 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
                 return super.chooseCardsToDelve(genericAmount, grave);
             }
             return pickCards(gui, "Delve: each card you exile pays for {1}", grave, most);
+        }
+
+        // ---- convoke, improvise, waterbend: which creatures or artifacts to tap -----------------------------
+
+        /** the convoke (improvise, waterbend) prompt being shown, and whether its Auto was pressed */
+        private volatile forge.gamemodes.match.input.InputSelectCardsForConvokeOrImprovise convokeInput;
+        private volatile boolean convokeAuto;
+
+        /**
+         * Forge's own prompt, where the player clicks what to tap, with its buttons as the bridge labels them
+         * (SocketGuiGame.updateButtons): Auto while nothing is picked, Done after, and Mana only (Forge's Cancel, which
+         * taps nothing and leaves the whole cost to mana; the spell isn't cancelled). Auto picks for the player
+         * (autoConvoke): creatures first, the rest left to mana.
+         */
+        @Override
+        public java.util.Map<forge.game.card.Card, forge.card.mana.ManaCostShard> chooseCardsForConvokeOrImprovise(final SpellAbility sa,
+                final forge.card.mana.ManaCost manaCost, final forge.game.card.CardCollectionView untappedCards, final boolean artifacts,
+                final boolean creatures, final Integer maxReduction) {
+            if (socketGui() == null) {
+                return super.chooseCardsForConvokeOrImprovise(sa, manaCost, untappedCards, artifacts, creatures, maxReduction);
+            }
+            final forge.gamemodes.match.input.InputSelectCardsForConvokeOrImprovise inp =
+                    new forge.gamemodes.match.input.InputSelectCardsForConvokeOrImprovise(this, getPlayer(), sa, manaCost, untappedCards, artifacts, creatures, maxReduction);
+            inp.setCancelAllowed(true);
+            convokeAuto = false;
+            convokeInput = inp;
+            try {
+                inp.showAndWait();
+            } finally {
+                convokeInput = null;
+            }
+            if (convokeAuto) {
+                convokeAuto = false;
+                return autoConvoke(manaCost, untappedCards, artifacts, maxReduction);
+            }
+            return inp.getConvokeMap();
+        }
+
+        /** OK pressed: on the convoke prompt with nothing picked yet, that's its Auto. */
+        void noteOkPressed() {
+            final forge.gamemodes.match.input.InputSelectCardsForConvokeOrImprovise inp = convokeInput;
+            if (inp != null && getInputQueue().getInput() == inp && inp.getSelected().isEmpty()) {
+                convokeAuto = true;
+            }
+        }
+
+        /**
+         * What Auto taps: as much of the cost as the creatures (artifacts) can pay, so mana is kept. Coloured symbols
+         * go first, to creatures of that colour; then generic, to any. Within that, the ones it costs least to tap
+         * go first (autoConvokeCost).
+         */
+        private java.util.Map<forge.game.card.Card, forge.card.mana.ManaCostShard> autoConvoke(final forge.card.mana.ManaCost cost,
+                final forge.game.card.CardCollectionView untapped, final boolean artifacts, final Integer maxReduction) {
+            final forge.game.mana.ManaCostBeingPaid left = new forge.game.mana.ManaCostBeingPaid(cost);
+            final List<forge.game.card.Card> order = new ArrayList<>();
+            untapped.forEach(order::add);
+            final java.util.Map<forge.game.card.Card, Integer> rank = new java.util.HashMap<>();
+            for (final forge.game.card.Card c : order) rank.put(c, autoConvokeCost(c));
+            order.sort(java.util.Comparator.comparingInt(rank::get));
+            final int limit = maxReduction != null ? maxReduction : Integer.MAX_VALUE;
+            final java.util.Map<forge.game.card.Card, forge.card.mana.ManaCostShard> out = new java.util.LinkedHashMap<>();
+            // convoke only: improvise and waterbend pay generic mana alone
+            if (!artifacts) {
+                for (final forge.game.card.Card c : order) {
+                    if (out.size() >= limit || left.isPaid()) break;
+                    final byte usable = (byte) (c.getColor().getColor() & left.getUnpaidColors());
+                    for (final byte colour : forge.card.MagicColor.WUBRG) {
+                        if ((usable & colour) == 0) continue;
+                        final forge.card.mana.ManaCostShard paid = left.payManaViaConvoke(colour);
+                        if (paid == null) continue;
+                        if (paid == forge.card.mana.ManaCostShard.GENERIC) {
+                            // generic waits for the second pass, where the cheapest creature takes it
+                            left.increaseShard(paid, 1);
+                            continue;
+                        }
+                        out.put(c, paid);
+                        break;
+                    }
+                }
+            }
+            for (final forge.game.card.Card c : order) {
+                if (out.size() >= limit || left.isPaid()) break;
+                if (out.containsKey(c)) continue;
+                final forge.card.mana.ManaCostShard paid = left.payManaViaConvoke(forge.card.mana.ManaCostShard.COLORLESS.getColorMask());
+                if (paid == null) break;
+                out.put(c, paid);
+            }
+            return out;
+        }
+
+        /**
+         * How much it costs to tap this creature (or artifact) now, lowest first: one that could still attack this
+         * turn (your turn, before attackers) or block (an opponent's, before blockers) is kept back, as is one with an
+         * ability of its own that taps; among the rest the smallest goes first.
+         */
+        private int autoConvokeCost(final forge.game.card.Card c) {
+            int cost = c.isCreature() ? Math.max(0, c.getNetPower()) + Math.max(0, c.getNetToughness()) : 0;
+            final forge.game.phase.PhaseHandler ph = getGame().getPhaseHandler();
+            final forge.game.phase.PhaseType phase = ph.getPhase();
+            if (c.isCreature() && phase != null) {
+                final boolean beforeAttacks = ph.isPlayerTurn(getPlayer()) && phase.isBefore(forge.game.phase.PhaseType.COMBAT_DECLARE_ATTACKERS);
+                final boolean beforeBlocks = !ph.isPlayerTurn(getPlayer()) && phase.isBefore(forge.game.phase.PhaseType.COMBAT_DECLARE_BLOCKERS);
+                if (beforeAttacks && forge.game.combat.CombatUtil.canAttack(c)) cost += 50;
+                if (beforeBlocks && forge.game.combat.CombatUtil.canBlock(c)) cost += 50;
+            }
+            for (final SpellAbility a : c.getSpellAbilities()) {
+                if (!a.isManaAbility() && a.getPayCosts() != null && a.getPayCosts().hasTapCost()) {
+                    cost += 100;
+                    break;
+                }
+            }
+            return cost;
         }
 
         /**

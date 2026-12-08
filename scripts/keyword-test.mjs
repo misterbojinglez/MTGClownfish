@@ -200,7 +200,11 @@ const ME = () => ({ player: me });
  * Plays a spell or ability: clicks the card, then answers what Forge asks on the board: targets (in order),
  * payment (Auto), confirmation. Stops at the next priority prompt (the spell on the stack) or when stuck.
  */
-async function play(id, { targets = [], button = 1, pay = 'auto', tap = [] } = {}) {
+/**
+ * convoke: on the convoke / improvise prompt, 'manual' taps what's offered one at a time, 'auto' presses Auto (the
+ * bridge picks), 'none' presses Mana only. onPrompt: called with each prompt met on the way, for assertions.
+ */
+async function play(id, { targets = [], button = 1, pay = 'auto', tap = [], convoke = 'manual', onPrompt } = {}) {
   if (id == null) throw new Error('no such card to play');
   await click(id, button);
   let queue = [...targets];
@@ -209,6 +213,7 @@ async function play(id, { targets = [], button = 1, pay = 'auto', tap = [] } = {
     await settle(250);
     const p = P();
     if (priority()) return;
+    onPrompt?.(p);
     // with nothing more they could do, the player passes priority by themselves and the game moves on (to
     // declaring attackers, say): that's where the play ends, not something to answer
     if (p.input === 'InputAttack' || p.input === 'InputBlock') return;
@@ -226,6 +231,12 @@ async function play(id, { targets = [], button = 1, pay = 'auto', tap = [] } = {
       // a cost that can't be paid (a ward or "unless" cost with the mana gone): declined, as a player would
       if (p.cancel?.enabled && S().stack.length) { act('cancel'); continue; }
       throw new Error('payment stuck: ' + p.message.replace(/\n/g, ' ') + ` (cancel: ${JSON.stringify(p.cancel)})`);
+    }
+    if (p.input === 'InputSelectCardsForConvokeOrImprovise' && !tap.length && convoke !== 'manual') {
+      if (!p.ok?.enabled) continue;
+      act(convoke === 'auto' ? 'ok' : 'cancel');
+      await settle(400);
+      continue;
     }
     if (p.input === 'InputSelectCardsForConvokeOrImprovise' && !tap.length) {
       // convoke / improvise: tap what's offered, one at a time, until the cost is covered (OK) or nothing is left
