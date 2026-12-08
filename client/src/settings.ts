@@ -7,7 +7,7 @@ export type FrameRate = 'auto' | '30' | '60' | 'max';
 export type ParticleLevel = 'full' | 'reduced' | 'off';
 /** the battlefield floor's detail (its noise layers, the grass and flowers) */
 export type FloorDetail = 'high' | 'low';
-/** high: up to 2 pixels per point on high-density (Retina) screens; standard: 1 */
+/** the 3D table's pixels per point on high-density (Retina) screens. high: up to 2; standard: 1 (hand, stack and command cards stay at 2) */
 export type Resolution = 'high' | 'standard';
 /** the least time (seconds) a spell or ability stays on the Stack before the table shows it resolving */
 export type StackHold = '0' | '1' | '2' | '3';

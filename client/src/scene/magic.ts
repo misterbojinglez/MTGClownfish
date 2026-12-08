@@ -415,10 +415,8 @@ class SpriteParticles {
     pts.frustumCulled = false;
     pts.renderOrder = additive ? 12 : 11;
     stage.scene.add(pts);
-    const buf = new THREE.Vector2();
     stage.onTick((dt) => {
-      stage.renderer.getDrawingBufferSize(buf);
-      mat.uniforms.uScale.value = buf.y / (2 * Math.tan(THREE.MathUtils.degToRad(stage.camera.fov / 2)));
+      mat.uniforms.uScale.value = stage.sceneBufferHeight() / (2 * Math.tan(THREE.MathUtils.degToRad(stage.camera.fov / 2)));
       this.tick(dt);
     });
     stage.onBusy(() => this.live > 0);

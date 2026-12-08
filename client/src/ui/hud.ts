@@ -638,7 +638,7 @@ export class Hud {
       ['high', 'High'],
       ['low', 'Low'],
     ]);
-    row('resolution', 'Resolution', 'High uses your screen’s full sharpness. Standard draws fewer pixels on high-density screens.', [
+    row('resolution', 'Resolution', 'High uses your screen’s full sharpness. Standard draws the table with fewer pixels on high-density screens; the cards in your hand stay sharp.', [
       ['high', 'High'],
       ['standard', 'Standard'],
     ]);

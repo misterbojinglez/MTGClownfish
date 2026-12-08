@@ -452,8 +452,7 @@ export class ArenaSet {
     if (!this.active) return;
     this.time += dt;
     this.lightUniforms.uTime.value = this.time;
-    const buf = this.stage.renderer.getDrawingBufferSize(new THREE.Vector2());
-    this.lightUniforms.uScale.value = buf.y / (2 * Math.tan(THREE.MathUtils.degToRad(this.stage.camera.fov / 2)));
+    this.lightUniforms.uScale.value = this.stage.sceneBufferHeight() / (2 * Math.tan(THREE.MathUtils.degToRad(this.stage.camera.fov / 2)));
     const f = this.cfg.propLight.flicker, base = this.cfg.propLight.intensity;
     this.lights.forEach((l, i) => {
       l.intensity = base * (1 - 0.18 * f + 0.1 * f * Math.sin(this.time * 7.3 + i * 1.9) + 0.08 * f * Math.sin(this.time * 13.1 + i * 3.1));

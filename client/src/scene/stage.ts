@@ -63,13 +63,18 @@ const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
 export const OVERLAY_LAYER = 1;
 
 /**
- * Canvas pixels per CSS pixel. High: the screen's full sharpness, up to 2 pixels per screen point; Standard: 1 per
- * point. Counted in screen points, not CSS pixels: the interface size zooms the page (uiScale.ts), which raises
- * devicePixelRatio without adding any pixels to the screen.
+ * Pixels per CSS pixel, counted in screen points, not CSS pixels: the interface size zooms the page (uiScale.ts),
+ * which raises devicePixelRatio without adding any pixels to the screen.
+ * The canvas always has the screen's full sharpness (up to 2 pixels per point), so the hand, stack and command
+ * cards, drawn straight to it after post-processing, stay readable. The resolution setting governs only the 3D
+ * scene behind them (the composer's buffers): High at the canvas's sharpness, Standard at 1 pixel per point,
+ * scaled up by the final pass.
  */
-function pixelRatio(resolution = settings.resolution): number {
-  const zoom = uiZoom();
-  return Math.min(window.devicePixelRatio, (resolution === 'high' ? 2 : 1) * zoom);
+function canvasRatio(): number {
+  return Math.min(window.devicePixelRatio, 2 * uiZoom());
+}
+function sceneRatio(resolution = settings.resolution): number {
+  return resolution === 'high' ? canvasRatio() : Math.min(window.devicePixelRatio, uiZoom());
 }
 
 export class Stage {
@@ -79,6 +84,8 @@ export class Stage {
   /** Children of this group stay fixed to the screen (the local hand lives here). */
   readonly cameraRig = new THREE.Group();
   private readonly composer: EffectComposer;
+  /** the composer's pixels per CSS pixel (sceneRatio), which may be fewer than the canvas's */
+  private composerRatio = 1;
   private readonly bloom: UnrealBloomPass;
   private readonly hitPass: ShaderPass;
   /** the counterspell palm (counterPalm.ts), and how far into it we are (seconds; <0 when not running) */
@@ -128,7 +135,7 @@ export class Stage {
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(pixelRatio());
+    this.renderer.setPixelRatio(canvasRatio());
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     // shadows are drawn only on frames where something may have moved (see frame())
@@ -205,7 +212,7 @@ export class Stage {
     for (const ev of ['pointerdown', 'wheel', 'keydown'] as const) window.addEventListener(ev, () => this.wake(), { passive: true });
     window.addEventListener('pointermove', (e) => e.buttons !== 0 && this.wake(), { passive: true });
     onSettings((st) => {
-      if (this.renderer.getPixelRatio() !== pixelRatio(st.resolution)) this.resize();
+      if (this.composerRatio !== sceneRatio(st.resolution)) this.resize();
       this.setEnvironment(st.environment);
       const low = st.floorDetail === 'low';
       if (('LOW_DETAIL' in this.tableMaterial.defines) !== low) {
@@ -654,13 +661,20 @@ export class Stage {
     this.shake = Math.min(1.2, this.shake + strength);
   }
 
+  /** Height in pixels of the buffer the 3D scene is drawn into (for point sprites sized in table units). */
+  sceneBufferHeight(): number {
+    return window.innerHeight * this.composerRatio;
+  }
+
   private resize(): void {
     // the interface size zooms the page, which changes the pixels behind each CSS pixel: keep the canvas sharp
-    const ratio = pixelRatio();
+    const ratio = canvasRatio();
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
+    this.composerRatio = sceneRatio();
+    this.composer.setPixelRatio(this.composerRatio);
     this.composer.setSize(w, h);
     this.bloom.setSize(w, h);
     const aspect = w / h;
