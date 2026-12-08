@@ -925,6 +925,26 @@ export default function cases(h) {
     expect(told(/Shock/) && told(/Rule of Law/) && told(/one spell each turn/), 'told why: ' + said);
   });
 
+  // ======================================================================= passing
+  test('Pass Turn: holds through the whole opponent turn, its attack and its spells included', async () => {
+    // the Crypt (setup's stopper) and a Bolt with a Mountain: always something you could do, so only the yield passes
+    await setup({ active: 'ai', phase: 'UPKEEP', human: 'Mountain', hand: 'Lightning Bolt', ai: 'Grizzly Bears;Mountain;Mountain', aihand: 'Shock;Shock' });
+    await until(() => priority() && S().activePlayer !== meP().id, 15000, 'priority in the AI turn');
+    const turn = S().turn;
+    act('passUntilEndOfTurn', { turn });
+    await settle(600);
+    // through to your own turn: no priority of yours on the way (a block, if one were possible, would still be asked)
+    const stops = [];
+    for (let i = 0; i < 160 && S().activePlayer !== meP().id; i++) {
+      await sleep(250);
+      if (S().activePlayer !== meP().id && priority() && !P().passing) stops.push(`${S().phase}${S().stack.length ? ' (stack: ' + S().stack.map((it) => it.text).join(' / ') + ')' : ''}`);
+      if (stops.length) break;
+      if (P().input === 'InputBlock') act('ok');
+    }
+    eq(stops.join(', '), '', 'priority you were given while passing');
+    expect(S().activePlayer === meP().id, 'your turn came');
+    expect(meP().life < 20, 'the AI did something to you meanwhile (the attack or a Shock)');
+  });
   // ======================================================================= runaway effects
   // a loop the player would have to click through (two Bloodchief Ascension questions for every card milled): offered
   // once it has gone round three times the same way, and repeated to the end once accepted (LoopWatch)

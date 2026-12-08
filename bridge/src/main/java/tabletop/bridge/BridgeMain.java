@@ -77,6 +77,16 @@ public final class BridgeMain {
         prefs.setPref(ForgePreferences.FPref.YIELD_AUTO_PASS_NO_ACTIONS, true);
         prefs.setPref(ForgePreferences.FPref.YIELD_SKIP_PHASE_DELAY, true);
         prefs.setPref(ForgePreferences.FPref.YIELD_SKIP_RESOLVE_DELAY, true);
+        // Pass Turn means the whole turn: nothing interrupts it. Forge's defaults end the yield when an opponent casts
+        // anything (in Commander, one AI casting at another) or attacks you, which handed priority back at every step
+        // after. What the game needs of you (blocks, your own triggers' targets, a discard) is still asked, and Resume
+        // turn takes the pass back.
+        for (final ForgePreferences.FPref interrupt : new ForgePreferences.FPref[] {
+                ForgePreferences.FPref.YIELD_INTERRUPT_ON_ATTACKERS, ForgePreferences.FPref.YIELD_INTERRUPT_ON_OPPONENT_SPELL,
+                ForgePreferences.FPref.YIELD_INTERRUPT_ON_TARGETING, ForgePreferences.FPref.YIELD_INTERRUPT_ON_TRIGGERS,
+                ForgePreferences.FPref.YIELD_INTERRUPT_ON_REVEAL, ForgePreferences.FPref.YIELD_INTERRUPT_ON_MASS_REMOVAL}) {
+            prefs.setPref(interrupt, false);
+        }
         // Forge's "select from card displays" mode assumes its desktop zone windows (scry rearranging,
         // revealed hands); the dialog-based paths are the ones this client renders
         prefs.setPref(ForgePreferences.FPref.UI_SELECT_FROM_CARD_DISPLAYS, false);
@@ -795,25 +805,19 @@ public final class BridgeMain {
             // or it would skip the player's next turn
             case "passUntilEndOfTurn" -> {
                 final int seenTurn = msg.has("turn") ? msg.get("turn").getAsInt() : -1;
+                // (a spell an opponent cast just before the press, not yet on the table, doesn't hold it up: Pass Turn
+                // lets everything this turn resolve, which nothing interrupts; see the yield preferences in main)
                 if (seenTurn < 0 || seenTurn == gui.getGameView().getTurn()) {
-                    // nor one pressed before the table showed an opponent's newest spell or ability: Forge's
-                    // "an opponent's spell interrupts the yield" has already happened by then, so the late pass
-                    // would set the yield again and let that spell resolve without the player seeing it
-                    final String unseen = msg.has("stack") ? unseenOpponentItem(gui, msg.getAsJsonArray("stack")) : null;
-                    if (unseen != null) {
-                        gui.tell(unseen + " just went on the stack, so Pass Turn waited for you. Pass again to let it resolve.");
-                    } else {
-                        // a plain Pass Turn takes over from passing until your next turn
-                        BridgeHumanPlayer.untilNextTurn(controller, false);
-                        YieldController.endTurn(controller, gui.getCurrentPlayer());
-                        // declaring attackers isn't a priority prompt, so the yield alone never moves past it and
-                        // Pass Turn seemed to do nothing: it means attacking with nothing, so any attackers picked
-                        // so far are called back (only when that's what the second button does: with none picked
-                        // it's Alpha Strike) and the empty attack is confirmed; the yield then passes the rest
-                        if ("InputAttack".equals(gui.currentInputSimpleName())) {
-                            if ("Call Back".equals(gui.cancelLabel())) controller.selectButtonCancel();
-                            controller.selectButtonOk();
-                        }
+                    // a plain Pass Turn takes over from passing until your next turn
+                    BridgeHumanPlayer.untilNextTurn(controller, false);
+                    YieldController.endTurn(controller, gui.getCurrentPlayer());
+                    // declaring attackers isn't a priority prompt, so the yield alone never moves past it and
+                    // Pass Turn seemed to do nothing: it means attacking with nothing, so any attackers picked
+                    // so far are called back (only when that's what the second button does: with none picked
+                    // it's Alpha Strike) and the empty attack is confirmed; the yield then passes the rest
+                    if ("InputAttack".equals(gui.currentInputSimpleName())) {
+                        if ("Call Back".equals(gui.cancelLabel())) controller.selectButtonCancel();
+                        controller.selectButtonOk();
                     }
                 }
             }
@@ -843,24 +847,6 @@ public final class BridgeMain {
             }
             default -> System.err.println("[bridge] unknown action: " + action);
         }
-    }
-
-    /** The name of a spell or ability an opponent has on the stack that isn't among the stack items the player has seen, or null. */
-    private static String unseenOpponentItem(final SocketGuiGame gui, final JsonArray seen) {
-        final java.util.Set<Integer> shown = new java.util.HashSet<>();
-        for (final com.google.gson.JsonElement e : seen) {
-            if (e.isJsonPrimitive()) shown.add(e.getAsInt());
-        }
-        final var stack = gui.getGameView().getStack();
-        if (stack == null) return null;
-        final int me = gui.playerId();
-        for (final forge.game.spellability.StackItemView si : stack) {
-            final boolean mine = si.getActivatingPlayer() != null && si.getActivatingPlayer().getId() == me;
-            if (!mine && !shown.contains(si.getId())) {
-                return si.getSourceCard() != null ? si.getSourceCard().getName() : "Something";
-            }
-        }
-        return null;
     }
 
     /** Actions that answer the prompt on screen; the rest (pass turn, concede, undo, hand order) stand alone. */

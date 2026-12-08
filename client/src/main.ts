@@ -900,8 +900,8 @@ hud.bind({
     if (director.isShowing(id)) director.showTable();
     else director.focusPlayer(id);
   },
-  // the stack as shown: a pass pressed before an opponent's newest spell reached the screen doesn't let it resolve unseen
-  passTurn: () => bridge.act({ action: 'passUntilEndOfTurn', turn: table.state?.turn, stack: (table.state?.stack ?? []).map((s) => s.id) }),
+  // the turn as shown: a pass meant for a turn that has already ended is dropped, rather than skipping the next one
+  passTurn: () => bridge.act({ action: 'passUntilEndOfTurn', turn: table.state?.turn }),
   resumeTurn: () => bridge.act({ action: 'resumeTurn' }),
   passUntilNextTurn: () => bridge.act({ action: 'passUntilNextTurn' }),
   forgetOrders: () => bridge.act({ action: 'forgetOrders' }),

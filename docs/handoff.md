@@ -144,6 +144,11 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   - `confirmPayment()` pays your own abilities' costs without asking (fetchlands, Treasures, life) unless Confirm
     activation costs is on, except a nonland permanent sacrificing itself for a non-mana ability (Dauthi
     Voidwalker): that always asks, since Undo can't bring the card back.
+  - **Pass Turn is a full yield.** `BridgeMain` turns every Forge `YIELD_INTERRUPT_ON_*` preference off at
+    startup (Forge's defaults ended the yield on any opponent spell, even AI against AI, and on being attacked), and
+    a press isn't refused for an opponent spell the table hadn't shown yet. Required decisions (blocks, targets for
+    your own triggers, discards) are still asked; only a press for a turn already over is dropped. Keyword case:
+    `Pass Turn: holds through the whole opponent turn…`.
   - `chooseCardsForConvokeOrImprovise()`: Forge chooses targets *before* the creatures to tap, so the target prompt
     of a convoke/improvise spell carries `tapsFor` and says so, and aiming destroy/damage/a curse (`hurtsCard`) at
     your own permanent asks first. The tap prompt's buttons are relabelled in `SocketGuiGame.updateButtons`:
