@@ -202,7 +202,8 @@ export default function cases(h) {
   });
   test('prowess: casting a noncreature spell pumps it', async () => {
     await setup({ human: 'Monastery Swiftspear;Mountain', hand: 'Lightning Bolt' });
-    await cast('Lightning Bolt', { targets: [AI()], noResolve: true });
+    // prowess is a trigger: the +1/+1 comes when it resolves (it goes on the stack above the Bolt), and lasts the turn
+    await cast('Lightning Bolt', { targets: [AI()] });
     eq(on('Monastery Swiftspear').power, 2, 'Swiftspear power');
   });
   test('stack targets: a spell aimed at an artifact, an enchantment or a land names it', async () => {
@@ -522,8 +523,10 @@ export default function cases(h) {
     // a fresh turn: storm counts every spell cast this turn, and a board set up mid-turn keeps the turn's count
     await setup({ human: L(4), hand: 'Lightning Bolt;Lightning Bolt;Grapeshot', active: 'ai', phase: 'END_OF_TURN' });
     await nextTurn();
-    await cast('Lightning Bolt', { targets: [AI()], noResolve: true });
-    await cast('Lightning Bolt', { targets: [AI()], noResolve: true });
+    // the Bolts resolve first: Grapeshot is a sorcery, which can't be cast with them on the stack, and storm counts
+    // every spell cast this turn, not those still on the stack
+    await cast('Lightning Bolt', { targets: [AI()] });
+    await cast('Lightning Bolt', { targets: [AI()] });
     await cast('Grapeshot', { targets: [AI()] });
     eq(lifeAI(), 11, 'AI life (6 from Bolts + 3 from Grapeshot and its copies)');
   });
