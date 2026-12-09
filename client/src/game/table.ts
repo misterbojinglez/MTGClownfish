@@ -6,6 +6,7 @@ import { attachmentHasBadge, avatarAnchor, computeLayout, DUEL_CIRCLE, libraryAn
 import { Arrows, colorFor, floatText, Fx, type LinkMark } from '../scene/fx';
 import { CommandAura } from '../scene/commandAura';
 import { tickStatus, type StatusContext } from '../scene/cardStatus';
+import { CardFx, tickFx, type WarpSwirl } from '../scene/cardFx';
 import { MonarchDust } from '../scene/monarchDust';
 import { GhostSkulls } from '../scene/ghostSkull';
 import { Frame, Magic, type Hue } from '../scene/magic';
@@ -68,6 +69,18 @@ interface Snapshot {
   world: THREE.Matrix4;
 }
 
+/** What took a card off (or put it onto) the battlefield, when a resolving spell did (the bridge's Causes.java). */
+interface FxCause {
+  source: number;
+  name: string;
+  colors: string;
+  controller?: number;
+  api?: string;
+  targeted: boolean;
+  overloaded: boolean;
+  ability: boolean;
+}
+
 export class Table {
   readonly cards = new Map<number, CardObject>();
   state: GameState | null = null;
@@ -121,6 +134,10 @@ export class Table {
   private readonly commandAura: CommandAura;
   /** the little ghosts of creatures killed by a spell or effect */
   private readonly ghosts: GhostSkulls;
+  /** the card effects made of Blender pieces: exile's void hand, the destroys' claw and daggers, Chaos Warp, the Rift */
+  private readonly cardFx: CardFx;
+  /** Chaos Warp swirls waiting for what the reveal brings, by the warp's card */
+  private readonly openWarps = new Map<number, Promise<WarpSwirl | null>>();
   /** golden dust over the monarch's mat */
   private readonly monarchDust: MonarchDust;
   /** creatures killed by a spell or effect in the update being played, with the colours of what killed them */
@@ -153,9 +170,19 @@ export class Table {
     this.aimArrows = new Arrows(stage);
     this.commandAura = new CommandAura(stage);
     this.ghosts = new GhostSkulls(stage);
+    this.cardFx = new CardFx({
+      scene: stage.scene,
+      renderer: stage.renderer,
+      timeScale: () => this.timeScale,
+      burst: (at, colors, size) => this.magic.burst(at, colors, size),
+      trail: (at, colors, size) => this.magic.trail(at, colors, size),
+      sound: sfx,
+      pan: (at) => this.panOf(at),
+    });
     this.monarchDust = new MonarchDust(stage);
     stage.onTick((dt) => {
       tickStatus(dt);
+      tickFx(dt);
       for (const c of this.cards.values()) c.tick(dt);
       this.followBadges();
       this.syncCommandAura();
@@ -282,6 +309,27 @@ export class Table {
     this.slain = new Map();
     for (const e of msg.events) this.collectDeaths(e, snapshots, deaths);
     const slain = this.slain;
+    // what moved each card off (or onto) the battlefield, when a resolving spell did: the effects key off it
+    const leftBy = new Map<number, FxCause>(), cameBy = new Map<number, FxCause>();
+    for (const e of msg.events) {
+      if (e.event !== 'CardChangeZone' || !e.cause) continue;
+      const id = (e.card as Ref)?.card;
+      const from = (e.from as { zone?: string } | null)?.zone, to = (e.to as { zone?: string } | null)?.zone;
+      if (id == null) continue;
+      if (from === 'Battlefield' && to !== 'Battlefield') leftBy.set(id, e.cause as FxCause);
+      if (to === 'Battlefield' && from !== 'Battlefield') cameBy.set(id, e.cause as FxCause);
+    }
+    // Chaos Warp: the swirl each warp opens, for what the reveal puts onto the battlefield to rise out of (it may come in
+    // a later update: the reveal waits on a dialog). Kept open meanwhile; closed once the warp has left the stack and
+    // nothing came of it
+    const warps = this.openWarps;
+    const warpArrivals = new Set([...cameBy.values()].filter((c) => c.name === 'Chaos Warp').map((c) => c.source));
+    for (const [src, sw] of warps) {
+      if (warpArrivals.has(src) || state.stack.some((it) => it.source === src)) continue;
+      warps.delete(src);
+      tasks.push(sw.then((s) => s?.rise(null, null)));
+    }
+    let riftFrom: number | null = null;
     // with combat damage in this update, creatures die only after every blow has landed and been seen,
     // and a creature that trades still gets to make its strike
     const combatDamage = msg.events.some((e) => (e.event === 'PlayerDamaged' && e.combat) || e.event === 'CardDamaged');
@@ -309,12 +357,32 @@ export class Table {
           continue;
         }
         const snap = snapshots.get(id);
+        const warp = leftBy.get(id);
+        if (warp?.name === 'Chaos Warp' && snap?.zone === 'Battlefield' && !tokenGone) {
+          // swallowed by the red swirl instead of flying home; what the reveal brings (if anything) rises out of it
+          this.cards.delete(id);
+          this.flying.add(id);
+          const swirl = this.cardFx.warpSwallow(obj).then((sw) => {
+            obj.dispose();
+            this.flying.delete(id);
+            return sw;
+          });
+          warps.set(warp.source, swirl);
+          // (safety: a swirl nothing comes to closes by itself in time)
+          setTimeout(() => {
+            if (warps.get(warp.source) !== swirl) return;
+            warps.delete(warp.source);
+            void swirl.then((s) => s.rise(null, null));
+          }, 30000);
+          tasks.push(swirl.then(() => undefined));
+          continue;
+        }
         tasks.push(tokenGone ? deathsGo.then(() => this.vanish(obj, prev, snap, slain.get(id))) : this.vanish(obj, prev, snap));
         continue;
       }
       if (deaths.has(id)) {
         const snap = snapshots.get(id)!;
-        tasks.push(deathsGo.then(() => this.dieThenPlace(obj, snap, slain.get(id))));
+        tasks.push(deathsGo.then(() => this.dieThenPlace(obj, snap, slain.get(id), leftBy.get(id))));
         continue;
       }
       const target = this.layout.get(id);
@@ -330,6 +398,43 @@ export class Table {
         obj.root.scale.setScalar(target.scale);
       }
       if (obj.state.zone !== 'Stack') this.spotlit.delete(id);
+      const left = leftBy.get(id), came = cameBy.get(id);
+      if (left?.name === 'Cyclonic Rift' && left.overloaded && before?.zone === 'Battlefield' && zoneChanged) {
+        // an overloaded Rift: tornadoes spin out from the caster (once), and each card goes when one reaches it
+        if (riftFrom == null) {
+          riftFrom = left.controller ?? this.localId;
+          void this.riftTornadoes(riftFrom, state);
+        }
+        tasks.push(this.riftSwept(obj, riftFrom, state, before.zone, target));
+        continue;
+      }
+      if (left?.targeted && left.api === 'ChangeZone' && before?.zone === 'Battlefield' && obj.state.zone === 'Exile') {
+        tasks.push(this.exileThenPlace(obj, target));
+        continue;
+      }
+      if (came?.name === 'Chaos Warp' && obj.state.zone === 'Battlefield') {
+        // what Chaos Warp revealed: out of the swirl (the warped card itself, if it came straight back)
+        const own = left?.name === 'Chaos Warp' ? this.cardFx.warpSwallow(obj) : null;
+        const swirl = own ?? warps.get(came.source) ?? Promise.resolve(null);
+        warps.delete(came.source);
+        if (!own) obj.root.visible = false;
+        this.flying.add(id);
+        tasks.push(swirl.then(async (sw) => {
+          if (!sw) {
+            obj.root.visible = true;
+            this.flying.delete(id);
+            this.settle(obj, target, 0.3);
+            return;
+          }
+          // its place, at the swirl's height, so it rises into the right size and turn
+          this.settle(obj, target, 0);
+          await sw.rise(obj, () => {
+            this.flying.delete(id);
+            this.settle(obj, target, 0.45);
+          });
+        }));
+        continue;
+      }
       if (this.spotlightFor(obj, state)) tasks.push(this.commanderCast(obj, zoneChanged ? before.zone : 'Stack', target));
       else if (zoneChanged && obj.state.zone === 'Stack') tasks.push(this.fly(obj, before.zone, obj.state.zone, target).then(() => this.tuckIntoStack(obj)));
       // on the stack without being seen to leave anywhere in sight (an opponent's spell from their hand, a copy of
@@ -1087,15 +1192,61 @@ export class Table {
     );
   }
 
+  /** A targeted exile: the void's hand takes it from where it stood (cardFx), then it appears on its exile pile. */
+  private async exileThenPlace(obj: CardObject, target: Placement): Promise<void> {
+    this.flying.add(obj.id);
+    await this.cardFx.exile(obj);
+    this.flying.delete(obj.id);
+    this.settle(obj, target, 0);
+    gsap.fromTo(obj.root.scale, { x: 0.01, y: 0.01, z: 0.01 }, { x: target.scale, y: target.scale, z: target.scale, duration: 0.25 / this.timeScale, ease: 'back.out(2)' });
+  }
+
+  /** how fast the Rift's tornadoes cross the table (units a second) */
+  private static readonly RIFT_SPEED = 16;
+
+  /** An overloaded Cyclonic Rift: tornadoes from the caster's side across every other player's and away. */
+  private riftTornadoes(caster: number, state: GameState): Promise<void> {
+    const frames = seatFrames(state, this.localId);
+    const from = frames.find((f) => f.playerId === caster)?.center;
+    if (!from) return Promise.resolve();
+    const toward = frames.filter((f) => f.playerId !== caster).map((f) => f.center);
+    return this.cardFx.rift(from, toward.length ? toward : [from.clone().add(new THREE.Vector3(0, 0, -20))], Table.RIFT_SPEED);
+  }
+
+  /** A card the Rift returns: caught up when a tornado reaches it, spun, then off to its owner's hand. */
+  private async riftSwept(obj: CardObject, caster: number, state: GameState, from: ZoneName, target: Placement): Promise<void> {
+    this.flying.add(obj.id);
+    const origin = seatFrames(state, this.localId).find((f) => f.playerId === caster)?.center;
+    const at = obj.root.getWorldPosition(new THREE.Vector3());
+    const delay = origin ? Math.min(2.5, at.clone().setY(0).distanceTo(origin.clone().setY(0)) / Table.RIFT_SPEED) : 0.2;
+    await this.cardFx.swept(obj, delay + 0.15);
+    this.flying.delete(obj.id);
+    await this.fly(obj, from, obj.state.zone, target);
+  }
+
   /** Battlefield → graveyard: burn away where it stood, then fade in on the graveyard pile. */
-  private async dieThenPlace(obj: CardObject, snap: Snapshot, slainBy?: string): Promise<void> {
+  private async dieThenPlace(obj: CardObject, snap: Snapshot, slainBy?: string, cause?: FxCause): Promise<void> {
     const pos = new THREE.Vector3().setFromMatrixPosition(snap.world);
     this.flying.add(obj.id);
+    // destroyed by a spell aimed at it: green rakes it with a phantasmal claw, black throws two daggers into it (both
+    // colours: either, at random); the marks stay on it as it burns away
+    let clear: (() => void) | null = null;
+    if (cause?.targeted && cause.api === 'Destroy') {
+      const g = cause.colors.includes('G'), b = cause.colors.includes('B');
+      const which = g && b ? (Math.random() < 0.5 ? 'claw' : 'daggers') : g ? 'claw' : b ? 'daggers' : null;
+      if (which === 'claw') clear = await this.cardFx.claw(obj);
+      else if (which === 'daggers') {
+        const from = this.effectOrigin(cause.source) ?? (cause.controller != null ? this.playerArrowEnd(cause.controller) : null) ?? pos.clone().setY(6);
+        clear = await this.cardFx.daggers(obj, from);
+      }
+    }
     this.fx.death(pos, obj.root.scale.x);
     sfx.death(this.panOf(pos));
-    // killed by a spell or effect (not in combat): its little ghost rises in the colours of what killed it
-    if (slainBy != null) this.ghosts.spawn(pos, slainBy, obj.root.scale.x, this.timeScale);
+    // killed by a spell or effect (not in combat): its little ghost rises in the colours of what killed it (not when
+    // the claw or daggers have already shown it)
+    if (slainBy != null && !clear) this.ghosts.spawn(pos, slainBy, obj.root.scale.x, this.timeScale);
     await this.dissolve(obj, 0.65, '#ff7a2a');
+    clear?.();
     const p = this.layout.get(obj.id);
     this.flying.delete(obj.id);
     if (!p) {

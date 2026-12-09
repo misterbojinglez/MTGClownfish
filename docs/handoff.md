@@ -171,6 +171,11 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   - `ui/hud.ts` holds all HTML UI: prompt, buttons, The Stack, zoom, dialogs, menus, Settings, player badges.
   - `ui/decks.ts` is deck setup, `ui/lobby.ts` is online play, `ui/buildin.ts` the menus' build-in/out helpers.
   - `audio.ts` synthesizes every sound and the music bed (see "Starting points for the next session").
+- **Card effects with Blender pieces** (`effects/` README, `scene/cardFx.ts`): indestructible's shield, a targeted
+  exile's void hand, a green destroy's claw, a black destroy's daggers, Chaos Warp's swirl, an overloaded Cyclonic
+  Rift's tornadoes. They key off the `cause` the bridge tags on each card's zone change (`Causes.java`: the spell's
+  name, colours and caster, the effect that moved it, whether it targeted that card, whether it was overloaded). In dev
+  builds `window.__slow = 0.3` slows the table's effects for screenshots.
 - **Spells live in the Stack panel, never on the table.** A spell seen leaving a zone in sight (your hand, a revealed
   library top) flies toward the Stack's 3D spot and shrinks into the panel (`Table.tuckIntoStack`); one that
   arrives unseen (an opponent's from their hand, a spell copy, a cast from a hidden library top) goes straight in

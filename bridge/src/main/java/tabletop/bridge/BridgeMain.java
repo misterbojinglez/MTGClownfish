@@ -300,6 +300,8 @@ public final class BridgeMain {
             public void receiveGameEvent(final GameEvent event) {
                 // before the event goes out: a creature's death is sent with what killed it (the ghostly skull)
                 Deaths.watch(thisMatch.getGame(), event);
+                // and anything leaving (or entering) the battlefield with the spell that moved it, for the effects
+                Causes.watch(thisMatch.getGame(), event);
                 // and mana moving in or out of a pool with where it came from and what it paid for
                 ManaFlow.watch(thisMatch.getGame(), event);
                 for (final SocketGuiGame v : views) v.onGameEvent(event);

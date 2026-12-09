@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import type { CardState } from '../protocol';
 import { CANVAS_FONT, cardFaceTexture, roundRect } from './textures';
+import { fxPiece, loadFxModels, phantasm } from './cardFx';
+
+/** indestructible's shield (effects/: the Blender shield), one material for every card that has one: pale gold light,
+ *  brightest round its rim, a faint hexagonal weave through it */
+let shieldMat: THREE.ShaderMaterial | null = null;
+function shieldMaterial(): THREE.ShaderMaterial {
+  shieldMat ??= phantasm({ core: '#8a6a24', rim: '#fff3c8', fill: 0.14, rimPow: 2.0, flow: 0.35, hex: 0.4, opacity: 0.9 });
+  return shieldMat;
+}
 
 /**
  * What's happening to a permanent beyond its printed self, drawn over it on the battlefield: goad, suspicion,
@@ -367,7 +376,7 @@ export class CardStatus {
     this.frame('goad', !!s.goadedBy?.length);
     this.frame('suspect', !!s.suspected);
     this.frame('frost', !!s.detained || stunned || (!!s.noUntap && s.tapped));
-    this.frame('indestructible', faceUp && kws.includes('Indestructible'));
+    this.shield(faceUp && kws.includes('Indestructible'));
     this.frame('hexproof', faceUp && (kws.includes('Hexproof') || kws.includes('Shroud')));
     this.frame('shield', (counters.Shield ?? counters.SHIELD ?? 0) > 0);
     this.frame('phase', !!s.phasedOut);
@@ -447,6 +456,31 @@ export class CardStatus {
   /** whether a shield bubble is up (the table pops it with a shatter when the counter goes) */
   get shielded(): boolean {
     return !!this.frames.get('shield')?.visible;
+  }
+
+  /**
+   * Indestructible: a translucent phantasmal shield standing just over the card's face, upright to it, its point toward
+   * the card's foot (the Blender shield; until it has loaded, nothing). Replaces the old corner brackets.
+   */
+  private shieldMesh: THREE.Object3D | null = null;
+  private wantShield = false;
+  private shield(on: boolean): void {
+    this.wantShield = on;
+    if (!this.shieldMesh && on) {
+      const m = fxPiece('Shield', shieldMaterial());
+      if (!m) {
+        void loadFxModels().then(() => this.shield(this.wantShield));
+        return;
+      }
+      // the model lies flat, bulging up (+y), its point toward +z: stood up on the face, bulging out of it
+      m.rotation.x = Math.PI / 2;
+      m.position.set(0, 0.12, 0.1);
+      m.scale.setScalar(0.98);
+      (m.userData.mesh as THREE.Mesh).renderOrder = 3;
+      this.shieldMesh = m;
+      this.group.add(m);
+    }
+    if (this.shieldMesh) this.shieldMesh.visible = on;
   }
 
   private frame(kind: Kind, on: boolean): void {
