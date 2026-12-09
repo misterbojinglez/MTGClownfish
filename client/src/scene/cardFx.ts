@@ -494,8 +494,8 @@ export class CardFx {
       t.position.copy(start);
       t.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), curve.getTangent(0).normalize());
       t.scale.multiplyScalar(0.01);
-      const full = 1.6;
-      this.host.burst(start, 'B', 0.35);
+      const full = DAGGER_SCALE;
+      this.host.burst(start, 'B', 0.5);
       await tween(t.scale, { x: full, y: full, z: full, duration: this.ts(0.18), ease: 'back.out(2)' });
       this.host.sound.whoosh(this.host.pan(hit));
       const dur = this.ts(0.75);
@@ -518,7 +518,7 @@ export class CardFx {
       gsap.fromTo(card.body.rotation, { z: lean * 0.08 }, { z: 0, duration: this.ts(0.25), ease: 'elastic.out(1, 0.4)' });
       thrown.push(t);
     };
-    await Promise.all([one(0, new THREE.Vector3(-0.45, 0.5, 0.25), -1), one(0.35, new THREE.Vector3(0.5, -0.35, 0.25), 1)]);
+    await Promise.all([one(0, new THREE.Vector3(-0.45, 0.5, 0.45), -1), one(0.35, new THREE.Vector3(0.5, -0.35, 0.45), 1)]);
     // both in: a beat before it dies, so they're seen sunk in it
     await wait(this.ts(0.45));
     return () => {
@@ -681,6 +681,9 @@ export class WarpSwirl {
   }
 }
 
+/** The thrown daggers' size: the model is a little over a unit long, guard to point, so about 3.5 here, a card's height. */
+const DAGGER_SCALE = 3.2;
+
 /** A dagger, with its materials, ready to throw (the GLB's steel given an environment to shine in). */
 function loadedDagger(env: THREE.Texture): THREE.Object3D | null {
   const t = templates?.get('Dagger');
@@ -695,7 +698,7 @@ function loadedDagger(env: THREE.Texture): THREE.Object3D | null {
       (o as THREE.Mesh).material = c;
     }
   });
-  d.scale.setScalar(1.6);
+  d.scale.setScalar(DAGGER_SCALE);
   // a shadowy aura round it, so it reads in flight against anything: the dagger's own shape, a little larger, violet-black
   const shells: THREE.Mesh[] = [];
   d.traverse((o) => { if ((o as THREE.Mesh).isMesh) shells.push(o as THREE.Mesh); });
