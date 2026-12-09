@@ -10,7 +10,7 @@ import { onSettings, settings } from '../settings';
 import { uiZoom } from '../uiScale';
 import { blenderFloor, envInfo, floorFragment, type EnvId } from './environments';
 import { ShoalsLife } from './shoalsLife';
-import { ArenaSet, ORZHOV, SELESNYA } from './arenaSet';
+import { ArenaSet, BOROS, ORZHOV, SELESNYA } from './arenaSet';
 
 // Camera framing measured from Arena's battlefield scenes (docs/arena-reference.md).
 export const CAMERA_FOV = 34;
@@ -107,6 +107,7 @@ export class Stage {
   /** the Blender-built arenas' sets round the table (props, the sunlight in the air) */
   private orzhov!: ArenaSet;
   private selesnya!: ArenaSet;
+  private boros!: ArenaSet;
   /** the floor texture and lightmap the current environment wants (one arriving late for another is set aside) */
   private wantFloor = '';
   private wantLight = '';
@@ -159,6 +160,7 @@ export class Stage {
     this.shoals = new ShoalsLife(this);
     this.orzhov = new ArenaSet(this, ORZHOV);
     this.selesnya = new ArenaSet(this, SELESNYA);
+    this.boros = new ArenaSet(this, BOROS);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -395,6 +397,7 @@ export class Stage {
     this.shoals.setActive(id === 'shoals');
     this.orzhov.setActive(id === 'orzhov');
     this.selesnya.setActive(id === 'selesnya');
+    this.boros.setActive(id === 'boros');
     const bf = blenderFloor(id);
     this.useFloorTexture(bf ? bf.src : '/table-floor.jpg');
     if (bf) this.useLightmap(bf.light);
@@ -409,6 +412,11 @@ export class Stage {
       // indoors: warm candlelit stone, a little gold coming up off the marble
       this.hemiLight.color.set('#ffe9cc');
       this.hemiLight.groundColor.set('#3a2a18');
+      this.hemiLight.intensity = 0.6;
+    } else if (id === 'boros') {
+      // an open courtyard in the afternoon: warm sky over the cards, sun-baked sandstone below
+      this.hemiLight.color.set('#fff0d8');
+      this.hemiLight.groundColor.set('#4a3418');
       this.hemiLight.intensity = 0.6;
     } else if (id === 'selesnya') {
       // a forest clearing: sunlit leaves above, moss and earth below
@@ -620,6 +628,7 @@ export class Stage {
     this.shoals.setMats(this.lastMats);
     this.orzhov.setMats(this.lastMats);
     this.selesnya.setMats(this.lastMats);
+    this.boros.setMats(this.lastMats);
     let minX = -34, maxX = 34, minZ = -26, maxZ = 26;
     for (const m of mats) {
       minX = Math.min(minX, m.x - 6);

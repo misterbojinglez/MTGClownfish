@@ -14,7 +14,7 @@ export type StackHold = '0' | '1' | '2' | '3';
 
 export type OnOff = 'on' | 'off';
 /** the battlefield's surroundings (scene/environments.ts) */
-export type Environment = 'ritual' | 'selesnya' | 'shoals' | 'orzhov';
+export type Environment = 'ritual' | 'selesnya' | 'shoals' | 'orzhov' | 'boros';
 /** the interface's size relative to Auto (which fits it to the window), in percent (uiScale.ts) */
 export type UiSize = '80' | '90' | '100' | '115' | '130' | '150';
 export const UI_SIZES: readonly UiSize[] = ['80', '90', '100', '115', '130', '150'];
@@ -52,7 +52,7 @@ export const DEFAULT_SETTINGS: Settings = { environment: 'ritual', frameRate: 'a
 
 const STORE_KEY = 'mtgclownfish.settings';
 const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
-  environment: ['ritual', 'selesnya', 'shoals', 'orzhov'],
+  environment: ['ritual', 'selesnya', 'shoals', 'orzhov', 'boros'],
   frameRate: ['auto', '30', '60', 'max'],
   particles: ['full', 'reduced', 'off'],
   floorDetail: ['high', 'low'],

@@ -1,0 +1,39 @@
+# The Boros fortress
+
+The Boros Legion's training fortress: a battlefield environment built and lit in Blender from scripts, the way the
+Orzhov basilica and the Selesnya enclave are (see `arenas/orzhov/README.md` for the pipeline in full). From the concept
+art of a sandstone courtyard with a red-and-gold dais at its heart. Shared helpers: `arenas/kit.py` (materials,
+meshes, runes, the camera) and `arenas/propkit.py`; the yards' dry grass and pebbles come from
+`arenas/selesnya/plants.py`.
+
+| File | What it is |
+|---|---|
+| `floor.py` | the courtyard's flagstones, the sand yards, gold drill lines, chalk squares, the red runners, and the dais: curb, red band with gold shields, runes, gear roundels, compass star, sunburst and fist |
+| `fortress.py` | the walls, towers, gatehouse, arches (`ARCH_YS`) and banners, the afternoon sun (`SUN_FROM`) and the sky: only their light and shadow reach the floor render |
+| `props.py` | winged knight statue, brazier, weapon rack, dummy, target, barrels, crates, banner (one object per material) |
+| `render.py` | `floor`, `light` (the lightmap), `crop X Y SIZE`, `lookdev`, and `props` (every prop side by side) |
+| `lookdev.py` | the courtyard from the game's camera (duel, four players) and a wide view (the chooser's thumbnail) |
+| `props_blend.py`, `web.json` | the props for blender-to-web's export, and its contract |
+
+```sh
+B=/Applications/Blender.app/Contents/MacOS/Blender
+cd arenas/boros
+$B -b --factory-startup -P render.py -- floor     # out/floor.png -> client/public/arena/boros/floor.webp (WebP, quality 88)
+$B -b --factory-startup -P render.py -- light     # out/light.png -> client/public/arena/boros/light.webp
+$B -b --factory-startup -P render.py -- lookdev   # out/game_duel, game_four, wide (wide -> client/public/env/boros.jpg, 480 x 270)
+$B -b --factory-startup -P props_blend.py         # out/props.blend
+mkdir -p web && cp web.json web/
+cd ~/.claude/skills/blender-to-web/scripts
+$B -b <repo>/arenas/boros/out/props.blend --factory-startup -P build_web_glb.py -- <repo>/arenas/boros/web/web.json --tag props
+python3 finish.py <repo>/arenas/boros/web/web.json --source <repo>/arenas/boros/out/props.blend   # look at web_out/compare_*.jpg
+# web/web_out/props.glb -> client/public/arena/boros/props.glb
+```
+
+The game side: the `BOROS` config in `client/src/scene/arenaSet.ts` (placements, which `lookdev.py` mirrors; the
+left wall's arches as light shafts, with dust in them) and the `boros` floor shader in
+`client/src/scene/environments.ts` (the sparring rings and a lost player's scorched ring). If `ARCH_YS` or `SUN_FROM`
+change in `fortress.py`, change `borosApertures()` to match.
+
+Coordinates as the other arenas: Blender is Z-up, the game Y-up; game (x, y, z) is Blender (x, -z, y). The dais's
+centre is the table circle's, game (0, 0, -2.35). Anything of the fortress standing inside the floor render's area
+(x within 58, y within 52) leaves a dark patch: hidden from the camera, it still blocks the sky.

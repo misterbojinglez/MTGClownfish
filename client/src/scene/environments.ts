@@ -9,6 +9,11 @@
 //           medallion under the table, coloured light from the stained glass lying across it, beams of it in the air
 //           with dust drifting in them; mats are crimson carpet runners; pillars, statues, braziers and pews round the
 //           mats (arenaSet.ts).
+//   boros: the Boros Legion's training fortress, built and lit in Blender (arenas/boros): a courtyard of sandstone
+//           flagstones round a raised dais (a red band with gold shields, a gilded compass star, the Legion's sunburst and
+//           fist), sandy drill yards in the corners, the afternoon sun low over the battlements with dust in the light
+//           through the arches; mats are sparring rings inlaid in gold with a chalk line inside; winged knights,
+//           braziers, banners, weapon racks, dummies and targets round the mats (arenaSet.ts).
 //   shoals: shallow turquoise sea; mats are sandbars with water lapping and foaming at their shores, the sea
 //           rippling, glinting and throwing caustics on the sand beneath; rock formations, seagrass beds and fish
 //           swimming under the surface (ShoalsLife).
@@ -17,7 +22,7 @@
 // vine wilts once the brambles have dragged the board under (vines.ts), the basilica's carpet burns away, the tide covers a lost
 // sandbar (a stand-in), and the ritual mat collapses into magma instead.
 
-export type EnvId = 'ritual' | 'selesnya' | 'shoals' | 'orzhov';
+export type EnvId = 'ritual' | 'selesnya' | 'shoals' | 'orzhov' | 'boros';
 
 export interface EnvInfo {
   id: EnvId;
@@ -36,6 +41,7 @@ export const ENVIRONMENTS: EnvInfo[] = [
   { id: 'selesnya', name: 'Selesnya Enclave', blurb: 'Roots, moss and sunlight', thumb: '/env/selesnya.jpg', sky: '#141c0c', fade: '#b8e070' },
   { id: 'shoals', name: 'Shoals', blurb: 'Sandbars in a shallow sea', thumb: '/env/shoals.jpg', sky: '#0b3d63', fade: '#8fe6ff' },
   { id: 'orzhov', name: 'Orzhov Basilica', blurb: 'Marble, gold and stained glass', thumb: '/env/orzhov.jpg', sky: '#08070a', fade: '#ff8a3a' },
+  { id: 'boros', name: 'Boros Fortress', blurb: 'Sandstone, steel and sunfire', thumb: '/env/boros.jpg', sky: '#140d08', fade: '#ff7a2a' },
 ];
 
 /**
@@ -48,9 +54,12 @@ export const ORZHOV_FLOOR = { src: '/arena/orzhov/floor.webp', light: '/arena/or
 /** The enclave's floor and lightmap (arenas/selesnya/render.py), laid out as the basilica's are. */
 export const SELESNYA_FLOOR = { src: '/arena/selesnya/floor.webp', light: '/arena/selesnya/light.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
 
+/** The fortress's floor and lightmap (arenas/boros/render.py), laid out as the basilica's are. */
+export const BOROS_FLOOR = { src: '/arena/boros/floor.webp', light: '/arena/boros/light.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
+
 /** A Blender arena's floor: where it is, or null for the painted and procedural ones. */
 export function blenderFloor(id: EnvId): { src: string; light: string; detail?: string; detailSize?: number; w: number; h: number; v: number; ringR: number } | null {
-  return id === 'orzhov' ? ORZHOV_FLOOR : id === 'selesnya' ? SELESNYA_FLOOR : null;
+  return id === 'orzhov' ? ORZHOV_FLOOR : id === 'selesnya' ? SELESNYA_FLOOR : id === 'boros' ? BOROS_FLOOR : null;
 }
 
 export function envInfo(id: EnvId): EnvInfo {
@@ -722,10 +731,111 @@ const SELESNYA_MAIN = /* glsl */ `
   }
 `;
 
+/**
+ * The fortress: the Blender floor (the courtyard's flagstones and yards, the dais, the afternoon sun and the
+ * battlements' shadows on them) under the mats, which are sparring rings marked out on the paving as the courtyard's
+ * drill lines are: the stone a touch dimmer so the cards read, a gold line inlaid round the edge with a ring at each
+ * corner, a chalk line inside it, scuffed. Lit by the lightmap rendered with the floor and the braziers' pools
+ * (uSpots kind 2). A lost player's ring is scorched: a front of fire runs across it, leaving the stone blackened and
+ * the gold tarnished, embers glowing in the cracks and dying away. The courtyard falls into shadow toward the walls.
+ */
+const BOROS_MAIN = /* glsl */ `
+  uniform sampler2D uFloorLight;
+  uniform float uHasLight;
+  void main() {
+    vec2 p = vWorld.xz;
+    holes(p);
+    vec2 fuv = vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, ORZ_V - (p.y - uFloorRect.y) / uFloorRect.w);
+    float inside = smoothstep(0.0, 0.025, fuv.x) * smoothstep(1.0, 0.975, fuv.x) * smoothstep(0.0, 0.025, fuv.y) * smoothstep(1.0, 0.975, fuv.y);
+    vec3 col = vec3(0.06, 0.045, 0.03) * (0.75 + 0.5 * fbm(p * 0.07));
+    if (uHasFloor > 0.5) {
+      vec3 f = texture2D(uFloor, clamp(fuv, 0.0, 1.0)).rgb;
+      f = f * 0.86 / (1.0 + dot(f, vec3(0.3, 0.5, 0.2)) * 0.3);
+      col = mix(col, f, inside);
+    }
+    vec3 light = vec3(0.12);
+    if (uHasLight > 0.5) light = mix(light, texture2D(uFloorLight, clamp(fuv, 0.0, 1.0)).rgb, inside);
+    // the braziers' warm pools, flickering
+    vec3 warm = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      if (i >= uSpotCount) break;
+      vec4 s = uSpots[i];
+      if (s.w < 1.5) continue;
+      float d = length(p - s.xy) / s.z;
+      float flick = 0.84 + 0.09 * sin(uTime * 7.1 + s.x) + 0.07 * sin(uTime * 12.7 + s.y * 1.3);
+      warm += vec3(1.0, 0.52, 0.2) * exp(-d * d * 2.6) * flick * 0.6;
+    }
+    col += col * warm * 1.8 + vec3(0.1, 0.04, 0.012) * warm;
+    light += warm * 0.35;
+    for (int i = 0; i < 4; i++) {
+      if (i >= uMatCount) break;
+      vec4 b = uMats[i];
+      float sd = sdBox(p, b);
+      if (sd > 0.25) continue;
+      float lost = uMatLost[i];
+      // a soft shadow off the ring's gold, just outside it
+      if (sd > 0.0) { col *= 1.0 - 0.18 * smoothstep(0.25, 0.0, sd) * (1.0 - lost); continue; }
+      vec3 lit = 0.35 + light * 1.8;
+      // the floor shows through, dimmed and its colour eased (the dais's red and gold under the cards would compete)
+      vec3 bed = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 0.62) * 0.72;
+      // the gold line inlaid round the edge, and a ring where it turns each corner
+      vec2 c0 = (b.xy + b.zw) * 0.5, hb = (b.zw - b.xy) * 0.5;
+      vec2 q = abs(p - c0) - hb + 0.36;
+      float corner = length(q);
+      float goldLine = smoothstep(0.1, 0.06, abs(sd + 0.36));
+      float node = smoothstep(0.1, 0.06, abs(corner - 0.42)) * step(0.0, q.x + 0.6) * step(0.0, q.y + 0.6);
+      // the gold's own shine: brighter along the line, a little worn
+      vec3 gold = vec3(0.7, 0.48, 0.17) * (0.82 + 0.3 * noise(p * 4.0)) * lit;
+      // the chalk line inside, scuffed through in places
+      float chalk = smoothstep(0.075, 0.035, abs(sd + 1.0)) * smoothstep(0.32, 0.6, noise(p * 1.3 + float(i) * 7.0) * 0.75 + noise(p * 6.0) * 0.25);
+      vec3 white = vec3(0.78, 0.76, 0.7) * lit * 0.62;
+      // the paving inside the ring scuffed a little paler by feet, between the chalk and the gold
+      bed *= 1.0 + 0.05 * smoothstep(-0.95, -0.4, sd) * (1.0 - lost);
+      vec3 ring = mix(bed, white, chalk * 0.85);
+      ring = mix(ring, gold, max(goldLine, node));
+      if (lost <= 0.0) { col = ring; continue; }
+      // a lost player's ring is scorched: the fire runs across it as a ragged front (gone where the noise field is
+      // under the front), the stone behind blackened, the gold tarnished, embers in the cracks glowing and dying
+      float n = fbm(p * 0.3 + float(i) * 9.1) * 0.8 + noise(p * 2.2) * 0.2;
+      float front = lost * 1.3 - 0.15;
+      float burnt = smoothstep(n - 0.02, n + 0.06, front);
+      // the stone blackened: soot laid on in blotches, heaviest in drifts, the paving's pattern still showing through
+      vec3 scorched = bed * mix(0.36, 0.52, noise(p * 1.4 + float(i)));
+      float soot = smoothstep(0.3, 0.72, fbm(p * 0.45 + float(i) * 4.0) * 0.75 + noise(p * 2.6) * 0.25);
+      scorched = mix(scorched, vec3(0.035, 0.028, 0.022), soot * 0.75);
+      // the gold tarnished almost black, a dull glint left
+      scorched = mix(scorched, vec3(0.13, 0.09, 0.05) * lit * 0.5, max(goldLine, node) * 0.85);
+      // embers in the cracks behind the fire, cooling as it finishes
+      float cracks = smoothstep(0.028, 0.0, abs(noise(p * 1.8 + float(i) * 3.0) - 0.5)) * burnt;
+      float cooling = 1.0 - smoothstep(0.35, 1.0, lost);
+      float glow = 0.7 + 0.3 * sin(uTime * 3.0 + p.x * 2.0 + p.y);
+      scorched += vec3(1.0, 0.32, 0.05) * cracks * cooling * glow * 1.1;
+      vec3 out_ = mix(ring, scorched, burnt);
+      // the fire's front: a band of flame with a white-hot edge, and the stone just ahead of it browning
+      float ahead = smoothstep(0.08, 0.0, n - front) * (1.0 - burnt);
+      out_ *= 1.0 - 0.35 * ahead * step(lost, 0.995);
+      float flick = 0.75 + 0.25 * sin(uTime * 17.0 + p.x * 3.1) * sin(uTime * 11.0 + p.y * 2.3);
+      float flame = smoothstep(0.05, 0.0, abs(front - n)) * step(lost, 0.995);
+      out_ += vec3(1.0, 0.38, 0.06) * flame * flick * 1.5 + vec3(1.0, 0.75, 0.4) * smoothstep(0.012, 0.0, abs(front - n)) * flick * 0.8 * step(lost, 0.995);
+      col = out_;
+    }
+    // the tone curve: the pale stone's highlights rolled off so the cards stay brightest, the shade kept readable
+    float lum = dot(col, vec3(0.299, 0.587, 0.114));
+    float knee = 0.45;
+    float hi = lum > knee ? knee + (lum - knee) / (1.0 + (lum - knee) * 3.0) : lum;
+    col *= hi / max(lum, 1e-4);
+    col = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 1.08);
+    col *= mix(1.0, 0.45, smoothstep(26.0, 62.0, length(p - uCircle.xy)));
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
 /** The full fragment shader for an environment's floor. ringV: where the ritual painting's ring sits (Stage). */
 export function floorFragment(id: EnvId, ringV: number): string {
   if (id === 'orzhov') return PRELUDE + ORZHOV_MAIN.replace('ORZ_V', ORZHOV_FLOOR.v.toFixed(4));
   if (id === 'selesnya') return PRELUDE + SELESNYA_MAIN.replace('ORZ_V', SELESNYA_FLOOR.v.toFixed(4));
+  if (id === 'boros') return PRELUDE + BOROS_MAIN.replace('ORZ_V', BOROS_FLOOR.v.toFixed(4));
   const main = id === 'shoals' ? SHOALS_MAIN : ritualMain(ringV.toFixed(3));
   return PRELUDE + main;
 }

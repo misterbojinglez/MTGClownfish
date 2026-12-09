@@ -167,6 +167,53 @@ export const SELESNYA: ArenaConfig = {
   leaves: 70,
 };
 
+// ---- the Boros fortress -------------------------------------------------------------------------------------------
+
+/** fortress.py's arches through the left wall (y from the centre, ARCH_W wide, up to the crown) and its low sun */
+function borosApertures(): Aperture[] {
+  const sun = new THREE.Vector3(110, -60, -62);
+  const tint = new THREE.Color(1.0, 0.84, 0.58);
+  return [-24, -4, 16].map((ay) => ({ x: -58, y0: 2.35 + ay - 3.25 + 0.35, y1: 2.35 + ay + 3.25 - 0.35, z0: 0.6, z1: 8.6, sun, tint }));
+}
+
+export const BOROS: ArenaConfig = {
+  name: 'boros',
+  glb: '/arena/boros/props.glb',
+  kinds: ['Statue', 'Brazier', 'WeaponRack', 'Dummy', 'Target', 'Barrels', 'Crates', 'Banner'],
+  // a winged knight 7 out from each far corner and a Legion banner outward of it, both facing the table; a brazier
+  // at every corner; barrels and crates by the near ones (low: nothing tall rises toward the camera); down each side
+  // a weapon rack, targets and dummies; more dummies beyond, in the yards, facing in (lookdev.py mirrors this)
+  placements(mats) {
+    if (!mats.length) return [];
+    const b = matBox(mats);
+    const out: Placed[] = [];
+    const at = (x: number, z: number) => ({ x, z });
+    for (const [sx, x] of [[-1, b.minX - CORNER], [1, b.maxX + CORNER]] as const) {
+      for (const z of [b.minZ - CORNER, b.maxZ + CORNER]) {
+        out.push({ kind: 'Brazier', x: x - sx * 6.5, z, light: { y: 3.6, pool: 6 } });
+        if (z > b.centre.z) {
+          out.push({ kind: 'Barrels', x, z, face: b.centre });
+          out.push({ kind: 'Crates', x: x + sx * 3.2, z: z - 2.5, face: b.centre });
+          continue;
+        }
+        out.push({ kind: 'Statue', x, z, face: b.centre });
+        out.push({ kind: 'Banner', x: x + sx * 6.5, z, face: b.centre });
+      }
+      out.push({ kind: 'WeaponRack', x: x - sx * 2.5, z: b.centre.z, face: b.centre });
+      for (const dz of [-8.5, 8.5]) out.push({ kind: 'Dummy', x: x - sx * 0.5, z: b.centre.z + dz, face: b.centre });
+      for (const dz of [-4.2, 4.6]) out.push({ kind: 'Target', x: x - sx * 1.5, z: b.centre.z + dz, face: b.centre });
+      for (let z = b.minZ; z < b.maxZ; z += 8) out.push({ kind: 'Dummy', x: x + sx * 11, z, face: at(b.centre.x, z) });
+    }
+    return out;
+  },
+  apertures: borosApertures(),
+  centreY: 2.35,
+  propLight: { color: '#ff8a3a', intensity: 55, flicker: 1 },
+  beamStrength: 0.11,
+  motes: 600,
+  leaves: 0,
+};
+
 // ---- the set ------------------------------------------------------------------------------------------------------
 
 export class ArenaSet {

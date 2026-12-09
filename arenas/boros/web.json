@@ -1,0 +1,33 @@
+{
+ "what": "The contract between the Blender props (props_blend.py) and the game (client/src/scene/arenaSet.ts, the Boros config), for blender-to-web's build_web_glb.py and finish.py. Units are game units (a card is 2.5 wide), not metres.",
+ "model": {
+  "file": "boros-props.glb",
+  "root": "BOROS_PROPS",
+  "sections": {
+   "Statue": {"collection": "10_statue", "triangles": 9000, "atlas_px": 1024},
+   "Brazier": {"collection": "20_brazier", "triangles": 4000, "atlas_px": 1024},
+   "WeaponRack": {"collection": "30_weapon_rack", "triangles": 2500, "atlas_px": 512},
+   "Dummy": {"collection": "40_dummy", "triangles": 2500, "atlas_px": 512},
+   "Target": {"collection": "50_target", "triangles": 2500, "atlas_px": 512},
+   "Barrels": {"collection": "60_barrels", "triangles": 3400, "atlas_px": 512},
+   "Crates": {"collection": "70_crates", "triangles": 2000, "atlas_px": 512},
+   "Banner": {"collection": "80_banner", "triangles": 2500, "atlas_px": 512}
+  },
+  "emissive": {
+   "coals": {"materials": ["Coals"], "color": [1.0, 0.3, 0.06]},
+   "flame": {"materials": ["Flame"], "color": [1.0, 0.48, 0.12]},
+   "blade": {"materials": ["Blade"], "color": [1.0, 0.5, 0.12]}
+  },
+  "drop_objects": [],
+  "drop_materials": [],
+  "priority": {"keep": ["Statue", "Brazier"], "give": []},
+  "loose_max": 0.01,
+  "cull": "section",
+  "ao_distance": 1.2,
+  "normals": true
+ },
+ "page": {
+  "what": "Not a page: the game lays the props out round the players' mats (arenaSet.ts BOROS placements, mirrored in lookdev.py).",
+  "sections": []
+ }
+}

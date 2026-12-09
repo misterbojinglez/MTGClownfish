@@ -79,13 +79,13 @@ export interface Track {
 
 /**
  * Background music for games, licensed from Pixabay (credited on the start screen's Credits). Each surrounding has
- * its own playlist (the Orzhov basilica shares the ritual arena's, for now). The Shoals and Selesnya tracks (the Meadow's, before it became the enclave) were trimmed of
+ * its own playlist (the Orzhov basilica and the Boros fortress share the ritual arena's, for now). The Shoals and Selesnya tracks (the Meadow's, before it became the enclave) were trimmed of
  * their silent ends and loudness-matched to -12.3 LUFS (-1 dBTP), like the end-of-game theme.
  */
 export const TRACKS: Track[] = [
-  { id: 'leberch', artist: 'leberch', src: '/music/leberch.mp3', envs: ['ritual', 'orzhov'] },
-  { id: 'delosound', artist: 'delosound', src: '/music/delosound.mp3', envs: ['ritual', 'orzhov'] },
-  { id: 'sonican', artist: 'sonican', src: '/music/sonican.mp3', envs: ['ritual', 'orzhov'] },
+  { id: 'leberch', artist: 'leberch', src: '/music/leberch.mp3', envs: ['ritual', 'orzhov', 'boros'] },
+  { id: 'delosound', artist: 'delosound', src: '/music/delosound.mp3', envs: ['ritual', 'orzhov', 'boros'] },
+  { id: 'sonican', artist: 'sonican', src: '/music/sonican.mp3', envs: ['ritual', 'orzhov', 'boros'] },
   { id: 'ebunny-pirate-adventure', artist: 'ebunny', title: 'Pirate Adventure (Acoustic)', src: '/music/ebunny-pirate-adventure.mp3', envs: ['shoals'] },
   { id: 'ebunny-epic-pirate-story', artist: 'ebunny', title: 'Epic Pirate Story', src: '/music/ebunny-epic-pirate-story.mp3', envs: ['shoals'] },
   { id: 'davix2006-hail-pirate-map', artist: 'davix2006', title: 'Hail Pirate Map', src: '/music/davix2006-hail-pirate-map.mp3', envs: ['shoals'] },

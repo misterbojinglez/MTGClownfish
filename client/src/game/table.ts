@@ -943,8 +943,10 @@ export class Table {
     // joined after a loss in the enclave: its grave is already there
     if (!animate && this.stage.environment() === 'selesnya') this.vines.grave(mat, false);
     // the basilica's carpet burns away (the floor shader), cinders rising off it as it goes
-    if (animate && this.stage.environment() === 'orzhov') this.cinders(mat, 4.5);
-    if (this.stage.environment() !== 'ritual') return this.stage.setMatLost(i, animate ? (this.stage.environment() === 'orzhov' ? 4.5 : 4) : 0);
+    // ...and the fortress's sparring ring is scorched the same way
+    const burns = this.stage.environment() === 'orzhov' || this.stage.environment() === 'boros';
+    if (animate && burns) this.cinders(mat, 4.5);
+    if (this.stage.environment() !== 'ritual') return this.stage.setMatLost(i, animate ? (burns ? 4.5 : 4) : 0);
     if (!animate) {
       this.collapse.scar(mat);
       return Promise.resolve();
