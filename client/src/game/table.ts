@@ -330,6 +330,20 @@ export class Table {
       tasks.push(sw.then((s) => s?.rise(null, null)));
     }
     let riftFrom: number | null = null;
+    // while a card plays out its exit (the claw, the daggers, exile's void, Chaos Warp), the rest of its row keeps its
+    // place: closing up at once slid a neighbour (or a new token) into the card still being clawed or drawn under
+    const exits = new Set<number>();
+    for (const [cid, c] of leftBy) {
+      const killer = c.targeted && c.api === 'Destroy' && /[GB]/.test(c.colors);
+      const exile = c.targeted && c.api === 'ChangeZone' && cards[cid]?.zone === 'Exile';
+      if (killer || exile || c.name === 'Chaos Warp') {
+        const who = cards[cid]?.controller ?? prev?.cards[cid]?.controller;
+        if (who != null) exits.add(who);
+      }
+    }
+    const exitTasks: Promise<void>[] = [];
+    let releaseRows: () => void = () => {};
+    const rowsFree = new Promise<void>((r) => (releaseRows = r));
     // with combat damage in this update, creatures die only after every blow has landed and been seen,
     // and a creature that trades still gets to make its strike
     const combatDamage = msg.events.some((e) => (e.event === 'PlayerDamaged' && e.combat) || e.event === 'CardDamaged');
@@ -375,6 +389,7 @@ export class Table {
             void swirl.then((s) => s.rise(null, null));
           }, 30000);
           tasks.push(swirl.then(() => undefined));
+          exitTasks.push(swirl.then(() => undefined));
           continue;
         }
         tasks.push(tokenGone ? deathsGo.then(() => this.vanish(obj, prev, snap, slain.get(id))) : this.vanish(obj, prev, snap));
@@ -382,7 +397,9 @@ export class Table {
       }
       if (deaths.has(id)) {
         const snap = snapshots.get(id)!;
-        tasks.push(deathsGo.then(() => this.dieThenPlace(obj, snap, slain.get(id), leftBy.get(id))));
+        const dying = deathsGo.then(() => this.dieThenPlace(obj, snap, slain.get(id), leftBy.get(id)));
+        tasks.push(dying);
+        if (leftBy.has(id)) exitTasks.push(dying);
         continue;
       }
       const target = this.layout.get(id);
@@ -409,7 +426,9 @@ export class Table {
         continue;
       }
       if (left?.targeted && left.api === 'ChangeZone' && before?.zone === 'Battlefield' && obj.state.zone === 'Exile') {
-        tasks.push(this.exileThenPlace(obj, target));
+        const going = this.exileThenPlace(obj, target);
+        tasks.push(going);
+        exitTasks.push(going);
         continue;
       }
       if (came?.name === 'Chaos Warp' && obj.state.zone === 'Battlefield') {
@@ -442,8 +461,30 @@ export class Table {
       else if (obj.state.zone === 'Stack' && !this.tucked.has(id) && !this.flying.has(id)) this.intoStackPanel(obj, target);
       else if (zoneChanged) tasks.push(this.fly(obj, before.zone, obj.state.zone, target));
       else if (fromLibrary.has(id)) tasks.push(this.fly(obj, 'Library' as ZoneName, obj.state.zone, target));
-      else if (!this.flying.has(id)) this.settle(obj, target, before ? 0.28 : 0);
+      else if (!this.flying.has(id)) {
+        // (a neighbour of a card playing out its exit waits for it to be gone, then closes up)
+        const c = obj.state;
+        if (!before && c.token && c.zone === 'Battlefield' && c.controller != null && exits.has(c.controller)) {
+          // a token made in that row (Beast Within's beast) appears once the card it replaces is gone
+          obj.root.visible = false;
+          this.flying.add(id);
+          tasks.push(rowsFree.then(() => {
+            this.flying.delete(id);
+            const p = this.layout.get(id) ?? target;
+            this.settle(obj, p, 0);
+            obj.root.visible = true;
+            gsap.fromTo(obj.root.scale, { x: 0.01, y: 0.01, z: 0.01 }, { x: p.scale, y: p.scale, z: p.scale, duration: 0.35 / this.timeScale, ease: 'back.out(2)' });
+          }));
+        } else if (before && c.zone === 'Battlefield' && c.controller != null && exits.has(c.controller)) {
+          this.flying.add(id);
+          tasks.push(rowsFree.then(() => {
+            this.flying.delete(id);
+            this.settle(obj, this.layout.get(id) ?? target, 0.35);
+          }));
+        } else this.settle(obj, target, before ? 0.28 : 0);
+      }
     }
+    void Promise.all(exitTasks).then(() => releaseRows());
 
     tasks.push(this.playEvents(msg.events, snapshots).finally(releaseDeaths));
     if (prev) this.resolutions(prev, state, msg.events, snapshots);

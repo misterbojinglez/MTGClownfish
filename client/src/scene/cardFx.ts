@@ -144,7 +144,8 @@ export function phantasm(o: PhantasmOptions): THREE.ShaderMaterial {
       void main() {
         float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), uRimPow);
         float n = n3(vP * 2.2 + vec3(0.0, -uTime * uFlow, uTime * uFlow * 0.4)) * 0.65 + n3(vP * 5.0 - uTime * uFlow * 0.7) * 0.35;
-        float hex = uHex > 0.0 ? hexLines(vP.xz * 3.2) * (0.55 + 0.45 * sin(uTime * 1.6 + vP.z * 2.0)) * uHex : 0.0;
+        // (steady, a gentle shimmer running through it: it never fades out)
+        float hex = uHex > 0.0 ? hexLines(vP.xz * 3.2) * (0.85 + 0.15 * sin(uTime * 1.6 + vP.z * 2.0)) * uHex : 0.0;
         // the shield (uHex on): its raised rim and its boss lit (read from the model's own height, so they show however
         // squarely the camera looks at it), and now and then a sheen sweeping across its face
         float edge = 0.0, sheen = 0.0;
@@ -308,6 +309,11 @@ export interface FxCard {
 }
 
 const tween = (target: object, vars: gsap.TweenVars): Promise<void> => new Promise((resolve) => gsap.to(target, { ...vars, onComplete: () => resolve() }));
+
+/** Raises a card a little off the table for an effect, clear of its neighbours (they would cut into the effect). */
+function lift(card: FxCard, by: number, duration: number): void {
+  gsap.to(card.root.position, { y: card.root.position.y + by, duration, ease: 'power2.out' });
+}
 const wait = (s: number): Promise<void> => new Promise((r) => setTimeout(r, s * 1000));
 
 export class CardFx {
@@ -340,57 +346,57 @@ export class CardFx {
     const root = card.root;
     const at = root.getWorldPosition(new THREE.Vector3());
     this.host.sound.exile(this.host.pan(at));
-    const portal = new THREE.Mesh(new THREE.CircleGeometry(1.35, 64), vortexMaterial(0));
+    // about two seconds in all: the void opens on the card (lifted clear of its neighbours, the void drawn over them)
+    lift(card, 0.5, this.ts(0.2));
+    const vortex = vortexMaterial(0);
+    vortex.depthTest = false;
+    const portal = new THREE.Mesh(new THREE.CircleGeometry(1.35, 64), vortex);
     portal.position.z = 0.08;
-    portal.renderOrder = 5;
+    portal.renderOrder = 20;
     root.add(portal);
-    const pu = (portal.material as THREE.ShaderMaterial).uniforms;
-    await tween(pu.uOpen, { value: 1, duration: this.ts(0.4), ease: 'back.out(1.6)' });
+    const pu = vortex.uniforms;
+    await tween(pu.uOpen, { value: 1, duration: this.ts(0.25), ease: 'back.out(1.6)' });
+    // a pale hand reaches up out of it, open, trembling, grasping for help (the model's arm is +y: turned onto the
+    // card's normal and leant toward the card's top, so the camera above sees it in profile rather than end-on)
     const handMat = phantasm({ core: '#9f7fe0', rim: '#ffffff', fill: 0.7, rimPow: 1.5, flow: 0.9 });
-    // pale and glowing, so it stands out of the black of the void
     const hand = fxPiece('Hand', handMat);
     const handMesh = hand?.userData.mesh as THREE.Mesh | undefined;
+    const upright = Math.PI / 2;
+    let stopTremble = () => {};
     if (hand && handMesh) {
       handMesh.morphTargetInfluences = [0];
-      // The camera looks down on the card, so an arm straight up out of it would be foreshortened to a blob: it comes
-      // up leaning toward the card's top (the model's arm is +y; turned onto the card's normal, then leant back), palm
-      // down toward the card, and reaches over to lie across it in profile before it closes.
-      const upright = Math.PI / 2;
-      hand.rotation.set(upright - 0.45, 0, 0);
-      hand.position.set(0, -0.4, -3.6);
-      hand.scale.setScalar(1.0);
-      handMesh.renderOrder = 6;
+      handMesh.renderOrder = 21;
+      hand.rotation.set(upright - 0.5, 0, 0);
+      hand.position.set(0, -0.4, -3.4);
       root.add(hand);
-      // up out of the void, fingers spread, swaying as it comes
-      gsap.to(hand.rotation, { z: 0.22, duration: this.ts(0.32), yoyo: true, repeat: 1, ease: 'sine.inOut' });
-      await tween(hand.position, { z: 0.15, y: -0.2, duration: this.ts(0.55), ease: 'power2.out' });
-      // over the card, palm down on it
-      gsap.to(hand.position, { y: 0.15, z: 0.35, duration: this.ts(0.35), ease: 'power2.inOut' });
-      await tween(hand.rotation, { x: upright - 1.2, duration: this.ts(0.35), ease: 'power2.inOut' });
-      // and closes on it
-      await tween(handMesh.morphTargetInfluences, { 0: 1, duration: this.ts(0.3), ease: 'power2.in' });
-      // the card jolts in its grip
-      gsap.fromTo(card.body.position, { x: -0.06 }, { x: 0.06, duration: this.ts(0.05), yoyo: true, repeat: 3, onComplete: () => void (card.body.position.x = 0) });
-      await wait(this.ts(0.15));
+      await tween(hand.position, { z: 0.35, y: 0.1, duration: this.ts(0.45), ease: 'power2.out' });
+      // trembling, the fingers flexing a little as it reaches: never closing
+      const base = { x: hand.rotation.x, z: hand.rotation.z };
+      const tremble = () => {
+        hand.rotation.x = base.x + (Math.random() - 0.5) * 0.08;
+        hand.rotation.z = base.z + (Math.random() - 0.5) * 0.1;
+        handMesh.morphTargetInfluences![0] = 0.12 + 0.12 * Math.sin(performance.now() * 0.02);
+      };
+      gsap.ticker.add(tremble);
+      stopTremble = () => gsap.ticker.remove(tremble);
+      await tween(base, { x: upright - 0.85, duration: this.ts(0.45), ease: 'sine.inOut' });
     }
-    // dragged down: the hand sinks back into the void, the card twisting and shrinking after it, going dark
+    // dragged back down, still reaching, the card twisting and shrinking after it into the dark
     const st = { v: 0 };
-    const pull = this.ts(0.75);
-    if (hand) {
-      gsap.to(hand.rotation, { x: Math.PI / 2 - 0.3, duration: pull * 0.6, ease: 'power2.in' });
-      gsap.to(hand.position, { z: -3.8, y: -0.4, duration: pull, ease: 'power3.in' });
-    }
+    const pull = this.ts(0.55);
+    if (hand) gsap.to(hand.position, { z: -3.6, y: -0.4, duration: pull, ease: 'power3.in' });
     gsap.to(card.body.rotation, { z: Math.PI * 3, duration: pull, ease: 'power2.in' });
     gsap.to(card.body.scale, { x: 0.02, y: 0.02, z: 0.02, duration: pull, ease: 'power3.in' });
     gsap.to(card.body.position, { z: -0.3, duration: pull, ease: 'power2.in' });
     await tween(st, { v: 0.55, duration: pull, ease: 'power1.in', onUpdate: () => card.setDissolve(st.v, '#a46bff') });
+    stopTremble();
     if (hand) root.remove(hand);
     handMat.dispose();
-    this.host.burst(at.clone().setY(at.y + 0.2), 'UB', 0.6);
-    await tween(pu.uOpen, { value: 0, duration: this.ts(0.32), ease: 'power2.in' });
+    this.host.burst(at.clone().setY(at.y + 0.6), 'UB', 0.6);
+    await tween(pu.uOpen, { value: 0, duration: this.ts(0.22), ease: 'power2.in' });
     root.remove(portal);
     portal.geometry.dispose();
-    (portal.material as THREE.Material).dispose();
+    vortex.dispose();
     // the body back to rest, out of sight: whoever places the card next shows it again
     card.body.rotation.set(0, 0, 0);
     card.body.position.set(0, 0, 0);
@@ -407,6 +413,8 @@ export class CardFx {
     await loadFxModels();
     const root = card.root;
     const at = root.getWorldPosition(new THREE.Vector3());
+    // lifted clear of its neighbours, so none cuts into the claw or the gashes before it's gone
+    lift(card, 0.5, this.ts(0.15));
     const right = Math.random() < 0.5 ? 1 : -1;
     const from = new THREE.Vector3(1.7 * right, 2.5, 1.4), to = new THREE.Vector3(-1.7 * right, -2.5, 1.4);
     const dir = new THREE.Vector2(to.x - from.x, to.y - from.y).normalize();
@@ -485,11 +493,12 @@ export class CardFx {
       await tween(st, {
         t: 1, duration: dur, ease: 'power1.in',
         onUpdate: () => {
-          const p = curve.getPoint(st.t), tan = curve.getTangent(st.t);
+          const p = curve.getPoint(st.t), tan = curve.getTangent(st.t).normalize();
           t.position.copy(p);
-          // point first (the model's +y, as exported), spinning a little about its length
-          t.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan.normalize());
-          t.rotateY(st.t * 6.0);
+          // thrown like an assassin's knife: tumbling end over end in flight (about the axis across its flight), whole
+          // turns, so it comes round point-first (the model's +y) just as it lands
+          t.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), tan);
+          t.rotateX(-(1 - st.t) * Math.PI * 2 * 3);
           this.host.trail(p, 'B', 0.55);
         },
       });
@@ -525,16 +534,11 @@ export class CardFx {
     this.host.scene.add(swirl);
     const u = (swirl.material as THREE.ShaderMaterial).uniforms;
     this.host.sound.rumble(this.host.pan(at));
-    await tween(u.uOpen, { value: 1, duration: this.ts(0.4), ease: 'back.out(1.4)' });
-    const st = { v: 0 };
-    const down = this.ts(0.85);
-    gsap.to(card.body.rotation, { z: -Math.PI * 4, duration: down, ease: 'power2.in' });
-    gsap.to(card.body.scale, { x: 0.05, y: 0.05, z: 0.05, duration: down, ease: 'power3.in' });
-    gsap.to(root.position, { y: at.y - 0.6, duration: down, ease: 'power2.in' });
-    await tween(st, { v: 0.6, duration: down, ease: 'power1.in', onUpdate: () => card.setDissolve(st.v, '#ff4a1a') });
-    this.host.burst(at.clone().setY(0.3), 'R', 0.8);
+    await tween(u.uOpen, { value: 1, duration: this.ts(0.35), ease: 'back.out(1.4)' });
+    const helper = new WarpSwirl(swirl, u, this.host, (s) => this.ts(s));
+    await helper.transform(card, 'in');
     root.visible = false;
-    return new WarpSwirl(swirl, u, this.host, (s) => this.ts(s));
+    return helper;
   }
 
   /**
@@ -618,27 +622,52 @@ export class WarpSwirl {
   async rise(card: FxCard | null, place: (() => void) | null): Promise<void> {
     await tween(this.u.uDir, { value: -1, duration: this.ts(0.3) });
     if (card) {
-      const root = card.root;
-      const restY = root.position.y;
-      const restScale = card.body.scale.x || 1;
-      root.position.set(this.mesh.position.x, restY - 0.6, this.mesh.position.z);
-      root.visible = true;
-      card.body.scale.setScalar(0.05);
-      card.body.rotation.z = Math.PI * 4;
-      const st = { v: 0.6 };
-      card.setDissolve(0.6, '#ff4a1a');
-      const up = this.ts(0.8);
-      gsap.to(card.body.rotation, { z: 0, duration: up, ease: 'power2.out' });
-      gsap.to(card.body.scale, { x: restScale, y: restScale, z: restScale, duration: up, ease: 'back.out(1.3)' });
-      gsap.to(root.position, { y: restY, duration: up, ease: 'power2.out' });
-      this.host.burst(this.mesh.position.clone().setY(0.3), 'R', 0.7);
-      await tween(st, { v: 0, duration: up, ease: 'power1.out', onUpdate: () => card.setDissolve(st.v, '#ff4a1a') });
+      await this.transform(card, 'out');
       place?.();
     }
     await tween(this.u.uOpen, { value: 0, duration: this.ts(0.45), ease: 'power2.in' });
     this.mesh.removeFromParent();
     this.mesh.geometry.dispose();
     (this.mesh.material as THREE.Material).dispose();
+  }
+
+  /**
+   * The card transformed by the swirl. In: it lifts and tilts into the vortex, its edges catching fire, stretches as it's
+   * drawn in, then spirals round and down into the heart, spinning, shrinking and burning away, trailing fire. Out:
+   * the same, backward: out of the heart, spiralling up and outward, re-forming as it comes, to rest over the swirl.
+   */
+  async transform(card: FxCard, dir: 'in' | 'out'): Promise<void> {
+    const root = card.root;
+    const c = this.mesh.position;
+    const R = this.mesh.scale.x * 0.55;
+    const restY = dir === 'in' ? root.position.y : root.position.y;
+    const k = { t: dir === 'in' ? 0 : 1 };
+    const burn = '#ff4a1a';
+    if (dir === 'out') {
+      root.position.set(c.x, restY - 0.6, c.z);
+      root.visible = true;
+    }
+    // t 0 (whole, resting) .. 1 (gone into the heart)
+    const pose = () => {
+      const t = k.t;
+      // first a third: lift, tilt and stretch; then the spiral in
+      const a = Math.min(1, t / 0.3), s = Math.max(0, (t - 0.3) / 0.7);
+      const ang = s * Math.PI * 3.2;
+      const r = R * Math.sin(Math.PI * Math.min(1, s * 1.15)) * (1 - s * 0.6);
+      root.position.set(c.x + Math.cos(ang) * r, restY + 0.5 * a - 1.1 * s * s, c.z + Math.sin(ang) * r);
+      card.body.rotation.set(0.7 * a * (1 - s * 0.5), 0, -Math.PI * 5 * s * s - 0.4 * a);
+      const shrink = 1 - 0.95 * s;
+      card.body.scale.set(shrink * (1 - 0.35 * a + 0.25 * s), shrink * (1 + 0.3 * a), shrink);
+      card.setDissolve(0.12 * a + 0.6 * s, burn);
+      if (s > 0 && s < 0.97) this.host.trail(root.position.clone(), 'R', 0.8);
+    };
+    pose();
+    await tween(k, { t: dir === 'in' ? 1 : 0, duration: this.ts(dir === 'in' ? 1.1 : 1.0), ease: dir === 'in' ? 'power1.in' : 'power1.out', onUpdate: pose });
+    if (dir === 'in') this.host.burst(c.clone().setY(0.3), 'R', 0.8);
+    card.body.rotation.set(0, 0, 0);
+    card.body.scale.setScalar(1);
+    card.setDissolve(0);
+    root.position.set(c.x, restY, c.z);
   }
 }
 
