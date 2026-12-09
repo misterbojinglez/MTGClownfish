@@ -323,8 +323,10 @@ export class CardFx {
     void loadFxModels();
   }
 
+  /** Effect seconds to real ones. The table plays faster when it's behind (up to 1.75x), but these are the moments a
+   *  player wants to see: they speed up by a tenth at most. */
   private ts(s: number): number {
-    return s / this.host.timeScale();
+    return s / Math.min(this.host.timeScale(), 1.1);
   }
 
   /** a soft studio environment for the daggers' steel to reflect (made once) */
@@ -488,8 +490,15 @@ export class CardFx {
       const ctrl = start.clone().lerp(hit, 0.5).add(new THREE.Vector3(0, 3.5, 0));
       const curve = new THREE.QuadraticBezierCurve3(start, ctrl, hit);
       const st = { t: 0 };
+      // it appears at the source first, a glint and a breath, so the eye finds it before it flies
+      t.position.copy(start);
+      t.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), curve.getTangent(0).normalize());
+      t.scale.multiplyScalar(0.01);
+      const full = 1.6;
+      this.host.burst(start, 'B', 0.35);
+      await tween(t.scale, { x: full, y: full, z: full, duration: this.ts(0.18), ease: 'back.out(2)' });
       this.host.sound.whoosh(this.host.pan(hit));
-      const dur = this.ts(0.42);
+      const dur = this.ts(0.75);
       await tween(st, {
         t: 1, duration: dur, ease: 'power1.in',
         onUpdate: () => {
@@ -509,8 +518,9 @@ export class CardFx {
       gsap.fromTo(card.body.rotation, { z: lean * 0.08 }, { z: 0, duration: this.ts(0.25), ease: 'elastic.out(1, 0.4)' });
       thrown.push(t);
     };
-    await Promise.all([one(0, new THREE.Vector3(-0.45, 0.5, 0.25), -1), one(0.24, new THREE.Vector3(0.5, -0.35, 0.25), 1)]);
-    await wait(this.ts(0.3));
+    await Promise.all([one(0, new THREE.Vector3(-0.45, 0.5, 0.25), -1), one(0.35, new THREE.Vector3(0.5, -0.35, 0.25), 1)]);
+    // both in: a beat before it dies, so they're seen sunk in it
+    await wait(this.ts(0.45));
     return () => {
       for (const t of thrown) {
         t.removeFromParent();
