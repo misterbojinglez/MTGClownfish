@@ -30,8 +30,8 @@ python3 finish.py <repo>/arenas/boros/web/web.json --source <repo>/arenas/boros/
 ```
 
 The game side: the `BOROS` config in `client/src/scene/arenaSet.ts` (placements, which `lookdev.py` mirrors; the
-left wall's arches as light shafts, with dust in them) and the `boros` floor shader in
-`client/src/scene/environments.ts` (the sparring rings and a lost player's scorched ring). If `ARCH_YS` or `SUN_FROM`
+left wall's arches and the gaps between its merlons as light shafts, with dust in them) and the `boros` floor shader in
+`client/src/scene/environments.ts` (the sparring rings and a lost player's scorched ring). If `ARCH_YS`, `MERLON` or `SUN_FROM`
 change in `fortress.py`, change `borosApertures()` to match.
 
 Coordinates as the other arenas: Blender is Z-up, the game Y-up; game (x, y, z) is Blender (x, -z, y). The dais's

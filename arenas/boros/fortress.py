@@ -5,7 +5,8 @@ merlons lay a toothed shadow along that side, light falls through the arches in 
 shadows stretch across the yard. In the floor render the walls are hidden from the camera: only their light and
 shadow reach the game (as the basilica's do). The lookdev's wide view shows them.
 
-The arches here are the game's light shafts (client/src/scene/arenaSet.ts, borosApertures): change one, change both."""
+The arches and the gaps between the left wall's merlons are the game's light shafts (client/src/scene/arenaSet.ts,
+borosApertures): change one (ARCH_YS, MERLON, the side merlons' span, SUN_FROM), change both."""
 import math
 
 import bmesh
@@ -29,7 +30,7 @@ GATE_TOWER = (9.0, 9.0, 22.0)
 CORNER_TOWER = (11.0, 11.0, 19.0)
 
 # the sun: where it shines from (far left, low), and the way its light travels
-SUN_FROM = Vector((-110.0, 60.0, 62.0))
+SUN_FROM = Vector((-110.0, 60.0, 45.0))
 
 
 def materials():
@@ -192,7 +193,7 @@ def build(M=None, show_to_camera=True):
     return obs
 
 
-def sun(strength=3.3):
+def sun(strength=4.2):
     """The afternoon sun, low from the far left, a warm white."""
     ld = bpy.data.lights.new('Sun', 'SUN')
     ld.energy = strength

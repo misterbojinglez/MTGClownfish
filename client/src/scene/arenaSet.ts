@@ -169,11 +169,25 @@ export const SELESNYA: ArenaConfig = {
 
 // ---- the Boros fortress -------------------------------------------------------------------------------------------
 
-/** fortress.py's arches through the left wall (y from the centre, ARCH_W wide, up to the crown) and its low sun */
+/**
+ * fortress.py's low sun through the left wall: its three arches (y from the centre, ARCH_W 6.5 wide, up to the crown)
+ * and the gaps between the merlons along its top (merlons_along: 2 wide with 1.5 gaps, centred on y -46..46, from the
+ * wall top at 13 to the merlons' at 15.4). The gaps' shafts are the battlements' sunlit teeth, slanting down across the
+ * left of the table.
+ */
 function borosApertures(): Aperture[] {
-  const sun = new THREE.Vector3(110, -60, -62);
+  const sun = new THREE.Vector3(110, -60, -45);
   const tint = new THREE.Color(1.0, 0.84, 0.58);
-  return [-24, -4, 16].map((ay) => ({ x: -58, y0: 2.35 + ay - 3.25 + 0.35, y1: 2.35 + ay + 3.25 - 0.35, z0: 0.6, z1: 8.6, sun, tint }));
+  const out: Aperture[] = [-24, -4, 16].map((ay) => ({ x: -58, y0: 2.35 + ay - 3.25 + 0.35, y1: 2.35 + ay + 3.25 - 0.35, z0: 0.6, z1: 8.6, sun, tint }));
+  const [w, gap] = [2, 1.5];
+  const a = -46, b = 46;
+  const n = Math.floor((b - a) / (w + gap));
+  const start = a + ((b - a) - (n * (w + gap) - gap)) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    const y0 = start + i * (w + gap) + w;
+    out.push({ x: -58, y0: y0 + 0.08, y1: y0 + gap - 0.08, z0: 13.1, z1: 15.3, sun, tint });
+  }
+  return out;
 }
 
 export const BOROS: ArenaConfig = {
@@ -209,8 +223,8 @@ export const BOROS: ArenaConfig = {
   apertures: borosApertures(),
   centreY: 2.35,
   propLight: { color: '#ff8a3a', intensity: 55, flicker: 1 },
-  beamStrength: 0.11,
-  motes: 600,
+  beamStrength: 0.15,
+  motes: 1100,
   leaves: 0,
 };
 
