@@ -60,6 +60,43 @@ export interface ArenaConfig {
   motes: number;
   /** leaves falling through the scene (how many, at full particles) */
   leaves: number;
+  /** clouds passing over (their shadows drawn by the floor shader, the key light dimmed under them): how many, how
+   *  big (radius, table units), how fast the wind carries them (units a second) */
+  clouds?: { count: number; radius: [number, number]; speed: number };
+}
+
+/**
+ * Where a cloud is at time t: each drifts on the wind across a wide field round the table (beyond the floor's edges,
+ * so it enters and leaves out of sight) and wraps round to come again, in its own lane, at its own size. A Vector4 of
+ * x, z (the table's units, about its centre), radius and a seed for its shape.
+ */
+function cloudAt(i: number, n: number, t: number, cfg: NonNullable<ArenaConfig['clouds']>): THREE.Vector4 {
+  const h = (k: number) => {
+    const s = Math.sin((i + 1) * 12.9898 + k * 78.233) * 43758.5453;
+    return s - Math.floor(s);
+  };
+  const W = 200, D = 150;
+  const dir = new THREE.Vector2(1, 0.35).normalize();
+  const along = (i / n) * W + h(1) * 20 + t * cfg.speed * (0.85 + 0.3 * h(2));
+  const lane = (h(3) - 0.5) * D;
+  const a = ((along % W) + W) % W - W / 2;
+  const r = cfg.radius[0] + (cfg.radius[1] - cfg.radius[0]) * h(4);
+  return new THREE.Vector4(dir.x * a - dir.y * lane, dir.y * a + dir.x * lane, r, h(5) * 100);
+}
+
+/** How deep in cloud shadow a point (x, z) is, 0..1: the clouds' outline as the floor shader draws it, without its
+ *  fine ragged edge. */
+function cloudCover(clouds: THREE.Vector4[], x: number, z: number): number {
+  let shade = 0;
+  for (const c of clouds) {
+    const dx = (x - c.x) / c.z, dz = (z - c.y) / c.z;
+    const a = Math.atan2(dz, dx);
+    const r = 1 + 0.16 * Math.sin(3 * a + c.w) + 0.09 * Math.sin(5 * a + c.w * 1.7);
+    const d = Math.hypot(dx, dz);
+    const s = Math.min(1, Math.max(0, (r - d) / 0.3));
+    shade = Math.max(shade, s * s * (3 - 2 * s));
+  }
+  return shade;
 }
 
 /** Where props go round the mats: the box they cover, its centre, and the corners 7 out diagonally. */
@@ -199,8 +236,9 @@ export const BOROS: ArenaConfig = {
     }
     return out;
   },
-  // the noon sun stands overhead: no shafts through the walls (the clouds passing over are the floor shader's)
+  // the noon sun stands overhead: no shafts through the walls; a few clouds pass over instead
   apertures: [],
+  clouds: { count: 7, radius: [11, 19], speed: 2.4 },
   centreY: 2.35,
   propLight: { color: '#ff8a3a', intensity: 55, flicker: 1 },
   beamStrength: 0,
@@ -232,6 +270,11 @@ export class ArenaSet {
     this.active = on;
     this.group.visible = on;
     if (on) void this.load().then(() => this.layout());
+    else if (this.cfg.clouds) {
+      // the clear sky the other arenas have
+      this.stage.lifeUniforms.uCloudCount.value = 0;
+      this.stage.setSunShade(0);
+    }
   }
 
   setMats(mats: THREE.Vector4[]): void {
@@ -484,6 +527,24 @@ export class ArenaSet {
     }
   }
 
+  /** The clouds where the wind has taken them: their shadows to the floor shader, and the sun on the table dimmed by
+   *  however much cloud is over its middle. Scaled with the table's circle, as the floor is. */
+  private moveClouds(): void {
+    const cfg = this.cfg.clouds!;
+    const circle = this.stage.tableCircle();
+    const k = circle.r / 9;
+    const u = this.stage.lifeUniforms;
+    const list = u.uClouds.value as THREE.Vector4[];
+    const local: THREE.Vector4[] = [];
+    for (let i = 0; i < Math.min(cfg.count, 8); i++) {
+      const c = cloudAt(i, cfg.count, this.time, cfg);
+      local.push(c);
+      list[i].set(circle.x + c.x * k, circle.z + c.y * k, c.z * k, c.w);
+    }
+    u.uCloudCount.value = local.length;
+    this.stage.setSunShade(cloudCover(local, 0, 0));
+  }
+
   private add(o: THREE.Object3D): void {
     this.group.add(o);
     this.air.push(o);
@@ -494,6 +555,7 @@ export class ArenaSet {
     this.time += dt;
     this.lightUniforms.uTime.value = this.time;
     this.lightUniforms.uScale.value = this.stage.sceneBufferHeight() / (2 * Math.tan(THREE.MathUtils.degToRad(this.stage.camera.fov / 2)));
+    if (this.cfg.clouds) this.moveClouds();
     const f = this.cfg.propLight.flicker, base = this.cfg.propLight.intensity;
     this.lights.forEach((l, i) => {
       l.intensity = base * (1 - 0.18 * f + 0.1 * f * Math.sin(this.time * 7.3 + i * 1.9) + 0.08 * f * Math.sin(this.time * 13.1 + i * 3.1));

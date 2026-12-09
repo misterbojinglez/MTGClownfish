@@ -743,13 +743,23 @@ const SELESNYA_MAIN = /* glsl */ `
 const BOROS_MAIN = /* glsl */ `
   uniform sampler2D uFloorLight;
   uniform float uHasLight;
-  // a few clouds passing over on the wind (0 clear .. 1 in a cloud's shadow): big soft shapes, ragged at their edges,
-  // a third or so of the field under one at a time, each taking the best part of a minute to cross the table
+  // clouds passing over (arenaSet.ts moves them: each one's centre, radius and seed): how deep in their shadow a point
+  // is, 0 in sun .. 1 under one. Each a lumpy round shape, ragged at its edge, the shadow soft at the rim as a cloud's is
+  uniform vec4 uClouds[8];
+  uniform int uCloudCount;
   float cloudShade(vec2 p) {
-    vec2 wind = vec2(1.1, 0.45) * uTime;
-    vec2 q = p + wind;
-    float body = noise(q * 0.034) * 0.62 + noise(q * 0.075 + 3.7) * 0.26 + noise(q * 0.18 - wind * 0.08) * 0.12;
-    return smoothstep(0.47, 0.63, body);
+    float shade = 0.0;
+    for (int i = 0; i < 8; i++) {
+      if (i >= uCloudCount) break;
+      vec4 c = uClouds[i];
+      vec2 q = (p - c.xy) / c.z;
+      float a = atan(q.y, q.x);
+      float r = 1.0 + 0.16 * sin(3.0 * a + c.w) + 0.09 * sin(5.0 * a + c.w * 1.7);
+      r += (noise(p * 0.22 + c.w) - 0.5) * 0.22;
+      float s = smoothstep(0.0, 0.3, r - length(q));
+      shade = max(shade, s);
+    }
+    return shade;
   }
   void main() {
     vec2 p = vWorld.xz;
@@ -828,10 +838,10 @@ const BOROS_MAIN = /* glsl */ `
       out_ += vec3(1.0, 0.38, 0.06) * flame * flick * 1.5 + vec3(1.0, 0.75, 0.4) * smoothstep(0.012, 0.0, abs(front - n)) * flick * 0.8 * step(lost, 0.995);
       col = out_;
     }
-    // a cloud's shadow passing over: the sunlit stone dimmed and a little cooler, lit by the sky alone
+    // sun and cloud: in the sun the stone is warm and bright; in a cloud's shadow the sun is gone and only the cooler
+    // sky lights it
     float cloud = cloudShade(p);
-    col *= 1.0 - 0.3 * cloud;
-    col = mix(col, col * vec3(0.92, 0.96, 1.06), cloud * 0.6);
+    col *= mix(vec3(1.1, 1.04, 0.93), vec3(0.56, 0.6, 0.7), cloud);
     // the tone curve: the pale stone's highlights rolled off so the cards stay brightest, the shade kept readable
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
     float knee = 0.45;
