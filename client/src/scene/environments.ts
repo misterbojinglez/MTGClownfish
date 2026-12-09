@@ -751,7 +751,8 @@ const BOROS_MAIN = /* glsl */ `
     vec3 col = vec3(0.06, 0.045, 0.03) * (0.75 + 0.5 * fbm(p * 0.07));
     if (uHasFloor > 0.5) {
       vec3 f = texture2D(uFloor, clamp(fuv, 0.0, 1.0)).rgb;
-      f = f * 0.86 / (1.0 + dot(f, vec3(0.3, 0.5, 0.2)) * 0.3);
+      // full strength: a sunny courtyard (the other arenas ease their floors off; this one wants all its light)
+      f = f * 1.08;
       col = mix(col, f, inside);
     }
     vec3 light = vec3(0.12);
@@ -778,7 +779,7 @@ const BOROS_MAIN = /* glsl */ `
       if (sd > 0.0) { col *= 1.0 - 0.18 * smoothstep(0.25, 0.0, sd) * (1.0 - lost); continue; }
       vec3 lit = 0.35 + light * 1.8;
       // the floor shows through, dimmed and its colour eased (the dais's red and gold under the cards would compete)
-      vec3 bed = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 0.62) * 0.72;
+      vec3 bed = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 0.62) * 0.8;
       // the gold line inlaid round the edge, and a ring where it turns each corner
       vec2 c0 = (b.xy + b.zw) * 0.5, hb = (b.zw - b.xy) * 0.5;
       vec2 q = abs(p - c0) - hb + 0.36;
@@ -821,15 +822,15 @@ const BOROS_MAIN = /* glsl */ `
       col = out_;
     }
     // the noon sun: the stone warm and bright (the clouds' shadows are laid over it all from above: clouds.ts)
-    col *= vec3(1.16, 1.07, 0.9);
+    col *= vec3(1.22, 1.1, 0.9);
     // the tone curve: only the brightest highlights rolled off, so the sunlit stone stays bright but the cards still
     // read brightest
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
-    float knee = 0.58;
+    float knee = 0.72;
     float hi = lum > knee ? knee + (lum - knee) / (1.0 + (lum - knee) * 3.0) : lum;
     col *= hi / max(lum, 1e-4);
     col = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 1.08);
-    col *= mix(1.0, 0.45, smoothstep(26.0, 62.0, length(p - uCircle.xy)));
+    col *= mix(1.0, 0.6, smoothstep(40.0, 70.0, length(p - uCircle.xy)));
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }

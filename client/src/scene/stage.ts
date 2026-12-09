@@ -402,6 +402,9 @@ export class Stage {
     // their feet; everywhere else from the left and behind you, as it always was
     if (id === 'boros') this.keyLight.position.set(-3, 50, 3);
     else this.keyLight.position.set(-14, 40, 22);
+    // a sunny day is brighter than any hall: a stronger sun on the cards and props, and the whole frame exposed up
+    this.keyLight.intensity = id === 'boros' ? 2.7 : 2.1;
+    this.renderer.toneMappingExposure = id === 'boros' ? 1.22 : 1.05;
     const bf = blenderFloor(id);
     this.useFloorTexture(bf ? bf.src : '/table-floor.jpg');
     if (bf) this.useLightmap(bf.light);
@@ -419,9 +422,9 @@ export class Stage {
       this.hemiLight.intensity = 0.6;
     } else if (id === 'boros') {
       // an open courtyard at noon: bright sky over the cards, sun-baked sandstone below
-      this.hemiLight.color.set('#fff2dc');
-      this.hemiLight.groundColor.set('#6a4c24');
-      this.hemiLight.intensity = 0.72;
+      this.hemiLight.color.set('#fff4e0');
+      this.hemiLight.groundColor.set('#7a5a2c');
+      this.hemiLight.intensity = 0.95;
     } else if (id === 'selesnya') {
       // a forest clearing: sunlit leaves above, moss and earth below
       this.hemiLight.color.set('#fff0cc');

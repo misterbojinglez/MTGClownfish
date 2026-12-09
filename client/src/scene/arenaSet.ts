@@ -204,8 +204,9 @@ export const BOROS: ArenaConfig = {
   },
   // the noon sun stands overhead: no shafts through the walls; a few clouds pass over instead
   apertures: [],
-  // about half the sky clouded, the clouds twenty to thirty across, crossing the table in under a minute
-  clouds: { tile: 120, speed: 2.2, depth: 0.5, threshold: 0.5, wind: new THREE.Vector2(1, 0.35) },
+  // a third or so of the sky clouded, the clouds twenty to thirty across, crossing the table in under a minute; their
+  // shadows light, as on a bright day
+  clouds: { tile: 120, speed: 2.2, depth: 0.36, threshold: 0.55, wind: new THREE.Vector2(1, 0.35) },
   centreY: 2.35,
   propLight: { color: '#ff8a3a', intensity: 55, flicker: 1 },
   beamStrength: 0,
