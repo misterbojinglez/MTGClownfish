@@ -408,6 +408,7 @@ export class Stage {
     const bf = blenderFloor(id);
     this.useFloorTexture(bf ? bf.src : '/table-floor.jpg');
     if (bf) this.useLightmap(bf.light);
+    this.useGoldMask(bf?.gold ?? null);
     this.useDetail(bf?.detail ?? null, bf?.detailSize ?? 12);
     this.placeFloor();
     // daylight for the open-air tables: a brighter, neutral sky over the cards, the ground's colour beneath
@@ -576,6 +577,29 @@ export class Stage {
       if (this.wantDetail !== src) return;
       u.uDetail.value = tex;
       u.uHasDetail.value = 1;
+      this.wake();
+    });
+  }
+
+  /** Where a Blender arena's floor has gold (a mask, white on the gold), each loaded once; null: none. */
+  private wantGold = '';
+  private useGoldMask(src: string | null): void {
+    const u = this.tableMaterial.uniforms;
+    this.wantGold = src ?? '';
+    u.uHasGold.value = 0;
+    if (!src) return;
+    const have = this.lightTextures.get(src);
+    if (have) {
+      u.uGold.value = have;
+      u.uHasGold.value = 1;
+      return;
+    }
+    new THREE.TextureLoader().load(src, (tex) => {
+      // a mask, not a colour: linear
+      this.lightTextures.set(src, tex);
+      if (this.wantGold !== src) return;
+      u.uGold.value = tex;
+      u.uHasGold.value = 1;
       this.wake();
     });
   }
@@ -843,6 +867,9 @@ export class Stage {
         uHasFloor: { value: 0 },
         // the basilica's lightmap (the floor's light on a white floor), for what lies on the floor there: its carpets
         uFloorLight: { value: null as THREE.Texture | null },
+        // where a Blender floor's gold is (the Boros fortress), shaded as metal
+        uGold: { value: null as THREE.Texture | null },
+        uHasGold: { value: 0 },
         uHasLight: { value: 0 },
         // a Blender arena's detail tile for its mats (the enclave's moss), and the world size one tile covers
         uDetail: { value: null as THREE.Texture | null },

@@ -2,6 +2,7 @@
 
     blender -b --factory-startup -P render.py -- floor [--preview]     the game's floor texture (straight down)
     blender -b --factory-startup -P render.py -- light [--preview]     the same light on a white floor (1024 wide)
+    blender -b --factory-startup -P render.py -- gold                  where the floor's gold is (white), for the game's metal
     blender -b --factory-startup -P render.py -- crop X Y SIZE         a close look at part of the floor (1024 square)
     blender -b --factory-startup -P render.py -- lookdev [--preview]   the courtyard from the game's camera, and wide
 
@@ -58,6 +59,34 @@ def render_floor(preview, lightmap=False):
     bpy.ops.render.render(write_still=True)
 
 
+def render_gold_mask():
+    """Where the floor's gold is, straight down as the floor is rendered: white on the gold (both its golds), black
+    elsewhere, 2048 wide. The game shades those pixels as metal (the boros floor shader)."""
+    scene = kit.use_cycles(samples=16)
+    obs = floor.build(floor.materials(), plants=False)
+    white = kit.glow('MaskGold', (1.0, 1.0, 1.0), 1.0)
+    black = kit.glow('MaskNone', (0.0, 0.0, 0.0), 0.0)
+    for ob in obs:
+        gold = any(m and m.name.startswith('Gold') for m in ob.data.materials)
+        ob.data.materials.clear()
+        ob.data.materials.append(white if gold else black)
+    scene.cycles.use_denoising = False
+    cam = bpy.data.cameras.new('Top')
+    cam.type = 'ORTHO'
+    cam.ortho_scale = FLOOR_W
+    cam.clip_end = 500
+    ob = bpy.data.objects.new('Top', cam)
+    scene.collection.objects.link(ob)
+    ob.location = (0, 0, 120)
+    scene.camera = ob
+    scene.render.resolution_x = 2048
+    scene.render.resolution_y = int(2048 * FLOOR_H / FLOOR_W)
+    scene.render.image_settings.file_format = 'PNG'
+    scene.render.image_settings.color_mode = 'BW'
+    scene.render.filepath = os.path.join(OUT, 'gold.png')
+    bpy.ops.render.render(write_still=True)
+
+
 def render_crop(cx, cy, size):
     scene = kit.use_cycles(samples=96)
     floor.build(floor.materials())
@@ -84,6 +113,8 @@ def main():
         render_floor(preview)
     elif mode == 'light':
         render_floor(preview, lightmap=True)
+    elif mode == 'gold':
+        render_gold_mask()
     elif mode == 'crop':
         render_crop(float(args[1]), float(args[2]), float(args[3]))
     elif mode == 'lookdev':

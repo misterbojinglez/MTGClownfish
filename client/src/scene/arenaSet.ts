@@ -63,6 +63,39 @@ export interface ArenaConfig {
   leaves: number;
   /** cloud shadows drifting over the table on the wind (clouds.ts): the map's scale, the wind, the shadows' depth */
   clouds?: CloudOptions;
+  /** an open sky for the props to reflect (the noon sun in it), so their gold and steel shine as metal: its strength */
+  sky?: number;
+}
+
+/**
+ * An open sky at noon, for metal to reflect: blue overhead, paler and warmer toward the horizon, the sunlit ground
+ * below, and the sun high in it, a little from the far left. Pre-filtered once (PMREM) for every roughness.
+ */
+function noonSky(renderer: THREE.WebGLRenderer): THREE.Texture {
+  const scene = new THREE.Scene();
+  const sun = new THREE.Vector3(-0.25, 1.0, -0.18).normalize();
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), new THREE.ShaderMaterial({
+    side: THREE.BackSide,
+    uniforms: { uSun: { value: sun } },
+    vertexShader: /* glsl */ `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uSun; varying vec3 vDir;
+      void main() {
+        vec3 d = normalize(vDir);
+        vec3 zenith = vec3(0.32, 0.5, 0.95), horizon = vec3(1.0, 0.9, 0.74), ground = vec3(0.55, 0.42, 0.26);
+        vec3 col = d.y > 0.0 ? mix(horizon, zenith, pow(d.y, 0.6)) : mix(horizon * 0.8, ground, pow(-d.y, 0.5));
+        float s = max(dot(d, uSun), 0.0);
+        col += vec3(1.0, 0.92, 0.75) * (pow(s, 900.0) * 60.0 + pow(s, 40.0) * 1.2);
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  }));
+  scene.add(dome);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const env = pmrem.fromScene(scene, 0.02).texture;
+  pmrem.dispose();
+  dome.geometry.dispose();
+  (dome.material as THREE.Material).dispose();
+  return env;
 }
 
 /** Where props go round the mats: the box they cover, its centre, and the corners 7 out diagonally. */
@@ -207,6 +240,7 @@ export const BOROS: ArenaConfig = {
   // a third or so of the sky clouded, the clouds twenty to thirty across, crossing the table in under a minute; their
   // shadows light, as on a bright day
   clouds: { tile: 120, speed: 2.2, depth: 0.36, threshold: 0.55, wind: new THREE.Vector2(1, 0.35) },
+  sky: 0.42,
   centreY: 2.35,
   propLight: { color: '#ff8a3a', intensity: 55, flicker: 1 },
   beamStrength: 0,
@@ -257,6 +291,8 @@ export class ArenaSet {
     loader.setMeshoptDecoder(MeshoptDecoder);
     this.loading = loader.loadAsync(this.cfg.glb).then((gltf) => {
       const t = new Map<string, THREE.Object3D>();
+      // the open sky in every prop's material (its metal reflects it; the stone and wood take its light too)
+      const sky = this.cfg.sky ? noonSky(this.stage.renderer) : null;
       gltf.scene.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh) {
@@ -264,6 +300,11 @@ export class ArenaSet {
           mesh.receiveShadow = true;
           for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
             const sm = m as THREE.MeshStandardMaterial;
+            if (sky && sm.isMeshStandardMaterial) {
+              sm.envMap = sky;
+              sm.envMapIntensity = this.cfg.sky!;
+              sm.needsUpdate = true;
+            }
             // coals, candle flames, a lantern's light: lit from within
             if (sm.emissive && sm.emissive.getHex() !== 0) sm.emissiveIntensity = 2.4;
           }

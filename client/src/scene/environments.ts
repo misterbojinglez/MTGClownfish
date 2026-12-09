@@ -55,10 +55,10 @@ export const ORZHOV_FLOOR = { src: '/arena/orzhov/floor.webp', light: '/arena/or
 export const SELESNYA_FLOOR = { src: '/arena/selesnya/floor.webp', light: '/arena/selesnya/light.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
 
 /** The fortress's floor and lightmap (arenas/boros/render.py), laid out as the basilica's are. */
-export const BOROS_FLOOR = { src: '/arena/boros/floor.webp', light: '/arena/boros/light.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
+export const BOROS_FLOOR = { src: '/arena/boros/floor.webp', light: '/arena/boros/light.webp', gold: '/arena/boros/gold.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
 
 /** A Blender arena's floor: where it is, or null for the painted and procedural ones. */
-export function blenderFloor(id: EnvId): { src: string; light: string; detail?: string; detailSize?: number; w: number; h: number; v: number; ringR: number } | null {
+export function blenderFloor(id: EnvId): { src: string; light: string; gold?: string; detail?: string; detailSize?: number; w: number; h: number; v: number; ringR: number } | null {
   return id === 'orzhov' ? ORZHOV_FLOOR : id === 'selesnya' ? SELESNYA_FLOOR : id === 'boros' ? BOROS_FLOOR : null;
 }
 
@@ -743,6 +743,29 @@ const SELESNYA_MAIN = /* glsl */ `
 const BOROS_MAIN = /* glsl */ `
   uniform sampler2D uFloorLight;
   uniform float uHasLight;
+  // where the floor's gold is (arenas/boros render.py gold), to shade it as metal
+  uniform sampler2D uGold;
+  uniform float uHasGold;
+  // gold as metal under the noon sun: a hammered surface (little dents), bevelled edges (tilt: which way the surface
+  // falls away at an edge), the sky's light in it where it faces up, the sun's glint where it catches the eye
+  vec3 metal(vec3 base, vec2 p, vec2 tilt) {
+    vec2 dent = vec2(noise(p * 13.0) - 0.5, noise(p * 13.0 + 17.0) - 0.5) * 0.32 + vec2(noise(p * 41.0) - 0.5, noise(p * 41.0 + 5.0) - 0.5) * 0.14;
+    vec3 N = normalize(vec3(tilt.x + dent.x, 1.0, tilt.y + dent.y));
+    vec3 V = normalize(cameraPosition - vWorld);
+    // the noon sun: high, a little from the far left (fortress.py SUN_FROM)
+    vec3 L = normalize(vec3(-0.25, 1.0, -0.18));
+    float nh = max(dot(N, normalize(L + V)), 0.0);
+    float spec = pow(nh, 160.0) * 1.1 + pow(nh, 24.0) * 0.12;
+    // what each facet mirrors: the bright sky straight up, the darker walls and horizon as it tilts away, so the
+    // hammered surface and the bevels break into light and dark as metal does (the camera looks down from high up,
+    // so almost everything mirrors the upper sky: the ramp sits high)
+    vec3 R = reflect(-V, N);
+    float up = smoothstep(0.62, 1.0, R.y);
+    vec3 mirrored = mix(vec3(0.34, 0.2, 0.06), vec3(0.8, 0.57, 0.22), up);
+    // base carries the render's wear and shading (its brightness about 1); the scene warms and brightens everything
+    // after this, so the gold is pitched a little low here
+    return base * mirrored * 0.78 + vec3(1.0, 0.86, 0.55) * spec * 0.7;
+  }
   void main() {
     vec2 p = vWorld.xz;
     holes(p);
@@ -754,6 +777,19 @@ const BOROS_MAIN = /* glsl */ `
       // full strength: a sunny courtyard (the other arenas ease their floors off; this one wants all its light)
       f = f * 1.08;
       col = mix(col, f, inside);
+      // the gold, shaded as metal: its own colour (the render's wear and shading kept in its brightness), its edges
+      // found from the mask's slope
+      if (uHasGold > 0.5) {
+        float g = texture2D(uGold, clamp(fuv, 0.0, 1.0)).r * inside;
+        if (g > 0.01) {
+          vec2 tx = vec2(1.5 / 2048.0, 0.0), ty = vec2(0.0, 1.5 / 1836.0);
+          float gx = texture2D(uGold, fuv + tx).r - texture2D(uGold, fuv - tx).r;
+          float gv = texture2D(uGold, fuv + ty).r - texture2D(uGold, fuv - ty).r;
+          float lum = dot(f, vec3(0.299, 0.587, 0.114));
+          vec3 base = vec3(1.0) * (0.55 + 0.7 * lum);
+          col = mix(col, metal(base, p, vec2(-gx, gv) * 0.7), g);
+        }
+      }
     }
     vec3 light = vec3(0.12);
     if (uHasLight > 0.5) light = mix(light, texture2D(uFloorLight, clamp(fuv, 0.0, 1.0)).rgb, inside);
@@ -786,8 +822,11 @@ const BOROS_MAIN = /* glsl */ `
       float corner = length(q);
       float goldLine = smoothstep(0.1, 0.06, abs(sd + 0.36));
       float node = smoothstep(0.1, 0.06, abs(corner - 0.42)) * step(0.0, q.x + 0.6) * step(0.0, q.y + 0.6);
-      // the gold's own shine: brighter along the line, a little worn
-      vec3 gold = vec3(0.7, 0.48, 0.17) * (0.82 + 0.3 * noise(p * 4.0)) * lit;
+      // the gold as metal, like the floor's: each edge of the line bevelled (falling away across it, outward and inward)
+      float across = sd + 0.36;
+      vec2 out2 = normalize(vec2(sdBox(p + vec2(0.02, 0.0), b) - sdBox(p - vec2(0.02, 0.0), b), sdBox(p + vec2(0.0, 0.02), b) - sdBox(p - vec2(0.0, 0.02), b)) + 1e-5);
+      vec2 tilt = out2 * clamp(across / 0.1, -1.0, 1.0) * smoothstep(0.03, 0.09, abs(across)) * 0.8;
+      vec3 gold = metal(vec3(0.85 + 0.25 * noise(p * 4.0)) * (0.6 + 0.4 * lit), p, tilt);
       // the chalk line inside, scuffed through in places
       float chalk = smoothstep(0.075, 0.035, abs(sd + 1.0)) * smoothstep(0.32, 0.6, noise(p * 1.3 + float(i) * 7.0) * 0.75 + noise(p * 6.0) * 0.25);
       vec3 white = vec3(0.78, 0.76, 0.7) * lit * 0.62;

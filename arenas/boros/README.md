@@ -11,7 +11,7 @@ meshes, runes, the camera) and `arenas/propkit.py`; the yards' dry grass and peb
 | `floor.py` | the courtyard's flagstones, the sand yards, gold drill lines, chalk squares, the red runners, and the dais: curb, red band with gold shields, runes, gear roundels, compass star, sunburst and fist |
 | `fortress.py` | the walls, towers, gatehouse, arches and banners, the noon sun (`SUN_FROM`, high overhead) and the sky: only their light and shadow reach the floor render |
 | `props.py` | winged knight statue, brazier, weapon rack, dummy, target, barrels, crates, banner (one object per material) |
-| `render.py` | `floor`, `light` (the lightmap), `crop X Y SIZE`, `lookdev`, and `props` (every prop side by side) |
+| `render.py` | `floor`, `light` (the lightmap), `gold` (where the floor's gold is, for the game's metal), `crop X Y SIZE`, `lookdev`, and `props` (every prop side by side) |
 | `lookdev.py` | the courtyard from the game's camera (duel, four players) and a wide view (the chooser's thumbnail) |
 | `props_blend.py`, `web.json` | the props for blender-to-web's export, and its contract |
 
@@ -20,6 +20,7 @@ B=/Applications/Blender.app/Contents/MacOS/Blender
 cd arenas/boros
 $B -b --factory-startup -P render.py -- floor     # out/floor.png -> client/public/arena/boros/floor.webp (WebP, quality 88)
 $B -b --factory-startup -P render.py -- light     # out/light.png -> client/public/arena/boros/light.webp
+$B -b --factory-startup -P render.py -- gold      # out/gold.png -> client/public/arena/boros/gold.webp (re-render whenever floor.py's gold moves)
 $B -b --factory-startup -P render.py -- lookdev   # out/game_duel, game_four, wide (wide -> client/public/env/boros.jpg, 480 x 270)
 $B -b --factory-startup -P props_blend.py         # out/props.blend
 mkdir -p web && cp web.json web/
