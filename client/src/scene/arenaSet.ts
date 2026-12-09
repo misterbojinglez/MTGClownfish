@@ -65,6 +65,12 @@ export interface ArenaConfig {
   clouds?: CloudOptions;
   /** an open sky for the props to reflect (the noon sun in it), so their gold and steel shine as metal: its strength */
   sky?: number;
+  /**
+   * The floor's lightmap (as rendered in Blender, the floor's extent w x h about its centre) to shade the props by:
+   * a prop standing in a wall's shadow is darkened to match (the stage's sun, unlike Blender's, has no walls to
+   * cast from)
+   */
+  shadeFrom?: { src: string; w: number; h: number };
 }
 
 /**
@@ -205,6 +211,13 @@ export const SELESNYA: ArenaConfig = {
 
 // ---- the Boros fortress -------------------------------------------------------------------------------------------
 
+/** The right-hand wall's arches (fortress.py: inner face x 58, ARCH_YS, ARCH_W, ARCH_RECT) and the sun through them. */
+function borosApertures(): Aperture[] {
+  const sun = new THREE.Vector3(-95, -31, -30.6);
+  const tint = new THREE.Color(1.0, 0.78, 0.5);
+  return [-24, -4, 16].map((ay) => ({ x: 58, y0: 2.35 + ay - 2.85, y1: 2.35 + ay + 2.85, z0: 1.0, z1: 8.6, sun, tint }));
+}
+
 export const BOROS: ArenaConfig = {
   name: 'boros',
   glb: '/arena/boros/props.glb',
@@ -235,16 +248,16 @@ export const BOROS: ArenaConfig = {
     }
     return out;
   },
-  // the noon sun stands overhead: no shafts through the walls; a few clouds pass over instead
-  apertures: [],
-  // a third or so of the sky clouded, the clouds twenty to thirty across, crossing the table in under a minute; their
-  // shadows light, as on a bright day
-  clouds: { tile: 120, speed: 2.2, depth: 0.36, threshold: 0.55, wind: new THREE.Vector2(1, 0.35) },
+  // the low afternoon sun slanting through the right-hand wall's three arches into its shadow (fortress.py ARCH_YS)
+  apertures: borosApertures(),
+  // a few clouds, twenty to thirty across, crossing the table in under a minute; their shadows light, as on a bright day
+  clouds: { tile: 120, speed: 2.2, depth: 0.26, threshold: 0.6, wind: new THREE.Vector2(1, 0.35) },
   sky: 0.42,
+  shadeFrom: { src: '/arena/boros/light.webp', w: 116, h: 104 },
   centreY: 2.35,
   propLight: { color: '#ff8a3a', intensity: 55, flicker: 1 },
-  beamStrength: 0,
-  motes: 0,
+  beamStrength: 0.14,
+  motes: 500,
   leaves: 0,
 };
 
@@ -257,6 +270,9 @@ export class ArenaSet {
   private active = false;
   private mats: THREE.Vector4[] = [];
   private readonly lights: THREE.PointLight[] = [];
+  /** the lightmap's pixels (shadeFrom), and the materials made darker for props standing in shade */
+  private shadeMap: { data: Uint8ClampedArray; w: number; h: number; lit: number } | null = null;
+  private readonly shadedMats: THREE.Material[] = [];
   private time = 0;
   private readonly air: THREE.Object3D[] = [];
   private readonly lightUniforms = { uTime: { value: 0 }, uScale: { value: 800 }, uK: { value: 1 } };
@@ -315,15 +331,82 @@ export class ArenaSet {
         if (node) t.set(kind, node);
       }
       this.templates = t;
-    }).catch((err) => {
+    }).then(() => this.loadShade()).catch((err) => {
       console.warn(`[${this.cfg.name}] props failed to load`, err);
       this.templates = new Map();
     });
     return this.loading;
   }
 
+  /** Reads the lightmap's pixels (shadeFrom), and how bright its sunlit floor is (a high percentile). */
+  private async loadShade(): Promise<void> {
+    const sf = this.cfg.shadeFrom;
+    if (!sf) return;
+    try {
+      const img = await new THREE.ImageLoader().loadAsync(sf.src);
+      const c = document.createElement('canvas');
+      c.width = img.width;
+      c.height = img.height;
+      const ctx = c.getContext('2d', { willReadFrequently: true })!;
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, c.width, c.height).data;
+      const lums: number[] = [];
+      for (let i = 0; i < data.length; i += 4 * 97) lums.push(data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11);
+      lums.sort((a, b) => a - b);
+      this.shadeMap = { data, w: c.width, h: c.height, lit: lums[Math.floor(lums.length * 0.9)] || 255 };
+    } catch (err) {
+      console.warn(`[${this.cfg.name}] lightmap for the props failed to load`, err);
+    }
+  }
+
+  /** How much sun reaches a prop standing at game (x, z): 1 in full sun, toward 0 deep in a wall's shadow. */
+  private sunAt(x: number, z: number): number {
+    const m = this.shadeMap, sf = this.cfg.shadeFrom;
+    if (!m || !sf) return 1;
+    const circle = this.stage.tableCircle();
+    const k = circle.r / 9;
+    // the game's point to the Blender floor's (scaled about the medallion's centre, as the floor is), then its pixel
+    const bx = (x - circle.x) / k, by = this.cfg.centreY - (z - circle.z) / k;
+    const px = Math.round((bx / sf.w + 0.5) * (m.w - 1)), py = Math.round((0.5 - by / sf.h) * (m.h - 1));
+    if (px < 0 || py < 0 || px >= m.w || py >= m.h) return 1;
+    // a few pixels round its foot
+    let sum = 0, n = 0;
+    for (let dy = -3; dy <= 3; dy += 3) {
+      for (let dx = -3; dx <= 3; dx += 3) {
+        const qx = Math.min(m.w - 1, Math.max(0, px + dx)), qy = Math.min(m.h - 1, Math.max(0, py + dy));
+        const i = (qy * m.w + qx) * 4;
+        sum += m.data[i] * 0.3 + m.data[i + 1] * 0.59 + m.data[i + 2] * 0.11;
+        n++;
+      }
+    }
+    // the shade's own light (sky and bounce) is about two fifths of the sun's
+    return THREE.MathUtils.clamp((sum / n / m.lit - 0.4) / 0.6, 0, 1);
+  }
+
+  /** Darkens a prop standing in shade: its own copies of its materials, their colour and sky dimmed. */
+  private shade(ob: THREE.Object3D, sun: number): void {
+    if (sun > 0.95) return;
+    const f = 0.42 + 0.58 * sun;
+    ob.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      // (in a wall's shadow, the sun casts none of its own)
+      mesh.castShadow = sun > 0.35;
+      const one = (m: THREE.Material) => {
+        const sm = (m as THREE.MeshStandardMaterial).clone();
+        if (sm.color) sm.color.multiplyScalar(f);
+        if (sm.envMapIntensity != null) sm.envMapIntensity *= f;
+        this.shadedMats.push(sm);
+        return sm;
+      };
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(one) : one(mesh.material);
+    });
+  }
+
   private layout(): void {
     if (!this.templates) return;
+    for (const m of this.shadedMats) m.dispose();
+    this.shadedMats.length = 0;
     for (const c of [...this.group.children]) if (c !== this.clouds?.sheet) this.group.remove(c);
     this.lights.length = 0;
     const spots: THREE.Vector4[] = [];
@@ -333,6 +416,7 @@ export class ArenaSet {
       const ob = t.clone();
       ob.position.set(p.x, 0, p.z);
       if (p.face) ob.rotation.y = Math.atan2(-(p.face.x - p.x), -(p.face.z - p.z));
+      this.shade(ob, this.sunAt(p.x, p.z));
       this.group.add(ob);
       if (p.light) {
         const l = new THREE.PointLight(this.cfg.propLight.color, this.cfg.propLight.intensity, 18, 2);

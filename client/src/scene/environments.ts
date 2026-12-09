@@ -11,7 +11,7 @@
 //           mats (arenaSet.ts).
 //   boros: the Boros Legion's training fortress, built and lit in Blender (arenas/boros): a courtyard of sandstone
 //           flagstones round a raised dais (a red band with gold shields, a gilded compass star, the Legion's sunburst and
-//           fist), sandy drill yards in the corners, the noon sun overhead and a few clouds' shadows drifting over the
+//           fist), sandy drill yards in the corners, the low afternoon sun over the right-hand wall (its crenellated shadow across that side) and a few clouds' shadows drifting over the
 //           field; mats are sparring rings inlaid in gold with a chalk line inside; winged knights,
 //           braziers, banners, weapon racks, dummies and targets round the mats (arenaSet.ts).
 //   shoals: shallow turquoise sea; mats are sandbars with water lapping and foaming at their shores, the sea
@@ -737,7 +737,8 @@ const SELESNYA_MAIN = /* glsl */ `
  * drill lines are: the stone a touch dimmer so the cards read, a gold line inlaid round the edge with a ring at each
  * corner, a chalk line inside it, scuffed. Lit by the lightmap rendered with the floor and the braziers' pools
  * (uSpots kind 2). A lost player's ring is scorched: a front of fire runs across it, leaving the stone blackened and
- * the gold tarnished, embers glowing in the cracks and dying away. The noon sun warms it all; the clouds' shadows drift
+ * the gold tarnished, embers glowing in the cracks and dying away. The low afternoon sun warms it all, a haze glowing
+ * on its side; the clouds' shadows drift
  * over it from above (clouds.ts). The courtyard falls into shadow toward the walls.
  */
 const BOROS_MAIN = /* glsl */ `
@@ -746,7 +747,7 @@ const BOROS_MAIN = /* glsl */ `
   // where the floor's gold is (arenas/boros render.py gold), to shade it as metal
   uniform sampler2D uGold;
   uniform float uHasGold;
-  // gold as metal under the noon sun, shaded the way real-time renderers shade metal (GGX microfacets, Schlick fresnel):
+  // gold as metal under the afternoon sun, shaded the way real-time renderers shade metal (GGX microfacets, Schlick fresnel):
   // F0 its reflectance (gold's colour, worn a little by the render's own shading), wear 0..1 roughening it, tilt how an
   // edge falls away. The surface is smooth (only a broad, gentle unevenness: nothing finer than the screen can show); it
   // mirrors the sky, blurred by its roughness (bright sky overhead, the warmer walls toward the horizon), and the sun
@@ -755,8 +756,8 @@ const BOROS_MAIN = /* glsl */ `
     vec2 wob = vec2(noise(p * 0.9) - 0.5, noise(p * 0.9 + 9.0) - 0.5) * 0.05;
     vec3 N = normalize(vec3(tilt.x + wob.x, 1.0, tilt.y + wob.y));
     vec3 V = normalize(cameraPosition - vWorld);
-    // the noon sun: high, a little from the far left (fortress.py SUN_FROM)
-    vec3 L = normalize(vec3(-0.25, 1.0, -0.18));
+    // the afternoon sun: low over the right-hand wall, a little toward the gatehouse (fortress.py SUN_FROM)
+    vec3 L = normalize(vec3(0.908, 0.292, -0.296));
     vec3 H = normalize(L + V);
     float nl = max(dot(N, L), 0.0), nv = max(dot(N, V), 1e-3), nh = max(dot(N, H), 0.0), vh = max(dot(V, H), 0.0);
     float rough = mix(0.3, 0.52, wear);
@@ -782,8 +783,9 @@ const BOROS_MAIN = /* glsl */ `
     vec3 col = vec3(0.06, 0.045, 0.03) * (0.75 + 0.5 * fbm(p * 0.07));
     if (uHasFloor > 0.5) {
       vec3 f = texture2D(uFloor, clamp(fuv, 0.0, 1.0)).rgb;
-      // full strength: a sunny courtyard (the other arenas ease their floors off; this one wants all its light)
-      f = f * 1.08;
+      // full strength: a sunny courtyard (the other arenas ease their floors off; this one wants all its light, and the
+      // render is lit as brightly as it should look: the sunlit stone two and a half times the shade, as in sun)
+      f = f * 0.98;
       col = mix(col, f, inside);
       // the gold, shaded as metal: its own colour (the render's wear and shading kept in its brightness), its edges
       // found from the mask's slope
@@ -871,8 +873,12 @@ const BOROS_MAIN = /* glsl */ `
       out_ += vec3(1.0, 0.38, 0.06) * flame * flick * 1.5 + vec3(1.0, 0.75, 0.4) * smoothstep(0.012, 0.0, abs(front - n)) * flick * 0.8 * step(lost, 0.995);
       col = out_;
     }
-    // the noon sun: the stone warm and bright (the clouds' shadows are laid over it all from above: clouds.ts)
-    col *= vec3(1.22, 1.1, 0.9);
+    // the afternoon sun: the stone warm and golden (the clouds' shadows are laid over it all from above: clouds.ts)
+    col *= vec3(1.2, 1.06, 0.86);
+    // and the air toward it glowing, a warm haze rising on the sun's side of the courtyard (over the right wall, a
+    // little toward the gatehouse), lighting even the shade there, as in the concept art
+    float toSun = dot(p - uCircle.xy, vec2(0.95, -0.31));
+    col += vec3(1.0, 0.66, 0.34) * 0.07 * smoothstep(10.0, 60.0, toSun) * (0.85 + 0.15 * noise(p * 0.05 + uTime * 0.02));
     // the tone curve: only the brightest highlights rolled off, so the sunlit stone stays bright but the cards still
     // read brightest
     float lum = dot(col, vec3(0.299, 0.587, 0.114));

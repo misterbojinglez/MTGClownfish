@@ -1,7 +1,8 @@
 """The fortress round the courtyard: crenellated curtain walls with arches through the side walls, square towers at
 the corners, the gatehouse at the far end with its two towers and barred doors, a low parapet at the near end, and
-red banners hung from the walls. The sun stands at noon, almost straight overhead: everything throws only a short
-shadow at its foot, a little toward the near right, and the walls keep just a thin strip of shade along their feet.
+red banners hung from the walls. The sun is low, late in the day (as in the concept art), standing over the right-hand
+wall a little toward the gatehouse: the right wall and its towers throw a long crenellated shadow across that side
+of the courtyard, the left wall's face is in full sun, and everything casts a long shadow toward the near left.
 In the floor render the walls are hidden from the camera: only their light and shadow reach the game (as the
 basilica's do). The lookdev's wide view shows them. The clouds passing over are the game's (the boros floor shader
 in client/src/scene/environments.ts), drifting across the floor this sun lights."""
@@ -27,9 +28,11 @@ GATE_TOWER_X = 9.0
 GATE_TOWER = (9.0, 9.0, 22.0)
 CORNER_TOWER = (11.0, 11.0, 19.0)
 
-# the sun: where it shines from (noon, high overhead; about 17 degrees off straight up, to the far left, so things keep
-# a short shadow and the paving its relief, and the floor's gold doesn't mirror the sun straight into the camera)
-SUN_FROM = Vector((-25.0, 18.0, 100.0))
+# the sun: where it shines from (late afternoon, 17 degrees up, over the right wall and a little toward the gatehouse,
+# so the right wall's shadow, merlons and all, reaches some 40 to 48 across the courtyard: over the right-hand ends of
+# the rings, about the right third of the game's view, as in the concept art; client/src/scene/stage.ts, arenaSet.ts's
+# beams and the boros floor shader use the same direction)
+SUN_FROM = Vector((95.0, 31.0, 30.6))
 
 
 def materials():
@@ -192,12 +195,13 @@ def build(M=None, show_to_camera=True):
     return obs
 
 
-def sun(strength=2.3):
-    """The noon sun, nearly overhead, a warm white."""
+def sun(strength=10.0):
+    """The low afternoon sun, golden. (Low, it lights the floor at a slant: stronger, to light the stone as brightly.)"""
     ld = bpy.data.lights.new('Sun', 'SUN')
     ld.energy = strength
-    ld.color = (1.0, 0.9, 0.74)
-    ld.angle = math.radians(1.0)
+    ld.color = (1.0, 0.8, 0.55)
+    # a little soft at the far end of a long shadow, as a real sun's are
+    ld.angle = math.radians(1.6)
     ob = bpy.data.objects.new('Sun', ld)
     bpy.context.scene.collection.objects.link(ob)
     ob.location = CENTRE + SUN_FROM
@@ -205,8 +209,9 @@ def sun(strength=2.3):
     return ob
 
 
-def sky(strength=0.32):
-    """Open sky: a pale blue over everything, so the shade under the walls is cool and still readable."""
+def sky(strength=0.3):
+    """Open sky: a pale blue over everything, so the shade under the walls is cool and still readable (the sunlit walls
+    bounce their own warm light into it too)."""
     w = bpy.data.worlds.new('Sky')
     bpy.context.scene.world = w
     w.use_nodes = True

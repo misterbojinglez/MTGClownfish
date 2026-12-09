@@ -398,13 +398,18 @@ export class Stage {
     this.orzhov.setActive(id === 'orzhov');
     this.selesnya.setActive(id === 'selesnya');
     this.boros.setActive(id === 'boros');
-    // the sun: overhead at noon in the fortress (as its floor was rendered), so the props' shadows fall short at
-    // their feet; everywhere else from the left and behind you, as it always was
-    if (id === 'boros') this.keyLight.position.set(-3, 50, 3);
-    else this.keyLight.position.set(-14, 40, 22);
-    // a sunny day is brighter than any hall: a stronger sun on the cards and props, and the whole frame exposed up
-    this.keyLight.intensity = id === 'boros' ? 2.7 : 2.1;
-    this.renderer.toneMappingExposure = id === 'boros' ? 1.22 : 1.05;
+    // the sun: in the fortress low in the afternoon over the right-hand wall, a little toward the gatehouse (as its
+    // floor was rendered: arenas/boros/fortress.py SUN_FROM), golden, so the props throw long shadows toward the near
+    // left as the walls do; everywhere else from the left and behind you, as it always was
+    if (id === 'boros') {
+      this.keyLight.position.set(95, 30.6, -31).setLength(60);
+      this.keyLight.color.set('#ffcf98');
+    } else {
+      this.keyLight.position.set(-14, 40, 22);
+      this.keyLight.color.set('#ffe6c4');
+    }
+    this.keyLight.intensity = id === 'boros' ? 2.9 : 2.1;
+    this.renderer.toneMappingExposure = id === 'boros' ? 1.12 : 1.05;
     const bf = blenderFloor(id);
     this.useFloorTexture(bf ? bf.src : '/table-floor.jpg');
     if (bf) this.useLightmap(bf.light);
@@ -422,10 +427,10 @@ export class Stage {
       this.hemiLight.groundColor.set('#3a2a18');
       this.hemiLight.intensity = 0.6;
     } else if (id === 'boros') {
-      // an open courtyard at noon: bright sky over the cards, sun-baked sandstone below
-      this.hemiLight.color.set('#fff4e0');
-      this.hemiLight.groundColor.set('#7a5a2c');
-      this.hemiLight.intensity = 0.95;
+      // an open courtyard late in the day: a pale sky over the cards (the shade's light), sun-baked sandstone below
+      this.hemiLight.color.set('#e2e4ea');
+      this.hemiLight.groundColor.set('#8a6234');
+      this.hemiLight.intensity = 0.8;
     } else if (id === 'selesnya') {
       // a forest clearing: sunlit leaves above, moss and earth below
       this.hemiLight.color.set('#fff0cc');
