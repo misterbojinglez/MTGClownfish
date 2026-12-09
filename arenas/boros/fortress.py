@@ -1,12 +1,10 @@
 """The fortress round the courtyard: crenellated curtain walls with arches through the side walls, square towers at
 the corners, the gatehouse at the far end with its two towers and barred doors, a low parapet at the near end, and
-red banners hung from the walls. The afternoon sun comes low from the far left over the battlements: the left wall's
-merlons lay a toothed shadow along that side, light falls through the arches in long pools, and the far towers'
-shadows stretch across the yard. In the floor render the walls are hidden from the camera: only their light and
-shadow reach the game (as the basilica's do). The lookdev's wide view shows them.
-
-The arches and the gaps between the left wall's merlons are the game's light shafts (client/src/scene/arenaSet.ts,
-borosApertures): change one (ARCH_YS, MERLON, the side merlons' span, SUN_FROM), change both."""
+red banners hung from the walls. The sun stands at noon, almost straight overhead: everything throws only a short
+shadow at its foot, a little toward the near right, and the walls keep just a thin strip of shade along their feet.
+In the floor render the walls are hidden from the camera: only their light and shadow reach the game (as the
+basilica's do). The lookdev's wide view shows them. The clouds passing over are the game's (the boros floor shader
+in client/src/scene/environments.ts), drifting across the floor this sun lights."""
 import math
 
 import bmesh
@@ -29,8 +27,9 @@ GATE_TOWER_X = 9.0
 GATE_TOWER = (9.0, 9.0, 22.0)
 CORNER_TOWER = (11.0, 11.0, 19.0)
 
-# the sun: where it shines from (far left, low), and the way its light travels
-SUN_FROM = Vector((-110.0, 60.0, 45.0))
+# the sun: where it shines from (noon, high overhead; about 17 degrees off straight up, to the far left, so things keep
+# a short shadow and the paving its relief, and the floor's gold doesn't mirror the sun straight into the camera)
+SUN_FROM = Vector((-25.0, 18.0, 100.0))
 
 
 def materials():
@@ -193,8 +192,8 @@ def build(M=None, show_to_camera=True):
     return obs
 
 
-def sun(strength=4.2):
-    """The afternoon sun, low from the far left, a warm white."""
+def sun(strength=2.3):
+    """The noon sun, nearly overhead, a warm white."""
     ld = bpy.data.lights.new('Sun', 'SUN')
     ld.energy = strength
     ld.color = (1.0, 0.9, 0.74)

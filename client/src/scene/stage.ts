@@ -398,6 +398,10 @@ export class Stage {
     this.orzhov.setActive(id === 'orzhov');
     this.selesnya.setActive(id === 'selesnya');
     this.boros.setActive(id === 'boros');
+    // the sun: overhead at noon in the fortress (as its floor was rendered), so the props' shadows fall short at
+    // their feet; everywhere else from the left and behind you, as it always was
+    if (id === 'boros') this.keyLight.position.set(-3, 50, 3);
+    else this.keyLight.position.set(-14, 40, 22);
     const bf = blenderFloor(id);
     this.useFloorTexture(bf ? bf.src : '/table-floor.jpg');
     if (bf) this.useLightmap(bf.light);
@@ -414,10 +418,10 @@ export class Stage {
       this.hemiLight.groundColor.set('#3a2a18');
       this.hemiLight.intensity = 0.6;
     } else if (id === 'boros') {
-      // an open courtyard in the afternoon: warm sky over the cards, sun-baked sandstone below
-      this.hemiLight.color.set('#fff0d8');
-      this.hemiLight.groundColor.set('#4a3418');
-      this.hemiLight.intensity = 0.6;
+      // an open courtyard at noon: bright sky over the cards, sun-baked sandstone below
+      this.hemiLight.color.set('#fff2dc');
+      this.hemiLight.groundColor.set('#5a4020');
+      this.hemiLight.intensity = 0.65;
     } else if (id === 'selesnya') {
       // a forest clearing: sunlit leaves above, moss and earth below
       this.hemiLight.color.set('#fff0cc');

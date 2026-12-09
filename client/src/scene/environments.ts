@@ -11,8 +11,8 @@
 //           mats (arenaSet.ts).
 //   boros: the Boros Legion's training fortress, built and lit in Blender (arenas/boros): a courtyard of sandstone
 //           flagstones round a raised dais (a red band with gold shields, a gilded compass star, the Legion's sunburst and
-//           fist), sandy drill yards in the corners, the afternoon sun low over the battlements with dust in the light
-//           through the arches; mats are sparring rings inlaid in gold with a chalk line inside; winged knights,
+//           fist), sandy drill yards in the corners, the noon sun overhead and a few clouds' shadows drifting over the
+//           field; mats are sparring rings inlaid in gold with a chalk line inside; winged knights,
 //           braziers, banners, weapon racks, dummies and targets round the mats (arenaSet.ts).
 //   shoals: shallow turquoise sea; mats are sandbars with water lapping and foaming at their shores, the sea
 //           rippling, glinting and throwing caustics on the sand beneath; rock formations, seagrass beds and fish
@@ -737,11 +737,20 @@ const SELESNYA_MAIN = /* glsl */ `
  * drill lines are: the stone a touch dimmer so the cards read, a gold line inlaid round the edge with a ring at each
  * corner, a chalk line inside it, scuffed. Lit by the lightmap rendered with the floor and the braziers' pools
  * (uSpots kind 2). A lost player's ring is scorched: a front of fire runs across it, leaving the stone blackened and
- * the gold tarnished, embers glowing in the cracks and dying away. The courtyard falls into shadow toward the walls.
+ * the gold tarnished, embers glowing in the cracks and dying away. Over it all the shadows of a few clouds drift slowly
+ * across the field under the noon sun. The courtyard falls into shadow toward the walls.
  */
 const BOROS_MAIN = /* glsl */ `
   uniform sampler2D uFloorLight;
   uniform float uHasLight;
+  // a few clouds passing over on the wind (0 clear .. 1 in a cloud's shadow): big soft shapes, ragged at their edges,
+  // a third or so of the field under one at a time, each taking the best part of a minute to cross the table
+  float cloudShade(vec2 p) {
+    vec2 wind = vec2(1.1, 0.45) * uTime;
+    vec2 q = p + wind;
+    float body = noise(q * 0.034) * 0.62 + noise(q * 0.075 + 3.7) * 0.26 + noise(q * 0.18 - wind * 0.08) * 0.12;
+    return smoothstep(0.47, 0.63, body);
+  }
   void main() {
     vec2 p = vWorld.xz;
     holes(p);
@@ -819,6 +828,10 @@ const BOROS_MAIN = /* glsl */ `
       out_ += vec3(1.0, 0.38, 0.06) * flame * flick * 1.5 + vec3(1.0, 0.75, 0.4) * smoothstep(0.012, 0.0, abs(front - n)) * flick * 0.8 * step(lost, 0.995);
       col = out_;
     }
+    // a cloud's shadow passing over: the sunlit stone dimmed and a little cooler, lit by the sky alone
+    float cloud = cloudShade(p);
+    col *= 1.0 - 0.3 * cloud;
+    col = mix(col, col * vec3(0.92, 0.96, 1.06), cloud * 0.6);
     // the tone curve: the pale stone's highlights rolled off so the cards stay brightest, the shade kept readable
     float lum = dot(col, vec3(0.299, 0.587, 0.114));
     float knee = 0.45;

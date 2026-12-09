@@ -188,8 +188,9 @@ def materials():
         'grout': kit.plain('Grout', (0.16, 0.13, 0.1), rough=0.9, noise_amt=0.3),
         'sand': sand('Sand'),
         'chalk': chalk('Chalk'),
-        'gold': kit.metal('Gold', (0.95, 0.64, 0.24), rough=0.3),
-        'gold_dark': kit.metal('GoldAged', (0.6, 0.4, 0.14), rough=0.42),
+        # satin rather than polished: under the noon sun polished gold mirrors it straight up into the camera
+        'gold': kit.metal('Gold', (0.78, 0.52, 0.19), rough=0.56),
+        'gold_dark': kit.metal('GoldAged', (0.52, 0.34, 0.12), rough=0.6),
     }
 
 

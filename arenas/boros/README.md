@@ -9,7 +9,7 @@ meshes, runes, the camera) and `arenas/propkit.py`; the yards' dry grass and peb
 | File | What it is |
 |---|---|
 | `floor.py` | the courtyard's flagstones, the sand yards, gold drill lines, chalk squares, the red runners, and the dais: curb, red band with gold shields, runes, gear roundels, compass star, sunburst and fist |
-| `fortress.py` | the walls, towers, gatehouse, arches (`ARCH_YS`) and banners, the afternoon sun (`SUN_FROM`) and the sky: only their light and shadow reach the floor render |
+| `fortress.py` | the walls, towers, gatehouse, arches and banners, the noon sun (`SUN_FROM`, high overhead) and the sky: only their light and shadow reach the floor render |
 | `props.py` | winged knight statue, brazier, weapon rack, dummy, target, barrels, crates, banner (one object per material) |
 | `render.py` | `floor`, `light` (the lightmap), `crop X Y SIZE`, `lookdev`, and `props` (every prop side by side) |
 | `lookdev.py` | the courtyard from the game's camera (duel, four players) and a wide view (the chooser's thumbnail) |
@@ -29,10 +29,11 @@ python3 finish.py <repo>/arenas/boros/web/web.json --source <repo>/arenas/boros/
 # web/web_out/props.glb -> client/public/arena/boros/props.glb
 ```
 
-The game side: the `BOROS` config in `client/src/scene/arenaSet.ts` (placements, which `lookdev.py` mirrors; the
-left wall's arches and the gaps between its merlons as light shafts, with dust in them) and the `boros` floor shader in
-`client/src/scene/environments.ts` (the sparring rings and a lost player's scorched ring). If `ARCH_YS`, `MERLON` or `SUN_FROM`
-change in `fortress.py`, change `borosApertures()` to match.
+The game side: the `BOROS` config in `client/src/scene/arenaSet.ts` (placements, which `lookdev.py` mirrors; no light
+shafts, the sun being overhead) and the `boros` floor shader in `client/src/scene/environments.ts` (the sparring rings, a
+lost player's scorched ring, and the clouds' shadows drifting over the field). The stage puts its key light overhead
+in this arena too (`Stage.setEnvironment`), so the props' shadows agree with the floor's. If the sun moves in
+`fortress.py`, move that key light to match.
 
 Coordinates as the other arenas: Blender is Z-up, the game Y-up; game (x, y, z) is Blender (x, -z, y). The dais's
 centre is the table circle's, game (0, 0, -2.35). Anything of the fortress standing inside the floor render's area
