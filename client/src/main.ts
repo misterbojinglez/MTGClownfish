@@ -36,6 +36,7 @@ table.stackAt = (itemId) => hud.stackAnchor(itemId);
 table.poolAt = (pid, color) => hud.poolPip(pid, color);
 table.onManaPooled = (pid, color) => hud.poolGlow(pid, color);
 hud.onStackHover = (itemId) => table.focusStack(itemId);
+hud.onStackDrawn = () => table.refreshTethers();
 const director = new CameraDirector(stage);
 table.onOpponentCast = (card, who) => hud.revealCast(card, `${who} casts ${card.name}`, 2200);
 table.onPlayerHit = (pid, amount) => hud.hitPlate(pid, amount);

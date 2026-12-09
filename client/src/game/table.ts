@@ -332,6 +332,9 @@ export class Table {
       if (obj.state.zone !== 'Stack') this.spotlit.delete(id);
       if (this.spotlightFor(obj, state)) tasks.push(this.commanderCast(obj, zoneChanged ? before.zone : 'Stack', target));
       else if (zoneChanged && obj.state.zone === 'Stack') tasks.push(this.fly(obj, before.zone, obj.state.zone, target).then(() => this.tuckIntoStack(obj)));
+      // on the stack without being seen to leave anywhere in sight (an opponent's spell from their hand, a copy of
+      // a spell, one cast from a library's hidden top): straight into the Stack panel, never left out on the table
+      else if (obj.state.zone === 'Stack' && !this.tucked.has(id) && !this.flying.has(id)) this.intoStackPanel(obj, target);
       else if (zoneChanged) tasks.push(this.fly(obj, before.zone, obj.state.zone, target));
       else if (fromLibrary.has(id)) tasks.push(this.fly(obj, 'Library' as ZoneName, obj.state.zone, target));
       else if (!this.flying.has(id)) this.settle(obj, target, before ? 0.28 : 0);
@@ -654,6 +657,19 @@ export class Table {
         if (obj.state.zone === 'Stack') obj.root.visible = false;
       },
     });
+  }
+
+  /**
+   * A spell that arrived on the stack unseen goes into the Stack panel at once: hidden at the Stack's spot (low on
+   * the right, by the panel), so when it leaves the stack it comes out from there, as a tucked one does.
+   */
+  private intoStackPanel(obj: CardObject, p: Placement): void {
+    gsap.killTweensOf(obj.root.scale);
+    this.settle(obj, p, 0);
+    this.tucked.add(obj.id);
+    // shrunk as well as hidden, as a tucked one is, so it's never picked by the pointer
+    obj.root.scale.setScalar(0.01);
+    obj.root.visible = false;
   }
 
   /** Tween a card to its placement within its current space (reflow, tap, hover). */
@@ -1959,6 +1975,11 @@ export class Table {
     if (moved) this.arrows.set(this.arrowSpecs);
   }
 
+  /** The Stack panel was drawn again: tethers start at its cards, so they're worked out afresh. */
+  refreshTethers(): void {
+    this.refreshArrows();
+  }
+
   private refreshArrows(): void {
     const s = this.state;
     if (!s) return;
@@ -1975,12 +1996,12 @@ export class Table {
       }
     }
     // what a spell or ability on the Stack targets: the one hovered in the panel, else the next to resolve.
-    // The tether starts at its card in the Stack panel (what you're looking at; a spell's own card has
-    // tucked away into it), or at its source when the panel isn't showing
+    // The tether starts only at its card in the Stack panel (or the panel's tab, tucked aside), where every spell
+    // and ability is shown: never at the spell's own card or the permanent an ability came from. Until the panel
+    // shows the item (it's drawn once the update has played) there's no tether; the panel asks for it then
     const item = s.stack.find((x) => x.id === this.stackFocus) ?? s.stack[0];
     if (item) {
-      const fromPanel = this.stackArrowEnd(item.id);
-      const from = fromPanel ?? (item.source != null ? this.layoutWorld(item.source) : null);
+      const from = this.stackArrowEnd(item.id);
       // the design's target links: blue for a spell, violet for an ability or trigger
       const ability = !!item.ability || !!item.trigger;
       for (const t of item.targets) {
@@ -1996,7 +2017,7 @@ export class Table {
             color: ability ? '#b07aff' : '#4ea8ff',
             mark: ability ? 'sigil-violet' : 'sigil-blue',
             player: t?.card == null ? t?.player ?? undefined : undefined,
-            // pinned to the item even before the panel shows it: the tether moves onto its card once it does
+            // pinned to its card in the panel, which can move (the panel rides up, a card lifts on hover)
             fromItem: item.id,
             toItem,
           });

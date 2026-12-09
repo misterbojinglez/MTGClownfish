@@ -1207,6 +1207,7 @@ export class Hud {
       tab.append(h('span', 'stack-tab-arrow', '‹'), h('span', 'stack-title', 'The Stack'), h('span', 'stack-count', String(items.length)));
       tab.onclick = () => this.toggleStack();
       this.stackPanel.append(tab);
+      this.onStackDrawn?.();
       return;
     }
     const head = h('div', 'stack-head');
@@ -1281,18 +1282,25 @@ export class Hud {
     showCaption(0);
     this.stackPanel.append(head, row, caption);
     this.placeStack();
+    this.onStackDrawn?.();
   }
 
   /** Told which Stack item the pointer is over (null when it leaves), so the table can show its targets. */
   onStackHover: ((itemId: number | null) => void) | null = null;
+  /** Told when the Stack panel has been drawn again, so the tethers that start at its cards can be redrawn. */
+  onStackDrawn: (() => void) | null = null;
 
   /**
    * Where a Stack item is on screen, for the tethers to what it targets: the left edge of its card in the
-   * panel, or the tab's when the panel is tucked aside. Null when it isn't shown.
+   * panel, the tab's when the panel is tucked aside, or the "+N" past the cards shown for one further down.
+   * Null when it isn't shown (the panel not yet drawn with it).
    */
   stackAnchor(itemId: number): { x: number; y: number } | null {
     if (!this.stackPanel.classList.contains('show')) return null;
-    const el = this.stackPanel.querySelector<HTMLElement>(`.stack-card[data-item="${itemId}"]`) ?? this.stackPanel.querySelector<HTMLElement>('.stack-tab');
+    const listed = (this.stackLast.state?.stack ?? []).some((it) => it.id === itemId);
+    const el = this.stackPanel.querySelector<HTMLElement>(`.stack-card[data-item="${itemId}"]`)
+      ?? this.stackPanel.querySelector<HTMLElement>('.stack-tab')
+      ?? (listed ? this.stackPanel.querySelector<HTMLElement>('.stack-more') : null);
     if (!el) return null;
     const r = el.getBoundingClientRect();
     if (r.width <= 0) return null;
