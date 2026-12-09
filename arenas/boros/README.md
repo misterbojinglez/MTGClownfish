@@ -31,7 +31,8 @@ python3 finish.py <repo>/arenas/boros/web/web.json --source <repo>/arenas/boros/
 
 The game side: the `BOROS` config in `client/src/scene/arenaSet.ts` (placements, which `lookdev.py` mirrors; no light
 shafts, the sun being overhead) and the `boros` floor shader in `client/src/scene/environments.ts` (the sparring rings, a
-lost player's scorched ring, the sun's warmth and the shadows of the clouds `BOROS.clouds` moves over the field, which also dim the key light on the cards and props as they pass over the table). The stage puts its key light overhead
+lost player's scorched ring and the noon sun's warmth) and `client/src/scene/clouds.ts` (the clouds' shadows drifting over
+the floor and the cards on it, `BOROS.clouds`: the Meadow's clouds, brought back). The stage puts its key light overhead
 in this arena too (`Stage.setEnvironment`), so the props' shadows agree with the floor's. If the sun moves in
 `fortress.py`, move that key light to match.
 

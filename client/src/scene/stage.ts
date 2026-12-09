@@ -420,8 +420,8 @@ export class Stage {
     } else if (id === 'boros') {
       // an open courtyard at noon: bright sky over the cards, sun-baked sandstone below
       this.hemiLight.color.set('#fff2dc');
-      this.hemiLight.groundColor.set('#5a4020');
-      this.hemiLight.intensity = 0.65;
+      this.hemiLight.groundColor.set('#6a4c24');
+      this.hemiLight.intensity = 0.72;
     } else if (id === 'selesnya') {
       // a forest clearing: sunlit leaves above, moss and earth below
       this.hemiLight.color.set('#fff0cc');
@@ -434,14 +434,6 @@ export class Stage {
     }
     this.renderer.shadowMap.needsUpdate = true;
     this.wake();
-  }
-
-  /**
-   * How much of the sun a cloud is taking off the table right now (0 none .. 1 all): the key light, which lights the
-   * cards and props, dims with it, so they darken as a cloud's shadow passes over them as the floor does.
-   */
-  setSunShade(k: number): void {
-    this.keyLight.intensity = 2.1 * (1 - 0.5 * Math.max(0, Math.min(1, k)));
   }
 
   /** The floor shader's uniforms, for what lives on it (ShoalsLife, the Blender arenas' sets). */
@@ -861,9 +853,6 @@ export class Stage {
         // the environments' life (envLife.ts): its places on the ground, the shoals' rocks and fish
         uSpots: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
         uSpotCount: { value: 0 },
-        // clouds passing over (the Boros fortress): each one's centre on the table (x, z), its radius and a seed
-        uClouds: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
-        uCloudCount: { value: 0 },
         uRocks: { value: Array.from({ length: 12 }, () => new THREE.Vector4()) },
         uRockCount: { value: 0 },
         uFish: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) },
