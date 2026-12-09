@@ -746,25 +746,33 @@ const BOROS_MAIN = /* glsl */ `
   // where the floor's gold is (arenas/boros render.py gold), to shade it as metal
   uniform sampler2D uGold;
   uniform float uHasGold;
-  // gold as metal under the noon sun: a hammered surface (little dents), bevelled edges (tilt: which way the surface
-  // falls away at an edge), the sky's light in it where it faces up, the sun's glint where it catches the eye
-  vec3 metal(vec3 base, vec2 p, vec2 tilt) {
-    vec2 dent = vec2(noise(p * 13.0) - 0.5, noise(p * 13.0 + 17.0) - 0.5) * 0.32 + vec2(noise(p * 41.0) - 0.5, noise(p * 41.0 + 5.0) - 0.5) * 0.14;
-    vec3 N = normalize(vec3(tilt.x + dent.x, 1.0, tilt.y + dent.y));
+  // gold as metal under the noon sun, shaded the way real-time renderers shade metal (GGX microfacets, Schlick fresnel):
+  // F0 its reflectance (gold's colour, worn a little by the render's own shading), wear 0..1 roughening it, tilt how an
+  // edge falls away. The surface is smooth (only a broad, gentle unevenness: nothing finer than the screen can show); it
+  // mirrors the sky, blurred by its roughness (bright sky overhead, the warmer walls toward the horizon), and the sun
+  // gives it a soft highlight where its reflection meets the eye
+  vec3 metal(vec3 F0, vec2 p, vec2 tilt, float wear) {
+    vec2 wob = vec2(noise(p * 0.9) - 0.5, noise(p * 0.9 + 9.0) - 0.5) * 0.05;
+    vec3 N = normalize(vec3(tilt.x + wob.x, 1.0, tilt.y + wob.y));
     vec3 V = normalize(cameraPosition - vWorld);
     // the noon sun: high, a little from the far left (fortress.py SUN_FROM)
     vec3 L = normalize(vec3(-0.25, 1.0, -0.18));
-    float nh = max(dot(N, normalize(L + V)), 0.0);
-    float spec = pow(nh, 160.0) * 1.1 + pow(nh, 24.0) * 0.12;
-    // what each facet mirrors: the bright sky straight up, the darker walls and horizon as it tilts away, so the
-    // hammered surface and the bevels break into light and dark as metal does (the camera looks down from high up,
-    // so almost everything mirrors the upper sky: the ramp sits high)
+    vec3 H = normalize(L + V);
+    float nl = max(dot(N, L), 0.0), nv = max(dot(N, V), 1e-3), nh = max(dot(N, H), 0.0), vh = max(dot(V, H), 0.0);
+    float rough = mix(0.3, 0.52, wear);
+    float a2 = rough * rough * rough * rough;
+    float dd = nh * nh * (a2 - 1.0) + 1.0;
+    float D = a2 / (3.14159 * dd * dd);
+    float k = (rough + 1.0) * (rough + 1.0) / 8.0;
+    float G = (nl / (nl * (1.0 - k) + k)) * (nv / (nv * (1.0 - k) + k));
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - vh, 5.0);
+    vec3 sun = D * G * F / (4.0 * nl * nv + 1e-4) * nl * vec3(1.0, 0.93, 0.8) * 1.4;
     vec3 R = reflect(-V, N);
-    float up = smoothstep(0.62, 1.0, R.y);
-    vec3 mirrored = mix(vec3(0.34, 0.2, 0.06), vec3(0.8, 0.57, 0.22), up);
-    // base carries the render's wear and shading (its brightness about 1); the scene warms and brightens everything
-    // after this, so the gold is pitched a little low here
-    return base * mirrored * 0.78 + vec3(1.0, 0.86, 0.55) * spec * 0.7;
+    // (the scene warms and exposes everything up after this, so the sky is pitched low here: gold stays a deep,
+    // saturated gold, darker than the pale stone round it, as real gold inlay is)
+    vec3 sky = mix(vec3(0.3, 0.24, 0.17), vec3(0.46, 0.48, 0.52), smoothstep(-0.05, 0.85, R.y)) * (1.0 - 0.35 * rough);
+    vec3 Fe = F0 + (1.0 - F0) * pow(1.0 - nv, 5.0);
+    return sky * Fe + sun;
   }
   void main() {
     vec2 p = vWorld.xz;
@@ -782,12 +790,15 @@ const BOROS_MAIN = /* glsl */ `
       if (uHasGold > 0.5) {
         float g = texture2D(uGold, clamp(fuv, 0.0, 1.0)).r * inside;
         if (g > 0.01) {
-          vec2 tx = vec2(1.5 / 2048.0, 0.0), ty = vec2(0.0, 1.5 / 1836.0);
+          // the edges' slope, read over a few texels so the bevel is soft rather than a stair-stepped line
+          vec2 tx = vec2(3.0 / 2048.0, 0.0), ty = vec2(0.0, 3.0 / 1836.0);
           float gx = texture2D(uGold, fuv + tx).r - texture2D(uGold, fuv - tx).r;
           float gv = texture2D(uGold, fuv + ty).r - texture2D(uGold, fuv - ty).r;
           float lum = dot(f, vec3(0.299, 0.587, 0.114));
-          vec3 base = vec3(1.0) * (0.55 + 0.7 * lum);
-          col = mix(col, metal(base, p, vec2(-gx, gv) * 0.7), g);
+          // gold's reflectance, a touch lower where the render shaded it darker (the aged gold, worn hollows)
+          vec3 F0 = vec3(1.0, 0.71, 0.29) * clamp(0.6 + 0.65 * lum, 0.55, 1.05);
+          float wear = smoothstep(0.35, 0.75, noise(p * 0.35)) * 0.7;
+          col = mix(col, metal(F0, p, vec2(-gx, gv) * 0.35, wear), g);
         }
       }
     }
@@ -825,8 +836,8 @@ const BOROS_MAIN = /* glsl */ `
       // the gold as metal, like the floor's: each edge of the line bevelled (falling away across it, outward and inward)
       float across = sd + 0.36;
       vec2 out2 = normalize(vec2(sdBox(p + vec2(0.02, 0.0), b) - sdBox(p - vec2(0.02, 0.0), b), sdBox(p + vec2(0.0, 0.02), b) - sdBox(p - vec2(0.0, 0.02), b)) + 1e-5);
-      vec2 tilt = out2 * clamp(across / 0.1, -1.0, 1.0) * smoothstep(0.03, 0.09, abs(across)) * 0.8;
-      vec3 gold = metal(vec3(0.85 + 0.25 * noise(p * 4.0)) * (0.6 + 0.4 * lit), p, tilt);
+      vec2 tilt = out2 * clamp(across / 0.1, -1.0, 1.0) * smoothstep(0.03, 0.09, abs(across)) * 0.35;
+      vec3 gold = metal(vec3(1.0, 0.71, 0.29) * (0.7 + 0.3 * lit), p, tilt, smoothstep(0.35, 0.75, noise(p * 0.35)) * 0.7);
       // the chalk line inside, scuffed through in places
       float chalk = smoothstep(0.075, 0.035, abs(sd + 1.0)) * smoothstep(0.32, 0.6, noise(p * 1.3 + float(i) * 7.0) * 0.75 + noise(p * 6.0) * 0.25);
       vec3 white = vec3(0.78, 0.76, 0.7) * lit * 0.62;
