@@ -24,3 +24,5 @@ node scripts/smoke-test.mjs commander 4      # optional: plays a whole game head
 ```
 
 Card images come from Scryfall. Rules, cards and AI come from [Forge](https://github.com/Card-Forge/forge) (GPL-3.0).
+
+This project is NOT affiliated in any way with Wizards of the Coast
