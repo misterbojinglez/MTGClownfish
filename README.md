@@ -1,7 +1,7 @@
 # MTGClownfish
 
-A Magic: The Gathering table with an Arena-style 3D client and Forge AI opponents: 1v1 or 4-player Commander
-against the AI, or online with friends through a relay. Ships as a desktop app (Electron) for macOS and Windows.
+An Arena-style 3D client for playing Commander with real people and/or Forge AI opponents: 1v1 or 4-player
+Ships as a desktop app (Electron) for macOS and Windows.
 Picking the project up? Start with [docs/handoff.md](docs/handoff.md).
 
 ```
