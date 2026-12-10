@@ -547,7 +547,9 @@ export class Hud {
     credits.onclick = () => this.openCredits();
     links.append(tutorial, h('span', 'menu-link-sep', '·'), credits);
     links.setAttribute('aria-label', 'More');
-    ov.append(settingsChip, links);
+    // the fan-made notice, under the links
+    const notice = h('p', 'menu-disclaimer', 'This product is not at all affiliated with Wizards of the Coast and was created in the spirit of WoTC fan content policy.');
+    ov.append(settingsChip, links, notice);
     this.root.append(ov);
   }
 
