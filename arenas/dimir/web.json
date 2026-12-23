@@ -1,0 +1,30 @@
+{
+ "what": "The contract between the Blender props (props_blend.py) and the game (client/src/scene/arenaSet.ts, the Dimir config), for blender-to-web's build_web_glb.py and finish.py. Units are game units (a card is 2.5 wide), not metres.",
+ "model": {
+  "file": "dimir-props.glb",
+  "root": "DIMIR_PROPS",
+  "sections": {
+   "Arch": {"collection": "01_arch", "triangles": 9000, "atlas_px": 1024},
+   "Tree": {"collection": "02_tree", "triangles": 10000, "atlas_px": 1024},
+   "Slab": {"collection": "03_slab", "triangles": 3000, "atlas_px": 1024},
+   "Shard": {"collection": "04_shard", "triangles": 2500, "atlas_px": 512},
+   "Rubble": {"collection": "05_rubble", "triangles": 3000, "atlas_px": 512},
+   "Thicket": {"collection": "06_thicket", "triangles": 2000, "atlas_px": 256},
+   "Tussock": {"collection": "07_tussock", "triangles": 1500, "atlas_px": 256}
+  },
+  "emissive": {
+   "magic": {"materials": ["BlueMagic"], "color": [0.12, 0.26, 1.0]}
+  },
+  "drop_objects": [],
+  "drop_materials": [],
+  "priority": {"keep": ["Arch", "Tree"], "give": []},
+  "loose_max": 0.01,
+  "cull": "section",
+  "ao_distance": 1.2,
+  "normals": true
+ },
+ "page": {
+  "what": "Not a page: the game lays the props out round the players' mats (arenaSet.ts DIMIR placements).",
+  "sections": []
+ }
+}

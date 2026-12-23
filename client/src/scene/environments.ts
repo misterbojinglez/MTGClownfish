@@ -14,6 +14,11 @@
 //           fist), sandy drill yards in the corners, the low afternoon sun over the right-hand wall (its crenellated shadow across that side) and a few clouds' shadows drifting over the
 //           field; mats are sparring rings inlaid in gold with a chalk line inside; winged knights,
 //           braziers, banners, weapon racks, dummies and targets round the mats (arenaSet.ts).
+//   dimir: a Dimir hideout, built and lit in Blender (arenas/dimir): a drowned stone passage under dead trees, its flags
+//           half under black water (raised by the floor's height map, mirroring the branches, the mist and the glowing
+//           arches: mirror.ts), an arch's stones laid in a ring round a well with the house's eye in its bed, blue
+//           lightning alive in the cracks; cold shafts of light in a ray-marched mist (mist.ts); mats are stones the
+//           water is warded off by a crackling line; arches, trees, slabs and glowing shards round them (arenaSet.ts).
 //   shoals: shallow turquoise sea; mats are sandbars with water lapping and foaming at their shores, the sea
 //           rippling, glinting and throwing caustics on the sand beneath; rock formations, seagrass beds and fish
 //           swimming under the surface (ShoalsLife).
@@ -22,7 +27,7 @@
 // vine wilts once the brambles have dragged the board under (vines.ts), the basilica's carpet burns away, the tide covers a lost
 // sandbar (a stand-in), and the ritual mat collapses into magma instead.
 
-export type EnvId = 'ritual' | 'selesnya' | 'shoals' | 'orzhov' | 'boros';
+export type EnvId = 'ritual' | 'selesnya' | 'shoals' | 'orzhov' | 'boros' | 'dimir';
 
 export interface EnvInfo {
   id: EnvId;
@@ -42,6 +47,7 @@ export const ENVIRONMENTS: EnvInfo[] = [
   { id: 'shoals', name: 'Shoals', blurb: 'Sandbars in a shallow sea', thumb: '/env/shoals.jpg', sky: '#0b3d63', fade: '#8fe6ff' },
   { id: 'orzhov', name: 'Orzhov Basilica', blurb: 'Marble, gold and stained glass', thumb: '/env/orzhov.jpg', sky: '#08070a', fade: '#ff8a3a' },
   { id: 'boros', name: 'Boros Fortress', blurb: 'Sandstone, steel and sunfire', thumb: '/env/boros.jpg', sky: '#140d08', fade: '#ff7a2a' },
+  { id: 'dimir', name: 'Dimir Hideout', blurb: 'Black water, mist and blue lightning', thumb: '/env/dimir.jpg', sky: '#05080d', fade: '#4a78ff' },
 ];
 
 /**
@@ -57,9 +63,19 @@ export const SELESNYA_FLOOR = { src: '/arena/selesnya/floor.webp', light: '/aren
 /** The fortress's floor and lightmap (arenas/boros/render.py), laid out as the basilica's are. */
 export const BOROS_FLOOR = { src: '/arena/boros/floor.webp', light: '/arena/boros/light.webp', gold: '/arena/boros/gold.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
 
+/**
+ * The hideout's floor and lightmap (arenas/dimir/render.py), laid out as the basilica's are. gold: where the blue magic
+ * glows (its light on the stone up to 0.62, the lines themselves above). height: how high the stone stands, black
+ * hMin to white hMax with the water at 0 (maps.py). canopy: what the water mirrors overhead, laid out as the floor is.
+ */
+export const DIMIR_FLOOR = {
+  src: '/arena/dimir/floor.webp', light: '/arena/dimir/light.webp', gold: '/arena/dimir/glow.webp', height: '/arena/dimir/height.webp',
+  canopy: '/arena/dimir/canopy.webp', hMin: -1.6, hMax: 0.6, w: 116, h: 104, v: 0.5226, ringR: 9,
+};
+
 /** A Blender arena's floor: where it is, or null for the painted and procedural ones. */
-export function blenderFloor(id: EnvId): { src: string; light: string; gold?: string; detail?: string; detailSize?: number; w: number; h: number; v: number; ringR: number } | null {
-  return id === 'orzhov' ? ORZHOV_FLOOR : id === 'selesnya' ? SELESNYA_FLOOR : id === 'boros' ? BOROS_FLOOR : null;
+export function blenderFloor(id: EnvId): { src: string; light: string; gold?: string; detail?: string; detailSize?: number; height?: string; canopy?: string; w: number; h: number; v: number; ringR: number } | null {
+  return id === 'orzhov' ? ORZHOV_FLOOR : id === 'selesnya' ? SELESNYA_FLOOR : id === 'boros' ? BOROS_FLOOR : id === 'dimir' ? DIMIR_FLOOR : null;
 }
 
 export function envInfo(id: EnvId): EnvInfo {
@@ -901,11 +917,206 @@ const BOROS_MAIN = /* glsl */ `
   }
 `;
 
+/**
+ * The Dimir hideout: the dry floor rendered in Blender, flooded here. The water lies level at 0 and the height map says
+ * how deep it is over each point: the flags' tops stand out of it, wet and dark at the waterline; the joints, the
+ * sunken stones and the well are under it, seen through ripples (wandering waves, and rings from drips) and drowned in
+ * its colour with depth. It mirrors what's above it: the canopy (branches against pale mist, a picture Blender drew,
+ * at its true height, so it slides as the camera moves) and the glowing props (mirror.ts). The magic in the cracks
+ * pulses along them and flares with uBolt. The mats are ground the water is kept off by a ward: a crackling blue line,
+ * the stone inside dry and quiet so cards read. A lost player's ward fails: black water pours in and lies over it.
+ */
+const DIMIR_MAIN = /* glsl */ `
+  uniform sampler2D uFloorLight; uniform float uHasLight;
+  uniform sampler2D uGold; uniform float uHasGold;
+  uniform sampler2D uHeight; uniform float uHasHeight;
+  uniform sampler2D uCanopy; uniform float uHasCanopy;
+  uniform sampler2D uMirror; uniform float uHasMirror; uniform mat4 uMirrorAt;
+  uniform float uBolt;
+  // rings spreading from drips: one drip a cell, each at its own moments and places
+  vec2 drips(vec2 p, float cell, float seed) {
+    vec2 id = floor(p / cell);
+    float r0 = hash(id + seed);
+    float t = uTime * (0.16 + 0.1 * r0) + r0 * 17.0;
+    float n = floor(t), a = fract(t);
+    if (hash(id + seed + n * 3.1) > 0.45) return vec2(0.0);
+    vec2 c = (id + 0.5 + (vec2(hash(id + n + seed), hash(id + n * 1.7 + 5.0 + seed)) - 0.5) * 0.3) * cell;
+    vec2 d = p - c;
+    float r = length(d) + 1e-4, front = a * cell * 0.62;
+    float band = smoothstep(1.1, 0.0, abs(r - front + 0.55)) * smoothstep(cell * 0.4, cell * 0.3, r) * (1.0 - a) * (1.0 - a);
+    return d / r * cos((r - front) * 7.5) * band * 0.3;
+  }
+  // the water's slope at p: a few slow waves crossing, their paths bent by noise, a fine shiver over them
+  vec2 ripples(vec2 p) {
+    vec2 q = p + vec2(noise(p * 0.17 + uTime * 0.05), noise(p * 0.17 + 7.0 - uTime * 0.04)) * 4.0;
+    vec2 g = vec2(0.0);
+    g += vec2(0.80, 0.60) * cos(dot(q, vec2(0.80, 0.60)) * 1.35 + uTime * 0.75) * 0.034;
+    g += vec2(-0.45, 0.89) * cos(dot(q, vec2(-0.45, 0.89)) * 2.1 - uTime * 0.95) * 0.030;
+    g += vec2(0.98, -0.2) * cos(dot(q, vec2(0.98, -0.2)) * 3.3 + uTime * 1.25) * 0.022;
+    #ifndef LOW_DETAIL
+    vec2 s = p * 1.7 + vec2(uTime * 0.21, -uTime * 0.17);
+    float n0 = noise(s);
+    g += vec2(noise(s + vec2(0.35, 0.0)) - n0, noise(s + vec2(0.0, 0.35)) - n0) * 0.16;
+    g += drips(p + 4.0, 9.0, 11.0);
+    #endif
+    g += drips(p, 7.0, 0.0);
+    return g;
+  }
+  void main() {
+    vec2 p = vWorld.xz;
+    float k = uCircle.z / 9.0;
+    vec2 fuv = vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, ORZ_V - (p.y - uFloorRect.y) / uFloorRect.w);
+    float inside = smoothstep(0.0, 0.03, fuv.x) * smoothstep(1.0, 0.97, fuv.x) * smoothstep(0.0, 0.03, fuv.y) * smoothstep(1.0, 0.97, fuv.y);
+    vec2 cuv = clamp(fuv, 0.0, 1.0);
+
+    // the mats: how far inside one this is, and how far its ward has failed
+    float mat = 0.0, flood = 0.0, wardLine = 0.0, wardGlow = 0.0, edge = 1e3;
+    for (int i = 0; i < 4; i++) {
+      if (i >= uMatCount) break;
+      float sd = sdBox(p, uMats[i]);
+      if (sd > 2.5) continue;
+      float lost = uMatLost[i];
+      edge = min(edge, sd);
+      if (sd < 0.0) {
+        mat = 1.0;
+        // black water runs in from the edges, round the higher ground
+        float n = fbm(p * 0.28 + float(i) * 9.1) * 0.8 + noise(p * 1.6) * 0.2;
+        flood = lost <= 0.0 ? 0.0 : smoothstep(n - 0.05, n + 0.09, lost * 1.35 - 0.15 + 0.25 * lost * smoothstep(-4.0, 0.0, sd));
+      }
+      // the ward: a line that never quite lies still, brighter where a charge is running round it
+      float jag = (noise(p * 1.9 + vec2(uTime * 1.3, -uTime * 0.9)) - 0.5) * 0.2 + (noise(p * 5.5 - uTime * 2.1) - 0.5) * 0.09;
+      float d = abs(sd + 0.2 + jag);
+      vec4 b = uMats[i];
+      float round_ = perimeter(p - (b.xy + b.zw) * 0.5, (b.zw - b.xy) * 0.5);
+      float run = fract(round_ * 2.0 - uTime * 0.045 + float(i) * 0.37);
+      float charge = 0.3 + 0.7 * pow(run, 3.0) * smoothstep(1.0, 0.985, run) + 0.3 * (uBolt - 1.0);
+      float on = 1.0 - smoothstep(0.0, 0.35, lost);
+      wardLine += smoothstep(0.075, 0.015, d) * charge * on;
+      wardGlow += (exp(-d * 2.4) * 0.55 + exp(-d * 9.0) * 0.6) * charge * on;
+    }
+    float dry = mat * (1.0 - flood);
+
+    // how deep the water is here (in table units)
+    float h = -1.0;
+    if (uHasHeight > 0.5) h = mix(-1.0, mix(H_MIN, H_MAX, texture2D(uHeight, cuv).r), inside) * k;
+    float level = 0.012 * sin(uTime * 0.6 + p.x * 0.13) + 0.018 * (noise(p * 0.5 + uTime * 0.12) - 0.5);
+    level = mix(level, -9.0, dry);
+    level += 0.42 * k * mat * flood;
+    float depth = level - h;
+    float wet = smoothstep(-0.02 * k, 0.07 * k, depth);
+    // it wets the stone a good way above itself (a narrow band drew squiggles round every flag lying at the waterline)
+    float damp = smoothstep(-0.6 * k, -0.05 * k, depth) * (1.0 - wet);
+
+    vec2 g = vec2(0.0);
+    if (depth > 0.0) g = ripples(p) * smoothstep(0.0, 0.3, depth);
+
+    // the stone: seen straight, or through the moving surface
+    vec2 seen = cuv - vec2(-g.x, g.y) * min(depth, 1.0) * wet * 1.6 / uFloorRect.zw;
+    vec3 stone = vec3(0.02, 0.025, 0.03);
+    if (uHasFloor > 0.5) stone = mix(stone, texture2D(uFloor, seen).rgb, inside);
+    vec3 light = vec3(0.1);
+    if (uHasLight > 0.5) light = mix(light, texture2D(uFloorLight, cuv).rgb, inside);
+    // (0 in the shade, 1 in the middle of a shaft)
+    float shaft = smoothstep(0.12, 0.6, light.g);
+
+    // the magic: its light on the stone round it, and the lines themselves, pulsing outward from the well
+    float halo = 0.0, core = 0.0;
+    if (uHasGold > 0.5) {
+      float m = texture2D(uGold, seen).r * inside;
+      float r = length(p - uCircle.xy) / k;
+      float pulse = 0.55 + 0.45 * noise(vec2(r * 0.35 - uTime * 0.55, atan(p.y - uCircle.y, p.x - uCircle.x) * 2.0));
+      pulse *= uBolt * mix(1.0, 0.6, smoothstep(11.0, 17.0, r));
+      halo = min(m / 0.62, 1.0);
+      halo *= halo * pulse;
+      core = smoothstep(0.66, 0.9, m) * pulse;
+    }
+
+    vec3 col = stone * mix(0.72, 1.05, shaft);
+    // wet stone: darker and deeper in colour, with a cold sheen where the light finds it
+    col *= mix(vec3(1.0), vec3(0.55, 0.58, 0.63), max(damp * 0.8, wet));
+    col += vec3(0.5, 0.62, 0.72) * damp * (0.018 + 0.09 * shaft) * noise(p * 6.0);
+
+    vec3 blue = vec3(0.07, 0.2, 1.0);
+    float quiet = 1.0 - 0.72 * dry;      // under the cards it only glimmers
+    col += blue * (halo * 0.55 * quiet) * (0.35 + 1.8 * dot(stone, vec3(0.4)));
+
+    if (wet > 0.0) {
+      // drowned: each colour lost with depth, the water's own faint teal coming in
+      vec3 through = exp(-depth / k * vec3(2.3, 1.45, 1.15));
+      vec3 murk = vec3(0.006, 0.014, 0.019) * (0.6 + 1.6 * shaft);
+      murk = mix(murk, vec3(0.001, 0.002, 0.004), mat * flood * 0.85);
+      vec3 under = col * through + murk * (1.0 - through);
+      #ifndef LOW_DETAIL
+      // light the ripples gather, on the bed in the shafts
+      float ca = 1.0 - abs(noise(p * 0.95 + g * 5.0 + uTime * 0.12) - noise(p * 1.1 - uTime * 0.1 + 4.0)) * 3.4;
+      under += vec3(0.35, 0.5, 0.55) * pow(max(ca, 0.0), 6.0) * shaft * through * smoothstep(0.15, 0.5, depth) * 0.12;
+      #endif
+      // what it mirrors
+      vec3 V = normalize(cameraPosition - vWorld);
+      vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
+      vec3 R = reflect(-V, N);
+      float up = max(R.y, 0.15);
+      vec3 sky = vec3(0.05, 0.065, 0.08);
+      if (uHasCanopy > 0.5) {
+        vec2 at = p + R.xz / up * 26.0 * k;
+        vec2 cu = vec2(0.5 + (at.x - uFloorRect.x) / uFloorRect.z, ORZ_V - (at.y - uFloorRect.y) / uFloorRect.w);
+        // (mirrored at the picture's edges, so it never runs out)
+        cu = 1.0 - abs(1.0 - mod(cu, 2.0));
+        // (deepened: still water in a dark place shows only the brightest of the mist, and the branches against it)
+        sky = texture2D(uCanopy, cu).rgb;
+        sky = sky * sky * vec3(1.0, 1.12, 1.18) * 1.15 + sky * 0.1;
+      }
+      if (uHasMirror > 0.5) {
+        vec4 c = uMirrorAt * vec4(p.x + g.x * 5.0, 0.0, p.y + g.y * 5.0, 1.0);
+        vec4 m = texture2D(uMirror, c.xy / c.w);
+        // (the lightning in it flares with the rest)
+        sky = mix(sky, m.rgb * mix(1.0, uBolt * 1.5, smoothstep(0.05, 0.5, m.b - m.r)), clamp(m.a, 0.0, 1.0));
+      }
+      // real water mirrors only a fiftieth of what's straight above it; this is black, still and deep, and the arena
+      // is all about what's in it, so it mirrors far more, and more still at a slant
+      float fres = 0.3 + 0.7 * pow(1.0 - max(dot(N, V), 0.0), 3.0);
+      fres *= mix(1.0, 0.5, mat * flood);
+      vec3 water = mix(under, sky, fres * smoothstep(-0.03 * k, 0.03 * k, depth));
+      // glitter where a ripple turns to face the shaft
+      float face = dot(g, vec2(0.8, 0.6)) + (noise(p * 7.0 + uTime * 0.7) - 0.5) * 0.05;
+      water += vec3(0.75, 0.9, 1.0) * smoothstep(0.05, 0.1, face) * (0.012 + 0.34 * shaft) * smoothstep(0.12, 0.4, depth);
+      // a thin bright lip where it meets the stone
+      water += vec3(0.3, 0.42, 0.5) * smoothstep(0.06 * k, 0.02 * k, depth) * (0.02 + 0.12 * shaft);
+      col = mix(col, water, wet);
+      // the magic shines up through it, and lights it
+      col += blue * halo * 0.16 * wet;
+    }
+    col += (blue * 0.9 + vec3(0.12, 0.2, 0.25) * core) * core * mix(1.5, 1.05, wet) * quiet * (1.0 - 0.9 * mat * flood);
+
+    // inside the wards: dry stone, evened out so the cards stand off it
+    if (dry > 0.0) {
+      vec3 bed = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 0.7);
+      bed = mix(bed, vec3(0.034, 0.042, 0.056), 0.42) * 0.86;
+      bed *= 1.0 - 0.3 * smoothstep(-1.6, 0.0, edge);
+      col = mix(col, bed, dry);
+    }
+    col += blue * wardGlow * 0.34 + (blue * 1.1 + vec3(0.25, 0.36, 0.4)) * wardLine * 1.7;
+
+    // the shards' light on the ground round them
+    for (int i = 0; i < 8; i++) {
+      if (i >= uSpotCount) break;
+      vec4 s = uSpots[i];
+      if (s.w < 1.5) continue;
+      float d = length(p - s.xy) / s.z;
+      col += blue * exp(-d * d * 3.0) * uBolt * (0.05 + 1.1 * dot(stone, vec3(0.33))) * (1.0 - 0.75 * dry);
+    }
+    col *= mix(1.0, 0.45, smoothstep(38.0, 72.0, length(p - uCircle.xy) / max(1.0, k * 0.9)));
+    gl_FragColor = vec4(col, 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
 /** The full fragment shader for an environment's floor. ringV: where the ritual painting's ring sits (Stage). */
 export function floorFragment(id: EnvId, ringV: number): string {
   if (id === 'orzhov') return PRELUDE + ORZHOV_MAIN.replace('ORZ_V', ORZHOV_FLOOR.v.toFixed(4));
   if (id === 'selesnya') return PRELUDE + SELESNYA_MAIN.replace('ORZ_V', SELESNYA_FLOOR.v.toFixed(4));
   if (id === 'boros') return PRELUDE + BOROS_MAIN.replace('ORZ_V', BOROS_FLOOR.v.toFixed(4));
+  if (id === 'dimir') return PRELUDE + DIMIR_MAIN.replaceAll('ORZ_V', DIMIR_FLOOR.v.toFixed(4)).replace('H_MIN', DIMIR_FLOOR.hMin.toFixed(2)).replace('H_MAX', DIMIR_FLOOR.hMax.toFixed(2));
   const main = id === 'shoals' ? SHOALS_MAIN : ritualMain(ringV.toFixed(3));
   return PRELUDE + main;
 }

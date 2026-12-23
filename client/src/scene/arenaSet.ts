@@ -4,6 +4,8 @@ import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.j
 import type { Stage } from './stage';
 import { settings } from '../settings';
 import { Clouds, type CloudOptions } from './clouds';
+import { Mist, type MistOptions } from './mist';
+import { Mirror, MIRROR_LAYER } from './mirror';
 
 /**
  * A Blender-built arena's set round the table (arenas/<name>: props built and baked in Blender, exported through
@@ -21,6 +23,8 @@ import { Clouds, type CloudOptions } from './clouds';
  * the camera only ever sees their last stretch to the floor, so they fade just at the floor; motes drift and glint in
  * them, and in the enclave leaves fall through the clearing.
  */
+
+const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 export interface Placed {
   kind: string;
@@ -46,6 +50,8 @@ export interface Aperture {
   tint: THREE.Color;
   /** how strong its beam is, and how many of the motes it gets (1 if not given) */
   weight?: number;
+  /** how far its motes scatter across x (0 if not given: all at the opening's own x) */
+  scatter?: number;
 }
 
 export interface ArenaConfig {
@@ -68,6 +74,14 @@ export interface ArenaConfig {
   motes: number;
   /** leaves falling through the scene (how many, at full particles) */
   leaves: number;
+  /** their colours (the enclave's greens if not given) */
+  leafColors?: string[];
+  /** mist lit by the floor's lightmap and its magic, ray-marched (mist.ts) */
+  mist?: MistOptions;
+  /** still water that mirrors the props (mirror.ts) */
+  mirror?: boolean;
+  /** the magic in it burns unsteadily and now and then flares: its glowing materials, its lights, the floor (uBolt) */
+  bolt?: boolean;
   /** cloud shadows drifting over the table on the wind (clouds.ts): the map's scale, the wind, the shadows' depth */
   clouds?: CloudOptions;
   /** an open sky for the props to reflect (the noon sun in it), so their gold and steel shine as metal: its strength */
@@ -271,6 +285,70 @@ export const BOROS: ArenaConfig = {
   leaves: 0,
 };
 
+// ---- the Dimir hideout --------------------------------------------------------------------------------------------
+
+/** Where the light comes from, and the pools it makes (hideout.py SUN_FROM and POOLS: x, y from the well, across, along,
+ *  strength); in Blender's axes. */
+const DIMIR_SUN = new THREE.Vector3(-0.63, 0.47, 0.62).normalize();
+const DIMIR_POOLS = [
+  [-27, 7, 4.2, 6.5, 1.0], [-10.5, -9, 2.6, 5.0, 0.8], [3, 5.5, 3.4, 6.5, 0.95], [17, -5, 3.0, 6.0, 0.85], [29, 12, 4.4, 6.0, 0.9], [-20, 27, 5.0, 7.0, 0.8],
+  [12, 28, 3.6, 6.0, 0.7], [-38, -16, 4.6, 7.5, 0.9], [-3, -27, 3.8, 6.0, 0.7], [34, -22, 5.0, 7.0, 0.8], [-46, 22, 5.0, 7.0, 0.7], [47, 3, 4.0, 7.0, 0.7],
+] as const;
+
+/** The holes in the canopy over those pools, for the motes in the shafts (the mist draws the shafts themselves). */
+function dimirApertures(): Aperture[] {
+  const z = 44, back = z / DIMIR_SUN.z;
+  return DIMIR_POOLS.map(([x, y, rx, ry, weight]) => ({
+    x: x + DIMIR_SUN.x * back, y0: 2.35 + y + DIMIR_SUN.y * back - ry, y1: 2.35 + y + DIMIR_SUN.y * back + ry, z0: z, z1: z,
+    sun: DIMIR_SUN.clone().negate(), tint: new THREE.Color(0.75, 0.88, 1.0), weight, scatter: rx,
+  }));
+}
+
+export const DIMIR: ArenaConfig = {
+  name: 'dimir',
+  glb: '/arena/dimir/props.glb',
+  kinds: ['Arch', 'Tree', 'Slab', 'Shard', 'Rubble', 'Thicket', 'Tussock'],
+  // a ruined arch off each side and one behind the far seats, facing the table, so the water before them carries their
+  // light; a dead tree at each far corner leaning in, slabs of pale rock behind it; a fallen stone still glowing at
+  // every corner; rubble, thickets and marsh grass low down along the sides and by the near corners
+  placements(mats) {
+    if (!mats.length) return [];
+    const b = matBox(mats);
+    const out: Placed[] = [];
+    out.push({ kind: 'Arch', x: b.centre.x - 3, z: b.minZ - 9, face: { x: b.centre.x, z: b.centre.z + 14 } });
+    for (const [sx, x] of [[-1, b.minX - CORNER], [1, b.maxX + CORNER]] as const) {
+      for (const z of [b.minZ - CORNER, b.maxZ + CORNER]) {
+        out.push({ kind: 'Shard', x: x - sx * 5.5, z: z + (z < b.centre.z ? 1.5 : -1.5), face: { x, z: b.centre.z }, light: { y: 3.4, pool: 6 } });
+        if (z > b.centre.z) {
+          out.push({ kind: 'Thicket', x, z, face: b.centre });
+          out.push({ kind: 'Tussock', x: x - sx * 2.2, z: z - 5.2, face: b.centre });
+          continue;
+        }
+        out.push({ kind: 'Tree', x: x + sx, z, face: b.centre });
+        out.push({ kind: 'Slab', x: x + sx * 8, z: z + 3, face: b.centre });
+        out.push({ kind: 'Slab', x: x - sx * 8, z: z - 6, face: b.centre });
+      }
+      out.push({ kind: 'Arch', x: x + sx * 1.5, z: b.centre.z - sx * 1.5, face: b.centre });
+      out.push({ kind: 'Rubble', x: x - sx * 2.5, z: b.centre.z + 9.5, face: b.centre });
+      out.push({ kind: 'Tussock', x: x - sx * 3.4, z: b.centre.z - 8.6, face: b.centre });
+      out.push({ kind: 'Slab', x: x + sx * 11, z: b.centre.z + 10, face: b.centre });
+      out.push({ kind: 'Tree', x: x + sx * 13, z: b.centre.z - 6, face: b.centre });
+    }
+    return out;
+  },
+  apertures: dimirApertures(),
+  centreY: 2.35,
+  propLight: { color: '#3f6bff', intensity: 60, flicker: 0.5 },
+  // (no sheets of light: its shafts are in the mist)
+  beamStrength: 0,
+  mist: { sun: new THREE.Vector3(DIMIR_SUN.x, DIMIR_SUN.z, -DIMIR_SUN.y), top: 15, density: 0.075, over: 0.3, light: '#b9d3e8', glow: '#2a55ff' },
+  mirror: true,
+  bolt: true,
+  motes: 380,
+  leaves: 12,
+  leafColors: ['#8a6420', '#6e4a1a', '#a07c2c', '#5a4a24'],
+};
+
 // ---- the set ------------------------------------------------------------------------------------------------------
 
 export class ArenaSet {
@@ -287,6 +365,19 @@ export class ArenaSet {
   private readonly air: THREE.Object3D[] = [];
   private readonly lightUniforms = { uTime: { value: 0 }, uScale: { value: 800 }, uK: { value: 1 } };
   private clouds: Clouds | null = null;
+  private mist: Mist | null = null;
+  private mirror: Mirror | null = null;
+  private readonly draw = () => {
+    this.mirror?.render();
+    if (!this.mist) return;
+    // (Particles off turns the mist off too)
+    this.mist.group.visible = settings.particles !== 'off';
+    if (this.mist.group.visible) this.mist.render();
+  };
+  /** the glowing materials (bolt), and the flares: when the next comes, and how bright this one still is */
+  private readonly glowing: THREE.MeshStandardMaterial[] = [];
+  private nextFlare = 4;
+  private flare = 0;
 
   constructor(private readonly stage: Stage, private readonly cfg: ArenaConfig) {
     this.group.name = cfg.name;
@@ -303,6 +394,16 @@ export class ArenaSet {
     if (on && this.cfg.clouds && !this.clouds) {
       this.clouds = new Clouds(this.cfg.clouds);
       this.group.add(this.clouds.sheet);
+    }
+    if (on && this.cfg.mist && !this.mist) {
+      this.mist = new Mist(this.stage, this.cfg.mist);
+      this.group.add(this.mist.group);
+    }
+    if (on && this.cfg.mirror && !this.mirror) this.mirror = new Mirror(this.stage);
+    this.mirror?.setOn(on);
+    if (this.mist || this.mirror) {
+      if (on) this.stage.beforeDraw.add(this.draw);
+      else this.stage.beforeDraw.delete(this.draw);
     }
   }
 
@@ -332,7 +433,10 @@ export class ArenaSet {
               sm.needsUpdate = true;
             }
             // coals, candle flames, a lantern's light: lit from within
-            if (sm.emissive && sm.emissive.getHex() !== 0) sm.emissiveIntensity = 2.4;
+            if (sm.emissive && sm.emissive.getHex() !== 0) {
+              sm.emissiveIntensity = 2.4;
+              if (this.cfg.bolt) this.glowing.push(sm);
+            }
           }
         }
       });
@@ -423,9 +527,11 @@ export class ArenaSet {
     if (!this.templates) return;
     for (const m of this.shadedMats) m.dispose();
     this.shadedMats.length = 0;
-    for (const c of [...this.group.children]) if (c !== this.clouds?.sheet) this.group.remove(c);
+    for (const c of [...this.group.children]) if (c !== this.clouds?.sheet && c !== this.mist?.group) this.group.remove(c);
     this.lights.length = 0;
     const spots: THREE.Vector4[] = [];
+    // what lights the mist: the shards, and the arches' crowns
+    const glow: THREE.Vector4[] = [];
     for (const p of this.cfg.placements(this.mats)) {
       const t = this.templates.get(p.kind);
       if (!t) continue;
@@ -433,18 +539,30 @@ export class ArenaSet {
       ob.position.set(p.x, 0, p.z);
       if (p.face) ob.rotation.y = Math.atan2(-(p.face.x - p.x), -(p.face.z - p.z));
       this.shade(ob, this.sunAt(p.x, p.z));
+      if (this.mist && p.kind === 'Arch') glow.push(new THREE.Vector4(p.x, 8.5, p.z, 7));
+      if (this.mirror) ob.traverse((o) => o.layers.enable(MIRROR_LAYER));
       this.group.add(ob);
       if (p.light) {
         const l = new THREE.PointLight(this.cfg.propLight.color, this.cfg.propLight.intensity, 18, 2);
         l.position.set(p.x, p.light.y, p.z);
         this.group.add(l);
         this.lights.push(l);
+        glow.push(new THREE.Vector4(p.x, p.light.y * 0.6, p.z, p.light.pool * 0.9));
         if (spots.length < 8) spots.push(new THREE.Vector4(p.x, p.z, p.light.pool, 2));
       } else if (p.pool && spots.length < 8) {
         spots.push(new THREE.Vector4(p.x, p.z, p.pool, 3));
       }
     }
     this.buildLight();
+    if (this.mist) {
+      this.mist.lampCount.value = Math.min(8, glow.length);
+      glow.slice(0, 8).forEach((g, i) => this.mist!.lamps.value[i].copy(g));
+    }
+    if (this.mirror) {
+      // (three lights a view only by the lights on its layers, so every light is on the mirror's too)
+      this.stage.scene.traverse((o) => { if ((o as THREE.Light).isLight) o.layers.enable(MIRROR_LAYER); });
+      this.mirror.refresh();
+    }
     const u = this.stage.lifeUniforms;
     const list = u.uSpots.value as THREE.Vector4[];
     spots.forEach((s, i) => list[i].copy(s));
@@ -526,6 +644,7 @@ export class ArenaSet {
     }));
     beams.frustumCulled = false;
     beams.renderOrder = 9;
+    beams.visible = this.cfg.beamStrength > 0;
     this.add(beams);
 
     const level = settings.particles;
@@ -547,7 +666,7 @@ export class ArenaSet {
         const spread = 1 - 0.55 * (this.cfg.beamCore ?? 0);
         const y = (a.y0 + a.y1) / 2 + (Math.random() - 0.5) * spread * (a.y1 - a.y0);
         const t = (0.62 + Math.random() * 0.36) * (z / -a.sun.z);
-        const g = toGame(new THREE.Vector3(a.x, y, z).addScaledVector(a.sun, t));
+        const g = toGame(new THREE.Vector3(a.x + (Math.random() - 0.5) * 1.4 * (a.scatter ?? 0), y, z).addScaledVector(a.sun, t));
         dpos.push(g.x, g.y, g.z);
         dseed.push(Math.random() * 100, 0.4 + Math.random() * 0.8, Math.random());
         const c = a.tint.clone().lerp(new THREE.Color(1, 1, 1), 0.55);
@@ -590,7 +709,7 @@ export class ArenaSet {
     const nl = Math.round(this.cfg.leaves * share);
     if (nl > 0) {
       const lpos: number[] = [], lseed: number[] = [], lcol: number[] = [];
-      const greens = [new THREE.Color(0.42, 0.62, 0.16), new THREE.Color(0.62, 0.7, 0.2), new THREE.Color(0.78, 0.62, 0.18), new THREE.Color(0.3, 0.5, 0.12)];
+      const greens = this.cfg.leafColors?.map((c) => new THREE.Color(c)) ?? [new THREE.Color(0.42, 0.62, 0.16), new THREE.Color(0.62, 0.7, 0.2), new THREE.Color(0.78, 0.62, 0.18), new THREE.Color(0.3, 0.5, 0.12)];
       for (let i = 0; i < nl; i++) {
         lpos.push(circle.x + (Math.random() - 0.5) * 90 * k, 0, circle.z + (Math.random() - 0.5) * 60 * k);
         lseed.push(Math.random() * 100, 0.6 + Math.random() * 0.8, Math.random());
@@ -662,9 +781,26 @@ export class ArenaSet {
     this.lightUniforms.uTime.value = this.time;
     this.lightUniforms.uScale.value = this.stage.sceneBufferHeight() / (2 * Math.tan(THREE.MathUtils.degToRad(this.stage.camera.fov / 2)));
     this.clouds?.tick(this.time);
-    const f = this.cfg.propLight.flicker, base = this.cfg.propLight.intensity;
+    const burn = this.cfg.bolt ? this.burn(dt) : 1;
+    const f = this.cfg.propLight.flicker, base = this.cfg.propLight.intensity * burn;
     this.lights.forEach((l, i) => {
       l.intensity = base * (1 - 0.18 * f + 0.1 * f * Math.sin(this.time * 7.3 + i * 1.9) + 0.08 * f * Math.sin(this.time * 13.1 + i * 3.1));
     });
+  }
+
+  /** How the magic is burning (1: steadily), and everything that glows with it set to it. */
+  private burn(dt: number): number {
+    const t = this.time;
+    // now and then it flares: a jump of light that dies away, with a second, weaker one close behind it
+    if (!REDUCED_MOTION.matches && t > this.nextFlare) {
+      const second = this.flare > 0.12;
+      this.flare = second ? 0.6 : 1;
+      this.nextFlare = t + (second || Math.random() < 0.4 ? 5 + Math.random() * 9 : 0.4);
+    }
+    this.flare *= Math.exp(-dt * 3.6);
+    const v = 0.92 + 0.08 * Math.sin(t * 0.9) + 0.05 * Math.sin(t * 2.7 + 1) + 0.95 * this.flare * (0.82 + 0.18 * Math.sin(t * 38));
+    this.stage.lifeUniforms.uBolt.value = v;
+    for (const m of this.glowing) m.emissiveIntensity = 2.4 * v;
+    return v;
   }
 }

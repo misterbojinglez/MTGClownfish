@@ -10,7 +10,7 @@ import { onSettings, settings } from '../settings';
 import { uiZoom } from '../uiScale';
 import { blenderFloor, envInfo, floorFragment, type EnvId } from './environments';
 import { ShoalsLife } from './shoalsLife';
-import { ArenaSet, BOROS, ORZHOV, SELESNYA } from './arenaSet';
+import { ArenaSet, BOROS, DIMIR, ORZHOV, SELESNYA } from './arenaSet';
 
 // Camera framing measured from Arena's battlefield scenes (docs/arena-reference.md).
 export const CAMERA_FOV = 34;
@@ -101,6 +101,8 @@ export class Stage {
   private hitAmt = 0;
   private spotAmt = 0;
   private readonly tickers = new Set<(dt: number, t: number) => void>();
+  /** drawn once the camera is placed, before the scene (Mist, Mirror) */
+  readonly beforeDraw = new Set<() => void>();
   private readonly timer = new THREE.Timer();
   private tableMaterial!: THREE.ShaderMaterial;
   private matColorKey = '';
@@ -114,6 +116,7 @@ export class Stage {
   private orzhov!: ArenaSet;
   private selesnya!: ArenaSet;
   private boros!: ArenaSet;
+  private dimir!: ArenaSet;
   /** the floor texture and lightmap the current environment wants (one arriving late for another is set aside) */
   private wantFloor = '';
   private wantLight = '';
@@ -170,6 +173,7 @@ export class Stage {
     this.orzhov = new ArenaSet(this, ORZHOV);
     this.selesnya = new ArenaSet(this, SELESNYA);
     this.boros = new ArenaSet(this, BOROS);
+    this.dimir = new ArenaSet(this, DIMIR);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -407,23 +411,29 @@ export class Stage {
     this.orzhov.setActive(id === 'orzhov');
     this.selesnya.setActive(id === 'selesnya');
     this.boros.setActive(id === 'boros');
+    this.dimir.setActive(id === 'dimir');
     // the sun: in the fortress low in the afternoon over the right-hand wall, a little toward the gatehouse (as its
     // floor was rendered: arenas/boros/fortress.py SUN_FROM), golden, so the props throw long shadows toward the near
     // left as the walls do; everywhere else from the left and behind you, as it always was
     if (id === 'boros') {
       this.keyLight.position.set(95, 30.6, -31).setLength(60);
       this.keyLight.color.set('#ffcf98');
+    } else if (id === 'dimir') {
+      // in the hideout, the cold light the shafts are made of: over the far left (arenas/dimir/hideout.py SUN_FROM)
+      this.keyLight.position.set(-63, 62, -47).setLength(60);
+      this.keyLight.color.set('#cfe2ff');
     } else {
       this.keyLight.position.set(-14, 40, 22);
       // in the enclave, sunlight come down through leaves: a warmer gold
       this.keyLight.color.set(id === 'selesnya' ? '#ffdca0' : '#ffe6c4');
     }
-    this.keyLight.intensity = id === 'boros' ? 2.9 : 2.1;
+    this.keyLight.intensity = id === 'boros' ? 2.9 : id === 'dimir' ? 2.0 : 2.1;
     this.renderer.toneMappingExposure = id === 'boros' ? 1.12 : id === 'selesnya' ? 0.98 : 1.05;
     const bf = blenderFloor(id);
     this.useFloorTexture(bf ? bf.src : '/table-floor.jpg');
     if (bf) this.useLightmap(bf.light);
     this.useGoldMask(bf?.gold ?? null);
+    this.useFlood(bf?.height ?? null, bf?.canopy ?? null);
     this.useDetail(bf?.detail ?? null, bf?.detailSize ?? 12);
     this.placeFloor();
     // daylight for the open-air tables: a brighter, neutral sky over the cards, the ground's colour beneath
@@ -441,6 +451,11 @@ export class Stage {
       this.hemiLight.color.set('#e2e4ea');
       this.hemiLight.groundColor.set('#8a6234');
       this.hemiLight.intensity = 0.8;
+    } else if (id === 'dimir') {
+      // under dead trees in the mist: a dim, blue-grey light from above, black water beneath
+      this.hemiLight.color.set('#b4c8e2');
+      this.hemiLight.groundColor.set('#121c2c');
+      this.hemiLight.intensity = 0.7;
     } else if (id === 'selesnya') {
       // a clearing in deep woods: the shade's light is the canopy's green, dim, with dark moss below; the sun
       // (the key light, warmer here) does the rest
@@ -620,6 +635,34 @@ export class Stage {
     });
   }
 
+  /** A flooded floor's height map (linear), and the picture its water mirrors overhead, each loaded once; null: none. */
+  private wantFlood = '';
+  private useFlood(height: string | null, canopy: string | null): void {
+    const u = this.tableMaterial.uniforms;
+    this.wantFlood = height ?? '';
+    u.uHasHeight.value = 0;
+    u.uHasCanopy.value = 0;
+    for (const [src, map, has] of [[height, u.uHeight, u.uHasHeight], [canopy, u.uCanopy, u.uHasCanopy]] as const) {
+      if (!src) continue;
+      const put = (tex: THREE.Texture) => {
+        if (this.wantFlood !== height) return;
+        map.value = tex;
+        has.value = 1;
+        this.wake();
+      };
+      const have = this.lightTextures.get(src);
+      if (have) {
+        put(have);
+        continue;
+      }
+      new THREE.TextureLoader().load(src, (tex) => {
+        if (src === canopy) tex.colorSpace = THREE.SRGBColorSpace;
+        this.lightTextures.set(src, tex);
+        put(tex);
+      });
+    }
+  }
+
   /** A Blender arena's lightmap (the light on its floor, on a white floor), each loaded once. */
   private useLightmap(src: string): void {
     const u = this.tableMaterial.uniforms;
@@ -676,6 +719,7 @@ export class Stage {
     this.orzhov.setMats(this.lastMats);
     this.selesnya.setMats(this.lastMats);
     this.boros.setMats(this.lastMats);
+    this.dimir.setMats(this.lastMats);
     let minX = -34, maxX = 34, minZ = -26, maxZ = 26;
     for (const m of mats) {
       minX = Math.min(minX, m.x - 6);
@@ -715,6 +759,16 @@ export class Stage {
   /** A short camera jolt for heavy hits; strength ~0.2–1. */
   addShake(strength: number): void {
     this.shake = Math.min(1.2, this.shake + strength);
+  }
+
+  /** Whether the sun's shadow map exists yet (it's made as the scene is first drawn, and again after a new layout). */
+  shadowsReady(): boolean {
+    return !!this.keyLight.shadow.map;
+  }
+
+  /** The size in pixels of the buffer the 3D scene is drawn into. */
+  sceneBuffer(out: THREE.Vector2): THREE.Vector2 {
+    return out.set(this.composer.readBuffer.width, this.composer.readBuffer.height);
   }
 
   /** Height in pixels of the buffer the 3D scene is drawn into (for point sprites sized in table units). */
@@ -838,6 +892,8 @@ export class Stage {
       this.shake = 0;
     }
     this.camera.lookAt(this.view.target);
+    // what's drawn from this frame's camera before the scene is: the hideout's mist, and its water's mirror
+    for (const fn of this.beforeDraw) fn();
     this.composer.render(dt);
     this.renderOverlay();
   }
@@ -901,6 +957,16 @@ export class Stage {
         // where a Blender floor's gold is (the Boros fortress), shaded as metal
         uGold: { value: null as THREE.Texture | null },
         uHasGold: { value: 0 },
+        // the Dimir hideout: how high its stone stands (what's under water), what the water mirrors overhead and round
+        // it (Mirror), and how the magic in it is burning (1: steadily; up to 2 as it flares)
+        uHeight: { value: null as THREE.Texture | null },
+        uHasHeight: { value: 0 },
+        uCanopy: { value: null as THREE.Texture | null },
+        uHasCanopy: { value: 0 },
+        uMirror: { value: null as THREE.Texture | null },
+        uHasMirror: { value: 0 },
+        uMirrorAt: { value: new THREE.Matrix4() },
+        uBolt: { value: 1 },
         uHasLight: { value: 0 },
         // a Blender arena's detail tile for its mats (the enclave's moss), and the world size one tile covers
         uDetail: { value: null as THREE.Texture | null },

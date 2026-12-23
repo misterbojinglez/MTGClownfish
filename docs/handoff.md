@@ -212,9 +212,11 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   browser there's no setting: the browser's own zoom does the same.
 - **Environments** (`client/src/scene/environments.ts`, chosen on the setup screen, `settings.environment`): each is
   one floor fragment shader over the shared table uniforms (mat boxes, circle, commander colours, `uMatLost`), so it
-  fits every seat layout. The Blender-built arenas (Orzhov basilica, Selesnya enclave, Boros fortress) each have a
+  fits every seat layout. The Blender-built arenas (Orzhov basilica, Selesnya enclave, Boros fortress, Dimir hideout) each have a
   folder in `arenas/` with a README: the floor and lightmap rendered from scripts, props exported through the
-  blender-to-web skill and laid out round the mats by `scene/arenaSet.ts`. Ritual: the floor painting, lava cracks, embers. Meadow: earth clearings at the mat edges
+  blender-to-web skill and laid out round the mats by `scene/arenaSet.ts`. The Dimir hideout
+  also has a height map its floor shader floods with water, `scene/mirror.ts` (the props mirrored in it) and
+  `scene/mist.ts` (ray-marched mist lit by the lightmap); both draw in `Stage.beforeDraw`, once the camera is placed. Ritual: the floor painting, lava cracks, embers. Meadow: earth clearings at the mat edges
   (a strip of meadow parts duel mats, ~1.3 apart), clover and flower fringe in commander colours, wind-swept grass
   (`WIND_GLSL` gusts shared with the 3D blades in `meadowGrass.ts`), cloud shadows. Shoals: sandbars with lapping
   foam, turquoise-to-blue depth, caustics, sun glints. Mat outlines go through `matShape` (rounded, wandering only
