@@ -447,7 +447,7 @@ export class Stage {
     this.useFloorTexture(bf ? bf.src : '/table-floor.jpg');
     if (bf) this.useLightmap(bf.light);
     this.useGoldMask(bf?.gold ?? null);
-    this.useFlood(bf?.height ?? null, bf?.canopy ?? null);
+    this.useFlood(bf?.height ?? null, bf?.canopy ?? null, bf?.carve ?? null);
     this.useDetail(bf?.detail ?? null, bf?.detailSize ?? 12);
     this.placeFloor();
     // daylight for the open-air tables: a brighter, neutral sky over the cards, the ground's colour beneath
@@ -650,14 +650,15 @@ export class Stage {
     });
   }
 
-  /** A flooded floor's height map (linear), and the picture its water mirrors overhead, each loaded once; null: none. */
+  /** A flooded floor's height map and engraving (linear), and the picture its water mirrors overhead, each loaded once; null: none. */
   private wantFlood = '';
-  private useFlood(height: string | null, canopy: string | null): void {
+  private useFlood(height: string | null, canopy: string | null, carve: string | null): void {
     const u = this.tableMaterial.uniforms;
     this.wantFlood = height ?? '';
     u.uHasHeight.value = 0;
     u.uHasCanopy.value = 0;
-    for (const [src, map, has] of [[height, u.uHeight, u.uHasHeight], [canopy, u.uCanopy, u.uHasCanopy]] as const) {
+    u.uHasCarve.value = 0;
+    for (const [src, map, has] of [[height, u.uHeight, u.uHasHeight], [canopy, u.uCanopy, u.uHasCanopy], [carve, u.uCarve, u.uHasCarve]] as const) {
       if (!src) continue;
       const put = (tex: THREE.Texture) => {
         if (this.wantFlood !== height) return;
@@ -978,6 +979,9 @@ export class Stage {
         uHasHeight: { value: 0 },
         uCanopy: { value: null as THREE.Texture | null },
         uHasCanopy: { value: 0 },
+        // the sigil engraved round the eye there (CARVE_GLSL)
+        uCarve: { value: null as THREE.Texture | null },
+        uHasCarve: { value: 0 },
         uMirror: { value: null as THREE.Texture | null },
         uHasMirror: { value: 0 },
         uMirrorAt: { value: new THREE.Matrix4() },

@@ -1,7 +1,8 @@
 """Renders the Dimir hideout (as arenas/orzhov/render.py does the basilica).
 
     blender -b --factory-startup -P render.py -- floor [--preview]   the floor texture, straight down, dry: the game floods it
-    blender -b --factory-startup -P render.py -- maps [--preview]    height.png (where the water lies) and glow.png (the blue magic)
+    blender -b --factory-startup -P render.py -- maps [--preview]    height.png (where the water lies) and glow.png (the blue magic),
+                                                                     carve.png (the engraving round the eye)
     blender -b --factory-startup -P render.py -- light [--preview]   the light on a flat white floor: the mats, and the game's mist
     blender -b --factory-startup -P render.py -- canopy              what the water mirrors: straight up, branches against the mist
     blender -b --factory-startup -P render.py -- wide [--preview]    the arch from the water's edge, as in the concept art (the chooser's picture)
@@ -189,6 +190,7 @@ def render_maps(preview):
     m = maps.build(1024 if preview else 2048)
     save_grey('height', np.clip((m['height'] - maps.H_MIN) / (maps.H_MAX - maps.H_MIN), 0, 1))
     save_grey('glow', m['glow'])
+    save_grey('carve', maps.carving())
 
 
 def render_canopy():

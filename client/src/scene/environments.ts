@@ -66,15 +66,35 @@ export const BOROS_FLOOR = { src: '/arena/boros/floor.webp', light: '/arena/boro
 /**
  * The hideout's floor and lightmap (arenas/dimir/render.py), laid out as the basilica's are. gold: where the blue magic
  * glows (its light on the stone up to 0.62, the lines themselves above). height: how high the stone stands, black
- * hMin to white hMax with the water at 0 (maps.py). canopy: what the water mirrors overhead, laid out as the floor is.
+ * hMin to white hMax with the water at 0 (maps.py). carve: the sigil engraved round the eye (CARVE_GLSL). canopy: what the water mirrors overhead, laid out as the floor is.
  */
 export const DIMIR_FLOOR = {
   src: '/arena/dimir/floor.webp', light: '/arena/dimir/light.webp', gold: '/arena/dimir/glow.webp', height: '/arena/dimir/height.webp',
-  canopy: '/arena/dimir/canopy.webp', hMin: -1.6, hMax: 0.6, w: 116, h: 104, v: 0.5226, ringR: 9,
+  carve: '/arena/dimir/carve.webp', canopy: '/arena/dimir/canopy.webp', hMin: -1.6, hMax: 0.6, w: 116, h: 104, v: 0.5226, ringR: 9,
 };
 
 /** How high the hideout's water lies: below the table (0), so the players' platforms stand out of it (platforms.ts). */
 export const DIMIR_GROUND = -1.5;
+
+/**
+ * The house's sigil round its eye, engraved: how deep the stone is cut there (maps.py carving(): a square CARVE_R each way
+ * from the well's centre), and stone shaded by it. The cut lies in its own shade; the side facing the light (low, from
+ * the far left) catches it, the other falls dark. fuv: the floor picture's; lip: how brightly the lit edge
+ * shows (more under water, which swallows most of it).
+ */
+export const CARVE_GLSL = /* glsl */ `
+  uniform sampler2D uCarve; uniform float uHasCarve;
+  float cut(vec2 at) { return texture2D(uCarve, at).r; }
+  vec3 engrave(vec3 col, vec2 fuv, float strength, float lip) {
+    if (uHasCarve < 0.5) return col;
+    vec2 at = (fuv - vec2(0.5, 0.5226)) * vec2(116.0, 104.0) / 17.2 + 0.5;
+    if (abs(at.x - 0.5) > 0.5 || abs(at.y - 0.5) > 0.5) return col;
+    float e = 1.5 / 1024.0;
+    float lit = dot(vec2(cut(at + vec2(e, 0.0)) - cut(at - vec2(e, 0.0)), cut(at + vec2(0.0, e)) - cut(at - vec2(0.0, e))), vec2(-0.8, 0.6));
+    col *= 1.0 - 0.72 * strength * cut(at);
+    return col * (1.0 + strength * clamp(lit * 4.0, -0.5, 1.6)) + vec3(0.5, 0.6, 0.68) * max(lit, 0.0) * lip * strength;
+  }
+`;
 
 /** The broken rim of a shaft in the hideout's floor (a box): how far outside it a point is. Needs NOISE_GLSL. */
 export const RIM_GLSL = /* glsl */ `
@@ -87,7 +107,7 @@ export const RIM_GLSL = /* glsl */ `
 `;
 
 /** A Blender arena's floor: where it is, or null for the painted and procedural ones. */
-export function blenderFloor(id: EnvId): { src: string; light: string; gold?: string; detail?: string; detailSize?: number; height?: string; canopy?: string; w: number; h: number; v: number; ringR: number } | null {
+export function blenderFloor(id: EnvId): { src: string; light: string; gold?: string; detail?: string; detailSize?: number; height?: string; canopy?: string; carve?: string; w: number; h: number; v: number; ringR: number } | null {
   return id === 'orzhov' ? ORZHOV_FLOOR : id === 'selesnya' ? SELESNYA_FLOOR : id === 'boros' ? BOROS_FLOOR : id === 'dimir' ? DIMIR_FLOOR : null;
 }
 
@@ -948,6 +968,7 @@ const DIMIR_MAIN = /* glsl */ `
   uniform float uBolt;
   uniform vec4 uPlats[4]; uniform float uHoleFlow[4];
   ${RIM_GLSL}
+  ${CARVE_GLSL}
   // rings spreading from drips: one drip a cell, each at its own moments and places
   vec2 drips(vec2 p, float cell, float seed) {
     vec2 id = floor(p / cell);
@@ -1032,6 +1053,7 @@ const DIMIR_MAIN = /* glsl */ `
     vec2 seen = cuv - vec2(-g.x, g.y) * min(depth, 1.0) * wet * 1.6 / uFloorRect.zw;
     vec3 stone = vec3(0.02, 0.025, 0.03);
     if (uHasFloor > 0.5) stone = mix(stone, texture2D(uFloor, seen).rgb, inside);
+    stone = engrave(stone, seen, 1.0, 1.1);
     vec3 light = vec3(0.1);
     if (uHasLight > 0.5) light = mix(light, texture2D(uFloorLight, cuv).rgb, inside);
     // (0 in the shade, 1 in the middle of a shaft)

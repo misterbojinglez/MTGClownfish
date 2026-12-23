@@ -6,7 +6,7 @@ Everything is a function of the point on the floor in Blender's x and y, over th
 
 The pieces: irregular flagstones, some heaved, some sunk, broken into smaller stones in places; at the heart, round the
 table's circle, the ring of an ancient arch laid flat, its stones split by blue lightning; inside it a well, the
-sigil of the house on its bed; long cracks running out from the ring across the paving."""
+house's eye alight on its bed and the rest of its sigil engraved round it; long cracks running out from the ring across the paving."""
 import math
 import random
 
@@ -17,6 +17,8 @@ CX, CY = 0.0, 2.35
 # what the height map's black and white stand for (the game reads it back: environments.ts DIMIR_FLOOR)
 H_MIN, H_MAX = -1.6, 0.6
 RING_IN, RING_OUT = 8.7, 12.6
+# the engraving's own map covers this far each way from the well's centre (environments.ts CARVE_GLSL)
+CARVE_R = 8.6
 KERB_OUT = 14.0
 
 
@@ -94,7 +96,8 @@ class Strokes:
 
     def __init__(self, x, y):
         self.x, self.y = x, y
-        self.px = FLOOR_W / x.shape[1]
+        self.px = float(x[0, 1] - x[0, 0])
+        self.x0, self.y0 = float(x[0, 0]) - self.px / 2, float(y[0, 0]) - self.px / 2
         self.v = np.zeros(x.shape, np.float32)
 
     def line(self, pts, w0, w1=None, bright=1.0, soft=0.06):
@@ -105,10 +108,10 @@ class Strokes:
             (ax, ay), (bx, by) = pts[i], pts[i + 1]
             wa, wb = w0 + (w1 - w0) * i / n, w0 + (w1 - w0) * (i + 1) / n
             pad = max(wa, wb) + soft + 2 * self.px
-            i0 = max(0, int((min(ax, bx) - pad + FLOOR_W / 2) / self.px))
-            i1 = min(W, int((max(ax, bx) + pad + FLOOR_W / 2) / self.px) + 1)
-            j0 = max(0, int((min(ay, by) - pad + FLOOR_H / 2) / self.px))
-            j1 = min(H, int((max(ay, by) + pad + FLOOR_H / 2) / self.px) + 1)
+            i0 = max(0, int((min(ax, bx) - pad - self.x0) / self.px))
+            i1 = min(W, int((max(ax, bx) + pad - self.x0) / self.px) + 1)
+            j0 = max(0, int((min(ay, by) - pad - self.y0) / self.px))
+            j1 = min(H, int((max(ay, by) + pad - self.y0) / self.px) + 1)
             if i0 >= i1 or j0 >= j1:
                 continue
             X, Y = self.x[j0:j1, i0:i1], self.y[j0:j1, i0:i1]
@@ -147,9 +150,9 @@ def arc(c, r, a0, a1, n=40):
     return [(c[0] + math.cos(a0 + (a1 - a0) * i / n) * r, c[1] + math.sin(a0 + (a1 - a0) * i / n) * r) for i in range(n + 1)]
 
 
-def sigil(S):
-    """The mark on the well's bed: a watching eye, its lids two arcs drawn out to hooked points, a slit pupil in an
-    iris, blades standing above and below it."""
+def eye(S):
+    """The heart of the house's sigil, alight on the well's bed: a watching eye, its lids two arcs drawn out to hooked
+    points, a slit pupil in an iris."""
     c = (CX, CY)
     w = 0.17
     half, bulge = 5.6, 2.35
@@ -161,14 +164,31 @@ def sigil(S):
         # the lids' ends hook on past the corners
         x = s * half
         S.line([(c[0] + x, c[1]), (c[0] + x * 1.13, c[1] + 0.12 * s), (c[0] + x * 1.24, c[1] + 0.55 * s), (c[0] + x * 1.25, c[1] + 1.15 * s)], w, 0.05)
-        # blades above and below, and a pair of smaller ones leaning off each
-        S.line([(c[0], c[1] + s * 3.0), (c[0] - 0.42, c[1] + s * 4.1), (c[0], c[1] + s * 7.2), (c[0] + 0.42, c[1] + s * 4.1), (c[0], c[1] + s * 3.0)], w * 0.8)
-        for k in (-1, 1):
-            S.line([(c[0] + k * 1.7, c[1] + s * 2.75), (c[0] + k * 2.1, c[1] + s * 3.9), (c[0] + k * 3.3, c[1] + s * 5.6)], w * 0.9, 0.05)
-            S.line([(c[0] + k * 3.4, c[1] + s * 2.0), (c[0] + k * 4.3, c[1] + s * 2.7), (c[0] + k * 6.0, c[1] + s * 3.3)], w * 0.8, 0.05)
     S.line(arc(c, 1.75, 0, math.tau, 64), w)
     S.line([(c[0], c[1] + 1.35), (c[0] - 0.36, c[1]), (c[0], c[1] - 1.35), (c[0] + 0.36, c[1]), (c[0], c[1] + 1.35)], w)
-    S.line(arc(c, 8.0, 0, math.tau, 120), 0.1, bright=0.8)
+
+
+def marks(S, soft=0.06, wide=0.0):
+    """The rest of the sigil, engraved in the stone round the eye: blades standing above and below it, a pair of smaller
+    ones leaning off each, and the ring. soft: how wide the cut's sloping sides are; wide: how
+    much broader than the floor's own lines."""
+    c = (CX, CY)
+    for s in (1, -1):
+        S.line([(c[0], c[1] + s * 3.0), (c[0] - 0.42, c[1] + s * 4.1), (c[0], c[1] + s * 7.2), (c[0] + 0.42, c[1] + s * 4.1), (c[0], c[1] + s * 3.0)], 0.136 + wide, soft=soft)
+        for k in (-1, 1):
+            S.line([(c[0] + k * 1.7, c[1] + s * 2.75), (c[0] + k * 2.1, c[1] + s * 3.9), (c[0] + k * 3.3, c[1] + s * 5.6)], 0.153 + wide, 0.05 + wide * 0.4, soft=soft)
+            S.line([(c[0] + k * 3.4, c[1] + s * 2.0), (c[0] + k * 4.3, c[1] + s * 2.7), (c[0] + k * 6.0, c[1] + s * 3.3)], 0.136 + wide, 0.05 + wide * 0.4, soft=soft)
+    S.line(arc(c, 8.0, 0, math.tau, 240), 0.1 + wide, bright=0.9, soft=soft)
+
+
+def carving(px=1024):
+    """The engraving close up, how deep it's cut at every point (0..1), bottom row first: a square CARVE_R each way from
+    the well's centre, far finer than the floor's maps, so the cut stays crisp. Worn shallower in places."""
+    a = ((np.arange(px, dtype=np.float32) + 0.5) / px * 2 - 1) * CARVE_R
+    x, y = np.meshgrid(a + CX, a + CY)
+    S = Strokes(x, y)
+    marks(S, soft=0.1, wide=0.09)
+    return S.v * (0.62 + 0.38 * smooth(0.35, 0.55, fbm(x * 0.8, y * 0.8, 71, 4)))
 
 
 def blur(v, radius):
@@ -295,10 +315,11 @@ def build(width=4096):
         lightning(S, grng, p, q, w, 0.95, 0.1, 5)
     crack = S.v.copy()
     S.v[:] = 0
-    sigil(S)
+    eye(S)
     worn = 0.45 + 0.55 * smooth(0.35, 0.55, fbm(x * 0.8, y * 0.8, 71, 4))
     mark = S.v * worn
-    # the cracks are cut into the stone, the sigil into the well's bed; the magic comes and goes along the long cracks
+    marks(S)
+    # the cracks are cut into the stone, the whole sigil into the well's bed; the magic comes and goes along the long cracks
     height = height - 0.22 * crack - 0.08 * S.v
     along = 0.25 + 0.75 * smooth(0.4, 0.6, fbm(x * 0.16, y * 0.16, 81, 3))
     along = np.where(r < 13.2, np.maximum(along, 0.6), along)

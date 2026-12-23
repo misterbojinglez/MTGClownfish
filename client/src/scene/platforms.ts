@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { Stage } from './stage';
-import { DIMIR_GROUND, NOISE_GLSL, RIM_GLSL } from './environments';
+import { CARVE_GLSL, DIMIR_GROUND, NOISE_GLSL, RIM_GLSL } from './environments';
 import { Frame, type Magic } from './magic';
 import { MIRROR_LAYER } from './mirror';
 import { settings } from '../settings';
@@ -138,12 +138,13 @@ export class Platforms {
   private dress(m: THREE.MeshStandardMaterial): void {
     const u = this.stage.lifeUniforms;
     m.onBeforeCompile = (s) => {
-      Object.assign(s.uniforms, { uFloorRect: u.uFloorRect, uFloorLight: u.uFloorLight, uHasLight: u.uHasLight, uGold: u.uGold, uHasGold: u.uHasGold, uBolt: u.uBolt, uCircle: u.uCircle });
+      Object.assign(s.uniforms, { uFloorRect: u.uFloorRect, uFloorLight: u.uFloorLight, uHasLight: u.uHasLight, uGold: u.uGold, uHasGold: u.uHasGold, uBolt: u.uBolt, uCircle: u.uCircle, uCarve: u.uCarve, uHasCarve: u.uHasCarve });
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vAt;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvAt = (modelMatrix * vec4(position, 1.0)).xyz;');
       s.fragmentShader = s.fragmentShader.replace('#include <common>', /* glsl */ `#include <common>
         varying vec3 vAt; uniform vec4 uFloorRect; uniform sampler2D uFloorLight; uniform float uHasLight; uniform sampler2D uGold; uniform float uHasGold; uniform float uBolt; uniform vec3 uCircle;
-        ${FOG_GLSL}`)
+        ${FOG_GLSL}
+        ${CARVE_GLSL}`)
         .replace('#include <opaque_fragment>', /* glsl */ `
           vec2 fuv = clamp(vec2(0.5 + (vAt.x - uFloorRect.x) / uFloorRect.z, 0.5226 - (vAt.z - uFloorRect.y) / uFloorRect.w), 0.0, 1.0);
           float lum = uHasLight > 0.5 ? texture2D(uFloorLight, fuv).g : 0.2;
@@ -151,9 +152,12 @@ export class Platforms {
           // (evened out, so cards stand off it wherever they lie)
           outgoingLight *= mix(0.78, 1.42, smoothstep(0.1, 0.62, lum)) * vec3(0.9, 0.97, 1.06);
           outgoingLight *= mix(0.42, 1.0, smoothstep(${(-H).toFixed(2)} + 0.1, ${(-H).toFixed(2)} + 0.75, vAt.y));
+          // the sigil runs on across the stone: the eye alight, the rest engraved
+          float top = smoothstep(-0.5, -0.15, vAt.y);
+          outgoingLight = engrave(outgoingLight, fuv, top, 0.13);
           if (uHasGold > 0.5) {
-            float g = texture2D(uGold, fuv).r, top = smoothstep(-0.5, -0.15, vAt.y);
-            float eye = smoothstep(1.06, 0.98, length(vAt.xz - uCircle.xy) / uCircle.z);
+            float g = texture2D(uGold, fuv).r;
+            float eye = smoothstep(0.9, 0.84, length(vAt.xz - uCircle.xy) / uCircle.z);
             outgoingLight += vec3(0.05, 0.15, 0.75) * smoothstep(0.62, 0.9, g) * eye * top * 0.3 * uBolt;
           }
           outgoingLight = mix(outgoingLight, deepColor(under), deepFog(under));
