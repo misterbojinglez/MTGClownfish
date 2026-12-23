@@ -508,7 +508,7 @@ export class Hud {
     logo.sizes = 'min(560px, 72vw)';
     logo.alt = 'MTGClownfish';
     title.append(logo);
-    ov.append(title, h('p', 'sub tagline', 'Test your deck against Forge-driven competition'));
+    ov.append(title, h('p', 'sub tagline', 'Play Commander Arena-style, with friends, bots or both!'));
     // the ways to play against the AI, each with a little plan of its table; online play beneath, apart
     const opts: [string, string, 'constructed' | 'commander', number][] = [
       ['Duel', 'One on one, with a precon or your own deck', 'constructed', 2],
