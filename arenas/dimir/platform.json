@@ -1,0 +1,37 @@
+{
+ "what": "The contract between the Blender props (props_blend.py) and the game (the platforms: client/src/scene/platforms.ts), for blender-to-web's build_web_glb.py and finish.py. Units are game units (a card is 2.5 wide), not metres.",
+ "model": {
+  "file": "dimir-platform.glb",
+  "root": "DIMIR_PLATFORM",
+  "sections": {
+   "LeafFar": {
+    "collection": "01_leaffar",
+    "triangles": 15000,
+    "atlas_px": 2048
+   },
+   "LeafNear": {
+    "collection": "02_leafnear",
+    "triangles": 15000,
+    "atlas_px": 2048
+   }
+  },
+  "emissive": {},
+  "drop_objects": [],
+  "drop_materials": [],
+  "priority": {
+   "keep": [
+    "LeafFar",
+    "LeafNear"
+   ],
+   "give": []
+  },
+  "loose_max": 0.01,
+  "cull": "section",
+  "ao_distance": 1.2,
+  "normals": true
+ },
+ "page": {
+  "what": "Not a page: the game lays the props out round the players' mats (arenaSet.ts DIMIR placements).",
+  "sections": []
+ }
+}

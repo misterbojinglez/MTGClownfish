@@ -88,6 +88,11 @@ def materials():
         'stone': rock('ArchStone', (0.11, 0.125, 0.145), (0.3, 0.33, 0.35), moss=0.45),
         'slab': rock('SlabStone', (0.17, 0.185, 0.19), (0.5, 0.52, 0.5), moss=0.7, streak=0.8),
         'rubble': rock('RubbleStone', (0.1, 0.112, 0.125), (0.26, 0.28, 0.29), moss=0.8),
+        'pave': rock('PaveStone', (0.125, 0.14, 0.16), (0.32, 0.345, 0.36), moss=0.3, streak=0.45),
+        'pave_pale': rock('PavePale', (0.19, 0.205, 0.22), (0.44, 0.46, 0.46), moss=0.3, streak=0.5),
+        'pave_dark': rock('PaveDark', (0.075, 0.088, 0.105), (0.21, 0.235, 0.255), moss=0.45, streak=0.4),
+        'kerb': rock('KerbStone', (0.2, 0.215, 0.225), (0.5, 0.52, 0.52), moss=0.55, streak=0.6),
+        'bed': kit.plain('Bed', (0.02, 0.022, 0.025), rough=0.9, noise_amt=0.3),
         'bark': bark('DeadBark'),
         'magic': kit.glow('BlueMagic', (0.12, 0.26, 1.0), 14.0),
         'twig': kit.plain('Twig', (0.06, 0.048, 0.04), rough=0.8, noise_amt=0.3),
@@ -473,4 +478,67 @@ def tussock(M):
     return pk.join('Tussock', p)
 
 
+# half the platform's length and depth, and how far its top stands over the water (client/src/scene/platforms.ts)
+PLAT_X, PLAT_Y, PLAT_H = 25.0, 6.0, 1.5
+
+
+def leaf(M, name, seed, side):
+    """Half of a player's platform: heavy masonry standing out of the water, paved for the cards, a kerb of great
+    blocks along its outer edge and ends. The two halves meet in a joint down the platform's middle, since they are
+    the leaves of a trapdoor. Its top is at z = 0, y from the joint (0) out to the edge (side * PLAT_Y)."""
+    rng = random.Random(seed)
+    p = []
+    n = [0]
+
+    def stone(x0, x1, y0, y1, z0, z1, amount=0.07, cuts=2, bevel=0.09, mat='pave'):
+        g = 0.035
+        j = lambda: rng.uniform(-0.03, 0.03)  # noqa: E731
+        c = boxc(x0 + g, x1 - g, y0 + g, y1 - g, z0, z1)
+        c = [(x + j(), y + j(), z + (rng.uniform(-0.035, 0.0) if i > 3 else 0)) for i, (x, y, z) in enumerate(c)]
+        if side < 0:      # (mirrored: the ring runs the other way, set right by the normals' recalculation)
+            c = [(x, -y, z) for x, y, z in c]
+        p.append(block(f'{name}{n[0]}', M[mat], c, seed * 50 + n[0], cuts=cuts, amount=amount, bevel=bevel, fine=0.03))
+        n[0] += 1
+
+    def run(a, b, lo, hi):
+        """Lengths from a to b, each between lo and hi."""
+        at = [a]
+        while b - at[-1] > hi + lo:
+            at.append(at[-1] + rng.uniform(lo, hi))
+        if b - at[-1] > hi:
+            at.append((at[-1] + b) / 2)
+        return at + [b]
+
+    end, kerb = PLAT_X - 1.05, PLAT_Y - 1.0
+    # the paving: two courses of great flags, their joints broken, no two quite the same stone
+    ys = [0.0, 2.65, kerb]
+    for r in range(2):
+        xs = run(-end, end, 2.9, 6.4)
+        for a, b in zip(xs, xs[1:]):
+            stone(a, b, ys[r], ys[r + 1], -0.8, -0.09 - rng.choice((0, 0, 0.02, 0.05)), amount=0.06, cuts=3, mat=rng.choice(('pave', 'pave', 'pave_pale', 'pave_dark')))
+    # the kerb, its blocks deeper than the flags and a little proud of them, one or two of them slumped
+    xs = run(-PLAT_X, PLAT_X, 2.3, 4.6)
+    for a, b in zip(xs, xs[1:]):
+        slump = 0.12 if rng.random() < 0.12 else 0.0
+        stone(a, b, kerb - rng.uniform(0, 0.08), PLAT_Y - rng.uniform(0.0, 0.14), -1.15, -0.02 - slump, amount=0.1, cuts=3, bevel=0.12, mat='kerb')
+    for s in (-1, 1):
+        zs = run(0.0, kerb, 1.4, 2.3)
+        for a, b in zip(zs, zs[1:]):
+            x0, x1 = sorted((s * end, s * (PLAT_X - rng.uniform(0.0, 0.12))))
+            stone(x0, x1, a, b, -1.15, -0.08, amount=0.08, cuts=3, bevel=0.11, mat='kerb')
+    # the course it stands on, at the waterline, reaching out a little
+    xs = run(-PLAT_X - 0.1, PLAT_X + 0.1, 2.4, 4.2)
+    for a, b in zip(xs, xs[1:]):
+        stone(a, b, kerb, PLAT_Y + rng.uniform(0.04, 0.2), -2.2, -1.12, amount=0.12, bevel=0.14)
+    for s in (-1, 1):
+        x0, x1 = sorted((s * end, s * (PLAT_X + rng.uniform(0.04, 0.16))))
+        for a, b in ((0.0, 2.6), (2.6, kerb)):
+            stone(x0, x1, a, b, -2.2, -1.12, amount=0.12, bevel=0.14)
+    # what they're bedded in, closing the joints
+    y0, y1 = sorted((side * 0.05, side * (PLAT_Y - 0.25)))
+    p.append(block('bed', M['bed'], boxc(-PLAT_X + 0.25, PLAT_X - 0.25, y0, y1, -1.9, -0.24), seed, cuts=0, amount=0.0, bevel=0.0, fine=0.0))
+    return pk.join(name, p)
+
+
+PLATFORM = {'LeafFar': lambda M: leaf(M, 'LeafFar', 61, 1), 'LeafNear': lambda M: leaf(M, 'LeafNear', 67, -1)}
 BUILDERS = {'Arch': arch, 'Tree': tree, 'Slab': slab, 'Shard': shard, 'Rubble': rubble, 'Thicket': thicket, 'Tussock': tussock}

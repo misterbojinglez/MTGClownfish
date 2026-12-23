@@ -78,7 +78,7 @@ export class Mist {
   private readonly eye = { value: new THREE.Vector3() };
   private readonly screen = { value: new THREE.Vector2(1, 1) };
 
-  constructor(private readonly stage: Stage, o: MistOptions) {
+  constructor(private readonly stage: Stage, o: MistOptions, ground = 0) {
     const u = stage.lifeUniforms;
     const sun = o.sun.clone().normalize();
     this.march = new THREE.ShaderMaterial({
@@ -91,7 +91,7 @@ export class Mist {
         uFloorLight: u.uFloorLight, uHasLight: u.uHasLight, uGold: u.uGold, uHasGold: u.uHasGold, uBolt: u.uBolt,
         uInverse: this.inverse, uEye: this.eye, uLamps: this.lamps, uLampCount: this.lampCount,
         uNoise: { value: noiseVolume() }, uSun: { value: sun }, uTop: { value: o.top }, uDensity: { value: o.density },
-        uLight: { value: new THREE.Color(o.light) }, uGlow: { value: new THREE.Color(o.glow) },
+        uLight: { value: new THREE.Color(o.light) }, uGlow: { value: new THREE.Color(o.glow) }, uGround: { value: ground },
       },
       vertexShader: FULLSCREEN,
       fragmentShader: /* glsl */ `
@@ -99,17 +99,19 @@ export class Mist {
         uniform float uTime; uniform vec4 uMats[4]; uniform int uMatCount; uniform float uMatLost[4]; uniform vec3 uCircle; uniform vec4 uFloorRect;
         uniform sampler2D uFloorLight; uniform float uHasLight; uniform sampler2D uGold; uniform float uHasGold; uniform float uBolt;
         uniform mat4 uInverse; uniform vec3 uEye; uniform vec4 uLamps[8]; uniform int uLampCount;
-        uniform sampler3D uNoise; uniform vec3 uSun; uniform float uTop; uniform float uDensity; uniform vec3 uLight; uniform vec3 uGlow;
+        uniform sampler3D uNoise; uniform vec3 uSun; uniform float uTop; uniform float uDensity; uniform vec3 uLight; uniform vec3 uGlow; uniform float uGround;
         varying vec2 vUv;
         vec2 floorUv(vec2 p) { return vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, 0.5226 - (p.y - uFloorRect.y) / uFloorRect.w); }
         void main() {
           vec4 far = uInverse * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+          // (heights here are over the ground)
+          vec3 eye = uEye - vec3(0.0, uGround, 0.0);
           vec3 dir = normalize(far.xyz / far.w - uEye);
           float k = uCircle.z / 9.0;
           float top = uTop * k;
           // through the layer, from where the ray enters it to the water
           if (dir.y > -0.02) { gl_FragColor = vec4(0.0); return; }
-          float t0 = max(0.0, (top - uEye.y) / dir.y), t1 = -uEye.y / dir.y;
+          float t0 = max(0.0, (top - eye.y) / dir.y), t1 = -eye.y / dir.y;
           if (t1 <= t0) { gl_FragColor = vec4(0.0); return; }
           float dt = (t1 - t0) / float(STEPS);
           // each pixel starts a different fraction of a step in, so the steps don't show as bands
@@ -117,7 +119,7 @@ export class Mist {
           vec3 sum = vec3(0.0);
           float seen = 1.0;
           for (int i = 0; i < STEPS; i++) {
-            vec3 x = uEye + dir * t;
+            vec3 x = eye + dir * t;
             t += dt;
             float h = max(x.y, 0.0) / k;
             // wisps: two sizes of noise drifting different ways
@@ -127,7 +129,7 @@ export class Mist {
             float wisp = smoothstep(0.34, 0.68, n);
             // thick on the water, thinning upward; a clearer haze above for the shafts to show in
             float d = exp(-h * 0.7) * wisp * 1.5 + (0.1 + 0.4 * wisp) * smoothstep(uTop, uTop * 0.45, h);
-            // thinner over the players' mats, where the ward holds
+            // thinner over the players' mats, so cards read
             float over = 0.0;
             for (int m = 0; m < 4; m++) {
               if (m >= uMatCount) break;

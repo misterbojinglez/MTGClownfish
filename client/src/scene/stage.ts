@@ -8,8 +8,9 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createPalmPass, PALM_DURATION, PALM_IMPACT } from './counterPalm';
 import { onSettings, settings } from '../settings';
 import { uiZoom } from '../uiScale';
-import { blenderFloor, envInfo, floorFragment, type EnvId } from './environments';
+import { blenderFloor, DIMIR_GROUND, envInfo, floorFragment, type EnvId } from './environments';
 import { ShoalsLife } from './shoalsLife';
+import { Platforms } from './platforms';
 import { ArenaSet, BOROS, DIMIR, ORZHOV, SELESNYA } from './arenaSet';
 
 // Camera framing measured from Arena's battlefield scenes (docs/arena-reference.md).
@@ -117,6 +118,11 @@ export class Stage {
   private selesnya!: ArenaSet;
   private boros!: ArenaSet;
   private dimir!: ArenaSet;
+  /** the hideout's play areas, and the trapdoors they are */
+  platforms!: Platforms;
+  /** the floor, and what catches the shadows on it */
+  private table!: THREE.Mesh;
+  private catcher!: THREE.Mesh;
   /** the floor texture and lightmap the current environment wants (one arriving late for another is set aside) */
   private wantFloor = '';
   private wantLight = '';
@@ -174,6 +180,7 @@ export class Stage {
     this.selesnya = new ArenaSet(this, SELESNYA);
     this.boros = new ArenaSet(this, BOROS);
     this.dimir = new ArenaSet(this, DIMIR);
+    this.platforms = new Platforms(this, () => this.dimir.refreshMirror());
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -412,6 +419,13 @@ export class Stage {
     this.selesnya.setActive(id === 'selesnya');
     this.boros.setActive(id === 'boros');
     this.dimir.setActive(id === 'dimir');
+    this.platforms.setActive(id === 'dimir');
+    // the hideout's water lies below the table, whose level its platforms stand at
+    const ground = id === 'dimir' ? DIMIR_GROUND : 0;
+    this.table.position.y = ground - 0.02;
+    this.catcher.position.y = ground - 0.01;
+    // (the platforms hide much of it: drawn first, they save shading it there)
+    this.table.renderOrder = id === 'dimir' ? 1 : 0;
     // the sun: in the fortress low in the afternoon over the right-hand wall, a little toward the gatehouse (as its
     // floor was rendered: arenas/boros/fortress.py SUN_FROM), golden, so the props throw long shadows toward the near
     // left as the walls do; everywhere else from the left and behind you, as it always was
@@ -485,7 +499,7 @@ export class Stage {
    * A lost player's mat (by tableMats index) in the Blender arenas or the shoals: withered, burnt away, under the tide (0..1),
    * over `seconds`, or at once. Resolves when it's done. (The ritual mat collapses into magma instead: Collapse.)
    */
-  setMatLost(index: number, seconds = 0): Promise<void> {
+  setMatLost(index: number, seconds = 0, ease = 'sine.inOut'): Promise<void> {
     const u = this.tableMaterial.uniforms.uMatLost;
     if (index < 0 || index > 3) return Promise.resolve();
     if (seconds <= 0) {
@@ -495,7 +509,7 @@ export class Stage {
     }
     const st = { v: u.value[index] as number };
     return new Promise((resolve) => {
-      gsap.to(st, { v: 1, duration: seconds, ease: 'sine.inOut', onUpdate: () => void (u.value[index] = st.v), onComplete: () => resolve() });
+      gsap.to(st, { v: 1, duration: seconds, ease, onUpdate: () => void (u.value[index] = st.v), onComplete: () => resolve() });
     });
   }
 
@@ -511,7 +525,8 @@ export class Stage {
     u.uHoleCount.value = Math.min(4, holes.length);
     // the floor's discard is compiled in only while there are pits: a shader that can discard loses the GPU's
     // hidden-surface removal, and the floor would be shaded even under the cards
-    const want = holes.length > 0;
+    // (the hideout's floor always has it, since it's drawn after all that hides it: see setEnvironment)
+    const want = holes.length > 0 && this.environment() !== 'dimir';
     if (('FLOOR_HOLES' in this.tableMaterial.defines) !== want) {
       if (want) this.tableMaterial.defines.FLOOR_HOLES = '';
       else delete this.tableMaterial.defines.FLOOR_HOLES;
@@ -967,6 +982,9 @@ export class Stage {
         uHasMirror: { value: 0 },
         uMirrorAt: { value: new THREE.Matrix4() },
         uBolt: { value: 1 },
+        // its players' platforms (world boxes), and how hard the water is running into each shaft (uHoles)
+        uPlats: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
+        uHoleFlow: { value: [0, 0, 0, 0] },
         uHasLight: { value: 0 },
         // a Blender arena's detail tile for its mats (the enclave's moss), and the world size one tile covers
         uDetail: { value: null as THREE.Texture | null },
@@ -998,13 +1016,13 @@ export class Stage {
 
     });
     this.useFloorTexture('/table-floor.jpg');
-    const table = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), this.tableMaterial);
+    const table = this.table = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), this.tableMaterial);
     table.rotation.x = -Math.PI / 2;
     table.position.y = -0.02;
     this.scene.add(table);
 
     // shadows land on a transparent catcher above the shader surface
-    const catcher = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), new THREE.ShadowMaterial({ opacity: 0.45 }));
+    const catcher = this.catcher = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), new THREE.ShadowMaterial({ opacity: 0.45 }));
     catcher.rotation.x = -Math.PI / 2;
     catcher.position.y = -0.01;
     catcher.receiveShadow = true;

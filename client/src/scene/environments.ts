@@ -17,15 +17,15 @@
 //   dimir: a Dimir hideout, built and lit in Blender (arenas/dimir): a drowned stone passage under dead trees, its flags
 //           half under black water (raised by the floor's height map, mirroring the branches, the mist and the glowing
 //           arches: mirror.ts), an arch's stones laid in a ring round a well with the house's eye in its bed, blue
-//           lightning alive in the cracks; cold shafts of light in a ray-marched mist (mist.ts); mats are stones the
-//           water is warded off by a crackling line; arches, trees, slabs and glowing shards round them (arenaSet.ts).
+//           lightning alive in the cracks; cold shafts of light in a ray-marched mist (mist.ts); mats are
+//           masonry platforms standing out of the water (platforms.ts); arches, trees, slabs and glowing shards round them (arenaSet.ts).
 //   shoals: shallow turquoise sea; mats are sandbars with water lapping and foaming at their shores, the sea
 //           rippling, glinting and throwing caustics on the sand beneath; rock formations, seagrass beds and fish
 //           swimming under the surface (ShoalsLife).
 // Every environment's floor is one fragment shader over the same uniforms (Stage.buildTable), worked out from the
 // mats' world boxes, so it fits any seat arrangement. uMatLost[i] (0..1) is mat i's defeat: the enclave's
 // vine wilts once the brambles have dragged the board under (vines.ts), the basilica's carpet burns away, the tide covers a lost
-// sandbar (a stand-in), and the ritual mat collapses into magma instead.
+// sandbar (a stand-in), and the ritual mat collapses into magma instead; the hideout's opens as a trapdoor (platforms.ts).
 
 export type EnvId = 'ritual' | 'selesnya' | 'shoals' | 'orzhov' | 'boros' | 'dimir';
 
@@ -72,6 +72,19 @@ export const DIMIR_FLOOR = {
   src: '/arena/dimir/floor.webp', light: '/arena/dimir/light.webp', gold: '/arena/dimir/glow.webp', height: '/arena/dimir/height.webp',
   canopy: '/arena/dimir/canopy.webp', hMin: -1.6, hMax: 0.6, w: 116, h: 104, v: 0.5226, ringR: 9,
 };
+
+/** How high the hideout's water lies: below the table (0), so the players' platforms stand out of it (platforms.ts). */
+export const DIMIR_GROUND = -1.5;
+
+/** The broken rim of a shaft in the hideout's floor (a box): how far outside it a point is. Needs NOISE_GLSL. */
+export const RIM_GLSL = /* glsl */ `
+  const float RIM_IN = 0.3;
+  float rag(vec2 p) { return (noise(p * 0.8) - 0.5) * 0.34 + (noise(p * 2.6) - 0.5) * 0.16; }
+  float sdRim(vec2 p, vec4 b) {
+    vec2 q = abs(p - (b.xy + b.zw) * 0.5) - (b.zw - b.xy) * 0.5;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) + RIM_IN + rag(p);
+  }
+`;
 
 /** A Blender arena's floor: where it is, or null for the painted and procedural ones. */
 export function blenderFloor(id: EnvId): { src: string; light: string; gold?: string; detail?: string; detailSize?: number; height?: string; canopy?: string; w: number; h: number; v: number; ringR: number } | null {
@@ -923,8 +936,8 @@ const BOROS_MAIN = /* glsl */ `
  * sunken stones and the well are under it, seen through ripples (wandering waves, and rings from drips) and drowned in
  * its colour with depth. It mirrors what's above it: the canopy (branches against pale mist, a picture Blender drew,
  * at its true height, so it slides as the camera moves) and the glowing props (mirror.ts). The magic in the cracks
- * pulses along them and flares with uBolt. The mats are ground the water is kept off by a ward: a crackling blue line,
- * the stone inside dry and quiet so cards read. A lost player's ward fails: black water pours in and lies over it.
+ * pulses along them and flares with uBolt. The mats are platforms of masonry standing out of it (platforms.ts); a lost
+ * player's opens as a trapdoor, and the water here runs to the shaft, streaked and white at its edge, and over.
  */
 const DIMIR_MAIN = /* glsl */ `
   uniform sampler2D uFloorLight; uniform float uHasLight;
@@ -933,6 +946,8 @@ const DIMIR_MAIN = /* glsl */ `
   uniform sampler2D uCanopy; uniform float uHasCanopy;
   uniform sampler2D uMirror; uniform float uHasMirror; uniform mat4 uMirrorAt;
   uniform float uBolt;
+  uniform vec4 uPlats[4]; uniform float uHoleFlow[4];
+  ${RIM_GLSL}
   // rings spreading from drips: one drip a cell, each at its own moments and places
   vec2 drips(vec2 p, float cell, float seed) {
     vec2 id = floor(p / cell);
@@ -969,46 +984,49 @@ const DIMIR_MAIN = /* glsl */ `
     float inside = smoothstep(0.0, 0.03, fuv.x) * smoothstep(1.0, 0.97, fuv.x) * smoothstep(0.0, 0.03, fuv.y) * smoothstep(1.0, 0.97, fuv.y);
     vec2 cuv = clamp(fuv, 0.0, 1.0);
 
-    // the mats: how far inside one this is, and how far its ward has failed
-    float mat = 0.0, flood = 0.0, wardLine = 0.0, wardGlow = 0.0, edge = 1e3;
+    // the players' platforms standing in it: how far off the nearest is
+    float edge = 1e3;
+    for (int i = 0; i < 4; i++) if (i < uMatCount) edge = min(edge, sdBox(p, uPlats[i]));
+    // the shafts where lost players' trapdoors have opened: the water runs to them and over
+    float pull = 0.0, off = 1e3;
+    vec2 to = vec2(0.0);
+    // (always built in, so the first trapdoor of a game doesn't stop to build a shader)
     for (int i = 0; i < 4; i++) {
-      if (i >= uMatCount) break;
-      float sd = sdBox(p, uMats[i]);
-      if (sd > 2.5) continue;
-      float lost = uMatLost[i];
-      edge = min(edge, sd);
-      if (sd < 0.0) {
-        mat = 1.0;
-        // black water runs in from the edges, round the higher ground
-        float n = fbm(p * 0.28 + float(i) * 9.1) * 0.8 + noise(p * 1.6) * 0.2;
-        flood = lost <= 0.0 ? 0.0 : smoothstep(n - 0.05, n + 0.09, lost * 1.35 - 0.15 + 0.25 * lost * smoothstep(-4.0, 0.0, sd));
+      if (i >= uHoleCount) break;
+      float sd = sdRim(p, uHoles[i]);
+      if (sd < 0.0) discard;
+      float f = exp(-sd * 0.42) * uHoleFlow[i];
+      if (f > pull) {
+        pull = f; off = sd;
+        vec2 q = p - (uHoles[i].xy + uHoles[i].zw) * 0.5, h = (uHoles[i].zw - uHoles[i].xy) * 0.5;
+        to = -normalize(sign(q) * max(abs(q) - h, vec2(0.0)) + 1e-4);
       }
-      // the ward: a line that never quite lies still, brighter where a charge is running round it
-      float jag = (noise(p * 1.9 + vec2(uTime * 1.3, -uTime * 0.9)) - 0.5) * 0.2 + (noise(p * 5.5 - uTime * 2.1) - 0.5) * 0.09;
-      float d = abs(sd + 0.2 + jag);
-      vec4 b = uMats[i];
-      float round_ = perimeter(p - (b.xy + b.zw) * 0.5, (b.zw - b.xy) * 0.5);
-      float run = fract(round_ * 2.0 - uTime * 0.045 + float(i) * 0.37);
-      float charge = 0.3 + 0.7 * pow(run, 3.0) * smoothstep(1.0, 0.985, run) + 0.3 * (uBolt - 1.0);
-      float on = 1.0 - smoothstep(0.0, 0.35, lost);
-      wardLine += smoothstep(0.075, 0.015, d) * charge * on;
-      wardGlow += (exp(-d * 2.4) * 0.55 + exp(-d * 9.0) * 0.6) * charge * on;
     }
-    float dry = mat * (1.0 - flood);
 
     // how deep the water is here (in table units)
     float h = -1.0;
     if (uHasHeight > 0.5) h = mix(-1.0, mix(H_MIN, H_MAX, texture2D(uHeight, cuv).r), inside) * k;
     float level = 0.012 * sin(uTime * 0.6 + p.x * 0.13) + 0.018 * (noise(p * 0.5 + uTime * 0.12) - 0.5);
-    level = mix(level, -9.0, dry);
-    level += 0.42 * k * mat * flood;
+    // the course each platform stands on, just under the surface; and the water thinning as it runs to a shaft
+    float ledge = smoothstep(1.15, 0.75, edge + (noise(p * 1.1) - 0.5) * 0.5);
+    h = mix(h, max(h, -0.42 * k), ledge);
+    level -= 0.3 * k * pull * pull;
     float depth = level - h;
     float wet = smoothstep(-0.02 * k, 0.07 * k, depth);
     // it wets the stone a good way above itself (a narrow band drew squiggles round every flag lying at the waterline)
     float damp = smoothstep(-0.6 * k, -0.05 * k, depth) * (1.0 - wet);
 
     vec2 g = vec2(0.0);
-    if (depth > 0.0) g = ripples(p) * smoothstep(0.0, 0.3, depth);
+    if (depth > 0.0) g = ripples(p) * smoothstep(0.0, 0.3, depth) * (1.0 - 0.6 * pull);
+    // drawn out into streaks as it runs, faster and whiter toward the edge
+    float rush = 0.0;
+    if (pull > 0.01) {
+      vec2 q = vec2(dot(p, vec2(-to.y, to.x)) * 1.5, off * 0.42 + uTime * 2.1);
+      float a = noise(q), b = noise(q + vec2(0.35, 0.0));
+      float c = noise(q * vec2(3.2, 1.7) + vec2(0.0, uTime * 1.6));
+      g += vec2(-to.y, to.x) * (b - a) * 0.8 * pull + to * 0.12 * pull;
+      rush = smoothstep(0.5, 0.95, a * 0.6 + c * 0.5) * pull * pull;
+    }
 
     // the stone: seen straight, or through the moving surface
     vec2 seen = cuv - vec2(-g.x, g.y) * min(depth, 1.0) * wet * 1.6 / uFloorRect.zw;
@@ -1037,14 +1055,12 @@ const DIMIR_MAIN = /* glsl */ `
     col += vec3(0.5, 0.62, 0.72) * damp * (0.018 + 0.09 * shaft) * noise(p * 6.0);
 
     vec3 blue = vec3(0.07, 0.2, 1.0);
-    float quiet = 1.0 - 0.72 * dry;      // under the cards it only glimmers
-    col += blue * (halo * 0.55 * quiet) * (0.35 + 1.8 * dot(stone, vec3(0.4)));
+    col += blue * (halo * 0.55) * (0.35 + 1.8 * dot(stone, vec3(0.4)));
 
     if (wet > 0.0) {
       // drowned: each colour lost with depth, the water's own faint teal coming in
       vec3 through = exp(-depth / k * vec3(2.3, 1.45, 1.15));
       vec3 murk = vec3(0.006, 0.014, 0.019) * (0.6 + 1.6 * shaft);
-      murk = mix(murk, vec3(0.001, 0.002, 0.004), mat * flood * 0.85);
       vec3 under = col * through + murk * (1.0 - through);
       #ifndef LOW_DETAIL
       // light the ripples gather, on the bed in the shafts
@@ -1067,7 +1083,7 @@ const DIMIR_MAIN = /* glsl */ `
         sky = sky * sky * vec3(1.0, 1.12, 1.18) * 1.15 + sky * 0.1;
       }
       if (uHasMirror > 0.5) {
-        vec4 c = uMirrorAt * vec4(p.x + g.x * 5.0, 0.0, p.y + g.y * 5.0, 1.0);
+        vec4 c = uMirrorAt * vec4(p.x + g.x * 5.0, vWorld.y, p.y + g.y * 5.0, 1.0);
         vec4 m = texture2D(uMirror, c.xy / c.w);
         // (the lightning in it flares with the rest)
         sky = mix(sky, m.rgb * mix(1.0, uBolt * 1.5, smoothstep(0.05, 0.5, m.b - m.r)), clamp(m.a, 0.0, 1.0));
@@ -1075,27 +1091,23 @@ const DIMIR_MAIN = /* glsl */ `
       // real water mirrors only a fiftieth of what's straight above it; this is black, still and deep, and the arena
       // is all about what's in it, so it mirrors far more, and more still at a slant
       float fres = 0.3 + 0.7 * pow(1.0 - max(dot(N, V), 0.0), 3.0);
-      fres *= mix(1.0, 0.5, mat * flood);
       vec3 water = mix(under, sky, fres * smoothstep(-0.03 * k, 0.03 * k, depth));
       // glitter where a ripple turns to face the shaft
       float face = dot(g, vec2(0.8, 0.6)) + (noise(p * 7.0 + uTime * 0.7) - 0.5) * 0.05;
       water += vec3(0.75, 0.9, 1.0) * smoothstep(0.05, 0.1, face) * (0.012 + 0.34 * shaft) * smoothstep(0.12, 0.4, depth);
       // a thin bright lip where it meets the stone
       water += vec3(0.3, 0.42, 0.5) * smoothstep(0.06 * k, 0.02 * k, depth) * (0.02 + 0.12 * shaft);
+      // it laps at the platforms, and runs white to a shaft
+      water += vec3(0.3, 0.42, 0.5) * smoothstep(0.16, 0.02, abs(edge - 0.06 - 0.12 * noise(p * 2.2 + uTime * 0.5))) * (0.05 + 0.25 * shaft) * noise(p * 5.0 - uTime * 0.4);
+      water = mix(water, vec3(0.26, 0.36, 0.44) * (0.45 + 0.9 * shaft), rush * 0.75);
+      water += vec3(0.25, 0.36, 0.45) * smoothstep(0.5, 0.0, off) * pull * (0.12 + 0.4 * shaft);
       col = mix(col, water, wet);
       // the magic shines up through it, and lights it
       col += blue * halo * 0.16 * wet;
     }
-    col += (blue * 0.9 + vec3(0.12, 0.2, 0.25) * core) * core * mix(1.5, 1.05, wet) * quiet * (1.0 - 0.9 * mat * flood);
-
-    // inside the wards: dry stone, evened out so the cards stand off it
-    if (dry > 0.0) {
-      vec3 bed = mix(vec3(dot(col, vec3(0.299, 0.587, 0.114))), col, 0.7);
-      bed = mix(bed, vec3(0.034, 0.042, 0.056), 0.42) * 0.86;
-      bed *= 1.0 - 0.3 * smoothstep(-1.6, 0.0, edge);
-      col = mix(col, bed, dry);
-    }
-    col += blue * wardGlow * 0.34 + (blue * 1.1 + vec3(0.25, 0.36, 0.4)) * wardLine * 1.7;
+    col += (blue * 0.9 + vec3(0.12, 0.2, 0.25) * core) * core * mix(1.5, 1.05, wet);
+    // the platforms' own shade on the water at their feet
+    col *= 1.0 - 0.45 * exp(-max(edge, 0.0) * 1.3);
 
     // the shards' light on the ground round them
     for (int i = 0; i < 8; i++) {
@@ -1103,7 +1115,7 @@ const DIMIR_MAIN = /* glsl */ `
       vec4 s = uSpots[i];
       if (s.w < 1.5) continue;
       float d = length(p - s.xy) / s.z;
-      col += blue * exp(-d * d * 3.0) * uBolt * (0.05 + 1.1 * dot(stone, vec3(0.33))) * (1.0 - 0.75 * dry);
+      col += blue * exp(-d * d * 3.0) * uBolt * (0.05 + 1.1 * dot(stone, vec3(0.33)));
     }
     col *= mix(1.0, 0.45, smoothstep(38.0, 72.0, length(p - uCircle.xy) / max(1.0, k * 0.9)));
     gl_FragColor = vec4(col, 1.0);

@@ -828,6 +828,25 @@ class AudioEngine {
     for (let i = 0; i < 4; i++) this.noise(t + 0.05 + i * 0.09, 0.12, 0.12, { filter: 'bandpass', from: 1400 + i * 500, q: 1.2, pan, wet: 0.3 });
   }
 
+  /** A trapdoor's latch gives: an iron clank, then the groan of its hinges as the leaves swing down. */
+  trapdoor(pan = 0): void {
+    const t = this.begin('trapdoor', 0.5);
+    if (t == null) return;
+    [310, 467, 722].forEach((f, i) => this.tone(f, t + i * 0.012, 0.5, 0.07, { type: 'square', glide: f * 0.93, pan, wet: 0.5 }));
+    this.noise(t, 0.09, 0.3, { filter: 'bandpass', from: 2200, q: 1.4, pan, wet: 0.4 });
+    this.tone(92, t + 0.06, 1.0, 0.13, { type: 'sawtooth', glide: 47, attack: 0.1, vibrato: 0.06, pan, wet: 0.45 });
+    this.sample('rope', t + 0.08, pan, { length: 1.0, rate: 0.7, level: 0.8, wet: 0.35 });
+  }
+
+  /** Water going over the edge into a deep shaft: a rush that swells to a roar and settles away, booming far below. */
+  torrent(pan = 0): void {
+    const t = this.begin('torrent', 0.5);
+    if (t == null) return;
+    this.noise(t, 5.2, 0.2, { filter: 'lowpass', from: 500, to: 1500, attack: 1.5, pan, wet: 0.4 });
+    this.noise(t + 0.2, 4.6, 0.07, { filter: 'bandpass', from: 1700, to: 2900, q: 0.6, attack: 1.2, pan, wet: 0.5 });
+    this.tone(41, t + 1.2, 3.2, 0.2, { attack: 0.7, vibrato: 0.1, pan, wet: 0.5 });
+  }
+
   /** Magma crusting over: a long hiss of steam, thinning out. */
   sizzle(pan = 0): void {
     const t = this.begin('sizzle', 0.5);

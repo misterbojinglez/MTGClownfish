@@ -6,6 +6,7 @@ import { settings } from '../settings';
 import { Clouds, type CloudOptions } from './clouds';
 import { Mist, type MistOptions } from './mist';
 import { Mirror, MIRROR_LAYER } from './mirror';
+import { DIMIR_GROUND } from './environments';
 
 /**
  * A Blender-built arena's set round the table (arenas/<name>: props built and baked in Blender, exported through
@@ -70,6 +71,8 @@ export interface ArenaConfig {
   beamCore?: number;
   /** how dark a prop in full shade goes (its colour times this; 0.42 if not given), and the shade's tint */
   propShade?: { floor: number; tint?: string };
+  /** how high the ground (or water) its props stand on lies, if not at the table's level */
+  ground?: number;
   /** motes in the beams (how many, at full particles) */
   motes: number;
   /** leaves falling through the scene (how many, at full particles) */
@@ -343,6 +346,7 @@ export const DIMIR: ArenaConfig = {
   beamStrength: 0,
   mist: { sun: new THREE.Vector3(DIMIR_SUN.x, DIMIR_SUN.z, -DIMIR_SUN.y), top: 15, density: 0.075, over: 0.3, light: '#b9d3e8', glow: '#2a55ff' },
   mirror: true,
+  ground: DIMIR_GROUND,
   bolt: true,
   motes: 380,
   leaves: 12,
@@ -381,6 +385,7 @@ export class ArenaSet {
 
   constructor(private readonly stage: Stage, private readonly cfg: ArenaConfig) {
     this.group.name = cfg.name;
+    this.group.position.y = cfg.ground ?? 0;
     this.group.visible = false;
     stage.scene.add(this.group);
     stage.onTick((dt) => this.tick(dt));
@@ -396,10 +401,12 @@ export class ArenaSet {
       this.group.add(this.clouds.sheet);
     }
     if (on && this.cfg.mist && !this.mist) {
-      this.mist = new Mist(this.stage, this.cfg.mist);
+      this.mist = new Mist(this.stage, this.cfg.mist, this.cfg.ground ?? 0);
+      // (laid at the table's level, over the platforms as over the water)
+      this.mist.group.position.y = -(this.cfg.ground ?? 0);
       this.group.add(this.mist.group);
     }
-    if (on && this.cfg.mirror && !this.mirror) this.mirror = new Mirror(this.stage);
+    if (on && this.cfg.mirror && !this.mirror) this.mirror = new Mirror(this.stage, this.cfg.ground ?? 0);
     this.mirror?.setOn(on);
     if (this.mist || this.mirror) {
       if (on) this.stage.beforeDraw.add(this.draw);
@@ -410,6 +417,11 @@ export class ArenaSet {
   setMats(mats: THREE.Vector4[]): void {
     this.mats = mats.map((m) => m.clone());
     if (this.active && this.templates) this.layout();
+  }
+
+  /** Something its water mirrors has moved. */
+  refreshMirror(): void {
+    this.mirror?.refresh();
   }
 
   private load(): Promise<void> {

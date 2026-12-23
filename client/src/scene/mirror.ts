@@ -3,8 +3,8 @@ import type { Stage } from './stage';
 
 /**
  * What still water mirrors: an arena's own props (the hideout's glowing arches and dead trees), drawn from a camera
- * reflected in the water's surface (y 0) into a small buffer the floor shader reads, bent by its ripples. The props
- * don't move, so it's drawn again only when the camera does, when they're laid out anew, or when their glow flares.
+ * reflected in the water's surface (at `level`) into a small buffer the floor shader reads, bent by its ripples. The props
+ * don't move, so it's drawn again only when the camera does, or when they're laid out anew or something else in it moves.
  * Only objects on MIRROR_LAYER are seen, and every light is on it too, so the props' materials stay as they were.
  */
 
@@ -22,7 +22,7 @@ export class Mirror {
   private readonly black = new THREE.Color(0, 0, 0);
   private readonly was = new THREE.Color();
 
-  constructor(private readonly stage: Stage) {
+  constructor(private readonly stage: Stage, private readonly level = 0) {
     this.camera.layers.set(MIRROR_LAYER);
     const u = stage.lifeUniforms;
     u.uMirror.value = this.target.texture;
@@ -54,9 +54,10 @@ export class Mirror {
     const eye = new THREE.Vector3().setFromMatrixPosition(camera.matrixWorld);
     const fwd = new THREE.Vector3(0, 0, -1).transformDirection(camera.matrixWorld);
     const up = new THREE.Vector3(0, 1, 0).transformDirection(camera.matrixWorld);
-    m.position.set(eye.x, -eye.y, eye.z);
+    const y = 2 * this.level - eye.y;
+    m.position.set(eye.x, y, eye.z);
     m.up.set(up.x, -up.y, up.z);
-    m.lookAt(eye.x + fwd.x, -eye.y - fwd.y, eye.z + fwd.z);
+    m.lookAt(eye.x + fwd.x, y - fwd.y, eye.z + fwd.z);
     m.updateMatrixWorld();
     m.projectionMatrix.copy(camera.projectionMatrix);
     // where a point on the water falls in this picture
@@ -64,7 +65,7 @@ export class Mirror {
       .set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1)
       .multiply(m.projectionMatrix).multiply(m.matrixWorldInverse);
     // nothing under the water's surface is mirrored by it: the near plane laid along it
-    this.plane.set(new THREE.Vector3(0, 1, 0), 0).applyMatrix4(m.matrixWorldInverse);
+    this.plane.set(new THREE.Vector3(0, 1, 0), -this.level).applyMatrix4(m.matrixWorldInverse);
     const c = this.clip.set(this.plane.normal.x, this.plane.normal.y, this.plane.normal.z, this.plane.constant);
     const e = m.projectionMatrix.elements;
     this.q.set((Math.sign(c.x) + e[8]) / e[0], (Math.sign(c.y) + e[9]) / e[5], -1, (1 + e[10]) / e[14]);

@@ -12,6 +12,7 @@ black water, blue lightning alive in its stones and pale shafts of light falling
 | `props.py` | ruined arch, dead tree, rock slab, glowing shard, rubble, thicket, tussock (one object per material) |
 | `render.py` | `floor` (dry: the game floods it), `maps` (`height`, `glow`), `light` (the lightmap), `canopy` (what the water mirrors overhead), `wide` (the arch as in the concept art: the chooser's thumbnail) |
 | `props_blend.py`, `web.json` | the props for blender-to-web's export, and its contract |
+| `props.py` `leaf()`, `platform.json` | a player's platform, in two halves that are the leaves of its trapdoor, and its export's contract |
 
 ```sh
 B=/Applications/Blender.app/Contents/MacOS/Blender
@@ -27,6 +28,12 @@ cd ~/.claude/skills/blender-to-web/scripts
 $B -b <repo>/arenas/dimir/out/props.blend --factory-startup -P build_web_glb.py -- <repo>/arenas/dimir/web/web.json --tag props
 python3 finish.py <repo>/arenas/dimir/web/web.json --source <repo>/arenas/dimir/out/props.blend   # look at web_out/compare_*.jpg
 # web/web_out/props.glb -> client/public/arena/dimir/props.glb
+
+# the players' platforms, the same way (from arenas/dimir again)
+$B -b --factory-startup -P props_blend.py -- platform         # out/platform.blend
+mkdir -p web/platform && cp platform.json web/platform/web.json
+# build_web_glb.py on out/platform.blend with web/platform/web.json --tag platform, then finish.py
+# web/platform/web_out/platform.glb -> client/public/arena/dimir/platform.glb
 ```
 
 The build warns that `BlueMagic` has no Principled shader: it's pure light, listed under `emissive` in `web.json`.
@@ -37,7 +44,12 @@ The game side:
   flares (`burn`: the props' glow, their lights, the floor and the mist together, through `uBolt`; no flares with the
   system's Reduce Motion on).
 - `DIMIR_MAIN` in `client/src/scene/environments.ts`: the water. Depth is the height map under a level surface; ripples
-  bend what's seen through it and what it mirrors. The wards round the mats, and a lost player's mat flooding.
+  bend what's seen through it and what it mirrors. It lies `DIMIR_GROUND` (1.5) below the table, so the platforms stand
+  out of it, and it runs to any open shaft.
+- `client/src/scene/platforms.ts`: the platform under each seat, and a lost player's trapdoor: the leaves' swing, what's
+  on them sliding off and falling, the shaft and the water pouring in. It follows `uMats` and `uMatLost` alone, so
+  joining late, a table closing up to a duel and a new game need nothing more. `PLAT_X`, `PLAT_Y`, `PLAT_H` in
+  `props.py` are its `MODEL` and `-DIMIR_GROUND`.
 - `client/src/scene/mirror.ts`: the props mirrored in the water, drawn again only when the camera or the layout changes.
 - `client/src/scene/mist.ts`: the mist and its shafts, ray-marched into a small buffer. Each step looks up the lightmap
   where the sun's ray through it lands, so every shaft stands on its own pool. Off with Particles, coarser on low

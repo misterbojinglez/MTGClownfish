@@ -20,6 +20,7 @@ import { envInfo } from '../scene/environments';
 import { onSettings, settings } from '../settings';
 import { sfx } from '../audio';
 import type { Stage } from '../scene/stage';
+import type { Falling } from '../scene/platforms';
 import { cardBackTexture } from '../scene/textures';
 import { SLEEVE_FOR_FINISH, sleeveMaterial } from '../rebuilt/sleeve.js';
 import { blingOwner } from '../rebuilt/snapshot';
@@ -1195,6 +1196,7 @@ export class Table {
    */
   private playerLost(pid: number, state: GameState): Promise<void> {
     if (this.stage.environment() === 'selesnya') return this.overgrown(pid, state);
+    if (this.stage.environment() === 'dimir') return this.trapdoor(pid, state);
     const done = this.lostMat(pid, state, true);
     for (const obj of this.cards.values()) {
       const s = obj.state;
@@ -1217,6 +1219,43 @@ export class Table {
         onComplete: () => void (lib.visible = false),
       });
     }
+    this.collapsing.add(done);
+    void done.finally(() => this.collapsing.delete(done));
+    return done;
+  }
+
+  /**
+   * A player lost in the hideout: their platform opens beneath them as a trapdoor and everything of theirs falls into
+   * the shaft, the water pouring in after it (Platforms). What isn't over it (a card of theirs on someone else's side,
+   * or caught in the air) fades away where it is.
+   */
+  private trapdoor(pid: number, state: GameState): Promise<void> {
+    const i = seatsFor(state, this.localId).findIndex((s) => s.player.id === pid);
+    if (i < 0) return Promise.resolve();
+    const platforms = this.stage.platforms;
+    const things: Falling[] = [];
+    const faded: Promise<void>[] = [];
+    for (const obj of this.cards.values()) {
+      const s = obj.state;
+      if ((s.owner !== pid && s.controller !== pid) || obj.root.parent !== this.stage.scene || this.buried.has(obj.id)) continue;
+      if (this.flying.has(obj.id) || !platforms.over(i, obj.root.position)) {
+        const fade = this.fadeAway(obj, 0.2 + Math.random() * 0.8);
+        this.buried.set(obj.id, fade);
+        faded.push(fade);
+        continue;
+      }
+      for (const v of [obj.root.position, obj.root.quaternion, obj.root.rotation]) gsap.killTweensOf(v);
+      obj.grounded = true;
+      this.buried.set(obj.id, new Promise((resolve) => things.push({ obj: obj.root, gone: resolve })));
+    }
+    // (their library too: a copy of it, since the table puts a lost player's away)
+    const lib = this.libraries.get(pid);
+    if (lib?.visible) {
+      const pile = lib.clone();
+      this.stage.scene.add(pile);
+      things.push({ obj: pile, gone: () => pile.removeFromParent() });
+    }
+    const done = Promise.all([platforms.drop(i, things, this.magic), ...faded]).then(() => undefined);
     this.collapsing.add(done);
     void done.finally(() => this.collapsing.delete(done));
     return done;
