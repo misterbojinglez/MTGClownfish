@@ -6,13 +6,21 @@ import { CardStatus, type StatusContext } from './cardStatus';
 import { onSettings, settings, type Settings } from '../settings';
 import { faceAssets, faceMaterial, releaseFace, setLook, showFace } from '../rebuilt/face';
 import { SLEEVE_FOR_FINISH, sleeveMaterial } from '../rebuilt/sleeve.js';
-import { BLING_OWNER, CLOCK } from '../rebuilt/common.js';
+import { CLOCK } from '../rebuilt/common.js';
+import { blingOwner } from '../rebuilt/snapshot';
 
 /** everything Card Bling decides (a card's faces are made again when it changes) */
-const blingKey = (s: Readonly<Settings>) => `${s.cardStyle}|${s.cardFinish}|${s.cardFrame}|${s.cardFinishOn}`;
+const blingKey = (s: Readonly<Settings>) => `${s.cardStyle}|${s.cardFinish}|${s.cardFrame}|${s.cardFinishOn}|${s.cardAi}`;
 
 /** a rebuilt card on the table, unlit (its frame lights itself): about as bright as a printed one in the table's light */
 const TABLE_LIT = 0.92;
+
+/**
+ * The badge and tags are drawn after everything cardStatus lays over a card (its frames are 2, its labels and the
+ * indestructible shield 3). See-through things are painted in this order whatever their height, so without it ward's
+ * crystal was painted over the P/T that sits above it.
+ */
+const BADGE_ORDER = 4;
 
 /** Card size at scale 1 in table units (Arena's creature row of 47 fits ~13 cards at 1.2×). */
 export const CARD_W = 2.5;
@@ -526,11 +534,13 @@ export class CardObject {
     );
     // above the status overlays and labels (cardStatus), so P/T and counters always read
     this.badge.position.set(0, -CARD_H / 2 + 0.25, 0.05);
+    this.badge.renderOrder = BADGE_ORDER;
     this.badge.visible = false;
 
     // straddles the top edge, above the name bar rather than over it
     this.tokenTag = new THREE.Mesh(TOKEN_TAG_GEO, new THREE.MeshBasicMaterial({ map: tagTexture('Token'), transparent: true, depthWrite: false }));
     this.tokenTag.position.set(0, CARD_H / 2 + TOKEN_TAG_H * 0.18, 0.025);
+    this.tokenTag.renderOrder = BADGE_ORDER;
     this.tokenTag.visible = false;
 
     // the ring sits clear outside the printed circle's own gilt rim (92/128 of its half width is the ring)
@@ -600,8 +610,8 @@ export class CardObject {
     // face down shows the back, except a card you may look at sitting in exile (Gonti's, an impulse draw): it's in
     // your band of cards to cast, so you see what it is
     const shown = state.visible && (!state.faceDown || (state.peek && state.zone === 'Exile'));
-    // Card Bling is for your own cards: everyone else's (the computer's decks among them) stay printed
-    const bling = settings.cardStyle === '3d' && state.owner != null && state.owner === BLING_OWNER.id;
+    // Card Bling is for your own cards, and the AI players' when that's on: another person's stay printed
+    const bling = blingOwner(state.owner);
     const key = (shown ? `${state.name}|${state.set}|${state.cn}|${state.state}` : 'back') + (bling ? '|3d' : '');
     this.back.material = bling ? this.sleeve('back') : this.backMat;
     if (key !== this.faceKey) {
@@ -726,6 +736,7 @@ export class CardObject {
       if (!on) return;
       this.mustTag = new THREE.Mesh(MUST_TAG_GEO, new THREE.MeshBasicMaterial({ map: tagTexture('Must attack'), transparent: true, depthWrite: false }));
       this.mustTag.position.set(0, CARD_H * 0.3, 0.026);
+      this.mustTag.renderOrder = BADGE_ORDER;
       this.mustTag.layers.mask = this.tokenTag.layers.mask;
       this.lift.add(this.mustTag);
     }

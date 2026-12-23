@@ -17,11 +17,12 @@ import { SPOT_POS, SPOT_SCALE, Spotlight } from '../scene/spotlight';
 import { Collapse } from '../scene/collapse';
 import { VineDefeat, type VineTarget } from '../scene/vines';
 import { envInfo } from '../scene/environments';
-import { settings } from '../settings';
+import { onSettings, settings } from '../settings';
 import { sfx } from '../audio';
 import type { Stage } from '../scene/stage';
 import { cardBackTexture } from '../scene/textures';
 import { SLEEVE_FOR_FINISH, sleeveMaterial } from '../rebuilt/sleeve.js';
+import { blingOwner } from '../rebuilt/snapshot';
 
 /**
  * Seconds for each zone transition, from Arena's SplineMovementData speeds (duration ≈ 1/speed),
@@ -194,6 +195,10 @@ export class Table {
   constructor(private readonly stage: Stage) {
     // the stack's fan is placed against the window's edge, in pixels
     window.addEventListener('resize', () => this.relayout(0));
+    // Card Bling changed mid-game: the libraries' sleeves at once too (the cards see to their own)
+    onSettings(() => {
+      if (this.state) this.updateLibraries(this.state);
+    });
     this.fx = new Fx(stage);
     this.spotlight = new Spotlight(stage);
     this.magic = new Magic(stage);
@@ -2289,8 +2294,8 @@ export class Table {
       }
       const tops = mesh.userData.tops;
       const mats = mesh.material as THREE.Material[];
-      // (your own library: Card Bling dresses your cards only)
-      if (settings.cardStyle === '3d' && p.id === this.localId) {
+      // (your own library, and the AI players' when Card Bling dresses theirs)
+      if (blingOwner(p.id)) {
         tops.sleeve.uniforms.uKind.value = SLEEVE_FOR_FINISH[settings.cardFinish];
         mats[2] = tops.sleeve;
       } else mats[2] = tops.printed;

@@ -83,7 +83,7 @@ stand-in face):
 **Card Bling / rebuilt cards** (in `main` since 2026-12-16):
 - Start-screen chip "Card Bling" (with a BETA pill): Printed (Scryfall images, the default) or 3D cards rebuilt
   from card data (`client/src/rebuilt/`), with a finish, a frame style and matching sleeves. Only your own cards
-  wear it. Unsupported layouts (split, flip, battle, tokens) stay printed.
+  wear it, and the AI players' with "AI players too" on (`cardAi`; `snapshot.ts` `blingOwner` decides for everything). Unsupported layouts (split, flip, battle, tokens) stay printed.
 - The card name face is Beleren (`client/public/fonts/`), in the repo at the user's word.
 - The shader lab (`shader-lab/`, gitignored) has its own copies of `foil.js`, `sleeve.js` and the rest: mirror
   finish changes. Not in the game yet: hover zoom of printed cards, art extension/upscaling.
@@ -99,6 +99,15 @@ stand-in face):
   hand; `table.ts` `keepAbove`).
 - The ⌘/Ctrl radial menu is turned off (the user asked for it gone; `ui/radial.ts` is kept, the mana wheel uses its
   look) and the `keepAbove` landing fix is in.
+
+## Work done on 2026-12-23
+
+- **Card Bling for the AI players** (`cardAi`, off by default): their cards, sleeves, libraries, stills and stack
+  abilities wear your look, and their decks' art joins the warm-up. Other people's cards stay printed.
+- **Max for X**: `BridgeHumanPlayer.mostX` asks Forge's payment planner (the one Auto pays with) for the highest X the
+  player can pay, sent as `affordable` on the `number` request; `Hud.buildNumber` shows it as a button.
+- **P/T over status effects**: see-through meshes are painted by `renderOrder`, not height, so ward's crystal (2) covered
+  the badge (0). The badge and tags are now 4 (`cardMesh.ts` `BADGE_ORDER`); anything laid over a card stays at 3 or less.
 
 ## Work done on 2026-12-21
 

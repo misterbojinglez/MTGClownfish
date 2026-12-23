@@ -596,7 +596,7 @@ export class Hud {
     styleRow.append(styleText, seg);
     rows.append(styleRow);
     // a row of choices for a 3D card (each greyed out while it doesn't apply)
-    const choiceRow = <K extends 'cardFrame' | 'cardFinishOn'>(key: K, label: string, hint: string, choices: [Settings[K], string][]) => {
+    const choiceRow = <K extends 'cardFrame' | 'cardFinishOn' | 'cardAi'>(key: K, label: string, hint: string, choices: [Settings[K], string][]) => {
       const r = h('div', 'settings-row');
       const text = h('div', 'settings-text');
       text.append(h('div', 'settings-label', label), h('div', 'settings-hint', hint));
@@ -626,6 +626,10 @@ export class Hud {
       ['card', 'Whole card'],
       ['frame', 'Frame only'],
     ]);
+    const aiSync = choiceRow('cardAi', 'AI players too', 'The computer’s cards wear the look you’ve chosen here, sleeves and all. More 3D cards on the table is more work for the graphics card, and new decks take longer to load. Friends’ cards stay printed.', [
+      ['off', 'Off'],
+      ['on', 'On'],
+    ]);
     rows.append(h('div', 'settings-group', 'Finish'));
     const finishes: [CardFinish, string, string][] = [
       ['rainbow', 'Rainbow foil', 'Lit from beneath, through the inks'],
@@ -653,6 +657,7 @@ export class Hud {
       styleButtons.forEach(([v, b]) => b.classList.toggle('on', st.cardStyle === v));
       frameSync(st, st.cardStyle === '3d');
       onSync(st, st.cardStyle === '3d' && st.cardFrame === 'bordered');
+      aiSync(st, st.cardStyle === '3d');
       tiles.forEach(([v, b]) => {
         b.classList.toggle('on', st.cardFinish === v);
         b.disabled = st.cardStyle !== '3d';
@@ -2912,6 +2917,15 @@ export class Hud {
     };
     const row = h('div', 'number-row');
     row.append(steps[0][0], steps[1][0], box, steps[2][0], steps[3][0]);
+    // X in a mana cost: straight to the most your mana pays for
+    const most = req.affordable;
+    if (most != null) {
+      const b = h('button', 'sub-btn number-max', `Max ${most}`);
+      b.setAttribute('aria-label', `Max: X = ${most}, all the mana you have available`);
+      b.disabled = most <= min;
+      b.onclick = () => set(most);
+      row.append(b);
+    }
     const buttons = h('div', 'modal-buttons');
     if (req.cancel) {
       const no = h('button', 'sub-btn wide', 'Cancel');
@@ -2919,7 +2933,7 @@ export class Hud {
       buttons.append(no);
     }
     buttons.append(confirm);
-    panel.append(row, h('div', 'modal-sub', Number.isFinite(max) ? `${min} to ${max}` : `${min} or more`), buttons);
+    panel.append(row, h('div', 'modal-sub', most != null ? `Your available mana pays for up to X = ${most}` : Number.isFinite(max) ? `${min} to ${max}` : `${min} or more`), buttons);
     set(min);
     setTimeout(() => box.select(), 50);
   }

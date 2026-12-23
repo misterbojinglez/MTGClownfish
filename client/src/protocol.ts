@@ -300,6 +300,8 @@ export interface RequestMsg {
   /** modes: what each mode spends of `budget` (pawprints, {P}); absent when each counts one towards max */
   costs?: number[];
   budget?: number;
+  /** number, for X in a mana cost: the most the player's mana pays for (the Max button) */
+  affordable?: number;
   /** number: backing out (null) is allowed */
   cancel?: boolean;
   /** the card it's about, when it may not be on the table */

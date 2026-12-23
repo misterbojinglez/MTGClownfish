@@ -37,9 +37,15 @@ function makeRig() {
   return { rt, scene, cam, mat };
 }
 
-/** whether a card wears Card Bling (3D cards, and it's yours) */
+/** whether this player's cards wear Card Bling: 3D cards, and they're you, or an AI with "AI players too" on */
+export function blingOwner(id: number | null | undefined): boolean {
+  if (settings.cardStyle !== '3d' || id == null) return false;
+  return id === BLING_OWNER.id || (settings.cardAi === 'on' && (BLING_OWNER.ai as Set<number>).has(id));
+}
+
+/** whether a card wears Card Bling (its owner's cards do, and its face is showing) */
 export function wearsBling(card: CardState): boolean {
-  return settings.cardStyle === '3d' && card.owner != null && card.owner === BLING_OWNER.id && card.visible && !card.faceDown;
+  return blingOwner(card.owner) && card.visible && !card.faceDown;
 }
 
 const stills = new Map<string, Promise<string | null>>();

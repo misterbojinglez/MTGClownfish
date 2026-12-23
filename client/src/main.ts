@@ -370,8 +370,9 @@ async function handle(msg: ServerMsg): Promise<void> {
       stage.setAttract(false);
       hud.loading(`Shuffling up…\n${msg.decks.join('  vs  ')}`);
       // the rebuilt cards' art: prepared from now, while Forge sets the table
-      // the art's depth and clean plates, for Card Bling's 3D cards (printed cards need none of it)
-      startWarmUp(settings.cardStyle === '3d' ? msg.art?.filter((d) => d.own) : undefined);
+      // the art's depth and clean plates, for Card Bling's 3D cards (printed cards need none of it); the decks that
+      // aren't yours are the AI players', prepared when they wear it too
+      startWarmUp(settings.cardStyle === '3d' ? msg.art?.filter((d) => d.own || settings.cardAi === 'on') : undefined);
       // every card in the decks kept on this machine ahead of play (in the background), so they show without Scryfall
       keepDeckImages((msg.art ?? []).flatMap((d) => d.cards));
       shuffling = `Shuffling up…\n${msg.decks.join('  vs  ')}`;
@@ -399,6 +400,7 @@ async function handle(msg: ServerMsg): Promise<void> {
       table.localId = msg.you[0];
       // Card Bling dresses this player's own cards
       BLING_OWNER.id = msg.you[0];
+      BLING_OWNER.ai.clear();
       gameOverShown = false;
       setFullControl('off');
       sendOptions();
@@ -583,6 +585,8 @@ async function applyUpdate(msg: UpdateMsg): Promise<void> {
   // a box-selected group lasts only while declaring (the table's refresh below redraws without it)
   if (msg.prompt.input !== 'InputAttack' && msg.prompt.input !== 'InputBlock') table.group.clear();
   maybeAutoPay(msg);
+  // (known before the table makes their cards: Card Bling can dress the AI players' too)
+  for (const p of msg.state.players) if (p.ai) (BLING_OWNER.ai as Set<number>).add(p.id);
   const animating = table.apply(msg);
   // the camera turns toward what's about to happen while it animates
   director.update(table.state!, table.localId, msg.events, msg.selection, table.targetablePlayers());

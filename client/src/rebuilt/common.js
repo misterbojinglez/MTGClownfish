@@ -9,8 +9,11 @@ import * as THREE from 'three';
 /** one clock for every rebuilt card (seconds), advanced by the cards' tick */
 export const CLOCK = { value: 0 };
 
-/** whose cards wear Card Bling: the player at this table (set by main.ts); everyone else's stay printed */
-export const BLING_OWNER = { id: -1 };
+/**
+ * whose cards can wear Card Bling: the player at this table, and the AI players (when that's switched on). Set by
+ * main.ts; snapshot.ts blingOwner decides. Another person's cards always stay printed
+ */
+export const BLING_OWNER = { id: -1, ai: new Set() };
 
 /** where the light comes from, in the world: above the table and a little toward the near side and the left */
 const LIGHT_WORLD = new THREE.Vector3(-0.3, 0.9, 0.8).normalize();

@@ -1075,4 +1075,40 @@ export default function cases(h) {
     expect(after, 'Super Shredder is still on the battlefield');
     eq(counter(after, 'P1P1'), 7, '+1/+1 counters on Shredder');
   });
+  /** casts an X spell with what Max offers, then says what was asked and how many of your lands are still untapped */
+  const castMax = async (name, opts = {}) => {
+    const asks = [];
+    answer((req) => req.kind === 'number', (req) => { asks.push(req); return req.affordable; });
+    await cast(name, opts);
+    eq(asks.length, 1, 'X asked');
+    console.log(`      Max ${asks[0].affordable}`);
+    return asks[0].affordable;
+  };
+  test('Max X: Blaze with five Mountains and a Sol Ring offers 6, and Auto pays it', async () => {
+    await setup({ human: `Sol Ring;${L(5)}`, hand: 'Blaze' });
+    eq(await castMax('Blaze', { targets: [AI()] }), 6, 'Max');
+    eq(lifeAI(), 20 - 6, 'AI life');
+  });
+  test('Max X: tapped lands and a summoning-sick mana creature do not count, a Treasure does', async () => {
+    await setup({ human: `${L(3)};Mountain|Tapped;Llanowar Elves|SummonSick;T:c_a_treasure_sac`, hand: 'Blaze', sick: true });
+    eq(await castMax('Blaze', { targets: [AI()] }), 3, 'Max');
+    eq(lifeAI(), 20 - 3, 'AI life');
+  });
+  test('Max X: {X}{X} takes two mana for each (Hangarback Walker with seven lands is 3)', async () => {
+    await setup({ human: L(7), hand: 'Hangarback Walker' });
+    eq(await castMax('Hangarback Walker'), 3, 'Max');
+    eq(counter(on('Hangarback Walker'), 'P1P1'), 3, '+1/+1 counters');
+  });
+  test('Max X: Cabal Coffers counts for what it makes over its own cost', async () => {
+    // five Swamps and Coffers: two Swamps pay for {B}{B}{B}{B}{B}, with three more: 8 mana, one of it for {B}
+    await setup({ human: `Cabal Coffers;${L(5, 'Swamp')}`, hand: 'Death Wind', ai: 'Colossal Dreadmaw' });
+    eq(await castMax('Death Wind', { targets: [find('Colossal Dreadmaw', { zone: 'Battlefield', mine: false }).id] }), 7, 'Max');
+    expect(!on('Colossal Dreadmaw', false), 'Dreadmaw died');
+  });
+  test('Max X: a cost reducer counts, and with no mana to spare Max is 0', async () => {
+    await setup({ human: `Ruby Medallion;${L(3)}`, hand: 'Blaze' });
+    eq(await castMax('Blaze', { targets: [AI()] }), 3, 'Max with Ruby Medallion');
+    await setup({ human: L(1), hand: 'Blaze' });
+    eq(await castMax('Blaze', { targets: [AI()] }), 0, 'Max with one Mountain');
+  });
 }

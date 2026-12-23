@@ -1152,6 +1152,54 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
             return out;
         }
 
+        /**
+         * X: asked with the most the player's mana could pay for (the dialog's Max button) alongside. Only an X in
+         * the mana cost has one; an X paid some other way (life, counters) is bounded by the dialog's own limit.
+         */
+        @Override
+        public Integer announceRequirements(final SpellAbility ability, final int min, final int max, final String announce) {
+            final SocketGuiGame gui = socketGui();
+            if (gui == null || !"X".equalsIgnoreCase(announce)) {
+                return super.announceRequirements(ability, min, max, announce);
+            }
+            gui.offerMax(mostX(ability, max));
+            try {
+                return super.announceRequirements(ability, min, max, announce);
+            } finally {
+                gui.offerMax(null);
+            }
+        }
+
+        /**
+         * The highest X this player's mana can pay for: what's floating and every mana ability they could use now,
+         * after the rest of the cost (taxes and reductions included). It's Forge's own payment planner asked with
+         * rising X, the one Auto pays with, so what Max offers, Auto can pay. Null when there's no telling.
+         */
+        private Integer mostX(final SpellAbility ability, final int limit) {
+            try {
+                final forge.game.cost.Cost cost = ability.getPayCosts();
+                if (cost == null || !cost.hasManaCost() || cost.getCostMana().getMana().countX() == 0) return null;
+                final int cap = Math.min(limit, 10000);
+                int can = 0;
+                int cannot = 1;
+                // doubling until it can't be paid, then closing in between
+                while (cannot <= cap && forge.ai.ComputerUtilMana.canPayManaCost(ability, getPlayer(), cannot, false)) {
+                    can = cannot;
+                    cannot *= 2;
+                }
+                cannot = Math.min(cannot, cap + 1);
+                while (cannot - can > 1) {
+                    final int mid = (can + cannot) >>> 1;
+                    if (forge.ai.ComputerUtilMana.canPayManaCost(ability, getPlayer(), mid, false)) can = mid;
+                    else cannot = mid;
+                }
+                return can;
+            } catch (final RuntimeException e) {
+                // the planner gave up on this one: the dialog comes without a Max
+                return null;
+            }
+        }
+
         /** Delve: the cards to exile, in one pick. */
         @Override
         public forge.game.card.CardCollectionView chooseCardsToDelve(final int genericAmount, final CardCollection grave) {

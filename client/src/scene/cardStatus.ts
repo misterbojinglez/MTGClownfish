@@ -21,7 +21,7 @@ function shieldMaterial(): THREE.ShaderMaterial {
  * (suspicion, frost, indestructible, shield, phasing) share a single material each, so a 4-player board of goaded
  * or phased creatures costs one program and one material per effect; the three that differ per card (goad's chevrons
  * point away from whoever goaded it, the hexproof dome flashes on that card alone, ward's crystal refracts that card's face) are clones sharing the program.
- * Everything sits under the bottom badge (P/T, counters), and labels stay out of the bottom-right P/T corner.
+ * Everything sits under the bottom badge (P/T, counters) and is drawn before it (renderOrder 2 and 3; the badge is 4), and labels stay out of the bottom-right P/T corner.
  */
 
 const CARD_W = 2.5;
@@ -405,6 +405,7 @@ export class CardStatus {
       if (!this.crownNotch) {
         this.crownNotch = new THREE.Mesh(CROWN_GEO, new THREE.MeshBasicMaterial({ map: crownTexture(), transparent: true, depthWrite: false }));
         this.crownNotch.position.set(0, CARD_H / 2 + (CROWN_W / 2) * 0.2, 0.05);
+        this.crownNotch.renderOrder = 3;
         this.group.add(this.crownNotch);
       }
       this.crownNotch.visible = true;
@@ -513,6 +514,7 @@ export class CardStatus {
       this.mirror = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.88, depthWrite: false }));
       this.mirror.position.set(-CARD_W / 2 + 0.42, CARD_H / 2 - 0.62, 0.046);
       this.mirror.rotation.z = 0.06;
+      this.mirror.renderOrder = 3;
       this.group.add(this.mirror);
     }
     const mesh = this.mirror;

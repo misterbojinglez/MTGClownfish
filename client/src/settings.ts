@@ -57,11 +57,13 @@ export interface Settings {
   cardFinish: CardFinish;
   cardFrame: CardFrame;
   cardFinishOn: CardFinishOn;
+  /** the AI players' cards wear Card Bling's look too (3D cards only) */
+  cardAi: OnOff;
 }
 
 export type AutoDecisionScope = 'game' | 'session' | 'always';
 
-export const DEFAULT_SETTINGS: Settings = { environment: 'ritual', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on', autoDecisions: 'on', autoDecisionScope: 'session', uiSize: '100', cardStyle: 'print', cardFinish: 'rainbow', cardFrame: 'bordered', cardFinishOn: 'card' };
+export const DEFAULT_SETTINGS: Settings = { environment: 'ritual', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on', autoDecisions: 'on', autoDecisionScope: 'session', uiSize: '100', cardStyle: 'print', cardFinish: 'rainbow', cardFrame: 'bordered', cardFinishOn: 'card', cardAi: 'off' };
 
 const STORE_KEY = 'mtgclownfish.settings';
 const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
@@ -85,6 +87,7 @@ const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
   cardFinish: ['none', 'rainbow', 'gold', 'ghost', 'aurora', 'diamond', 'molten'],
   cardFrame: ['bordered', 'borderless', 'fullart'],
   cardFinishOn: ['card', 'frame'],
+  cardAi: ['off', 'on'],
 };
 
 function load(): Settings {

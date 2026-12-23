@@ -1092,6 +1092,13 @@ public class SocketGuiGame extends AbstractGuiGame {
         return number(message, min, max, true);
     }
 
+    /** the most X the player's mana pays for, for the number asked next (BridgeHumanPlayer.announceRequirements) */
+    private Integer maxOffer;
+
+    void offerMax(final Integer most) {
+        maxOffer = most;
+    }
+
     private Integer number(final String message, final int min, final int max, final boolean cancel) {
         if (max <= min) { return min; }
         final JsonObject req = new JsonObject();
@@ -1099,6 +1106,7 @@ public class SocketGuiGame extends AbstractGuiGame {
         req.addProperty("min", min);
         if (max < 100000) { req.addProperty("max", max); }
         req.addProperty("cancel", cancel);
+        if (maxOffer != null) { req.addProperty("affordable", Math.max(min, Math.min(max, maxOffer))); }
         final JsonElement answer = ask("number", req);
         if (answer == null || !answer.isJsonPrimitive()) { return cancel ? null : min; }
         return Math.max(min, Math.min(max, answer.getAsInt()));

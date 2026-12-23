@@ -75,7 +75,7 @@ export class AbilityCard {
 
   /** The face in the look the source wears now (by the same rules as the card on the table: CardObject.update). */
   private dress(st: Readonly<Settings>): void {
-    const key = `${st.cardStyle}|${st.cardFinish}|${st.cardFrame}|${st.cardFinishOn}`;
+    const key = `${st.cardStyle}|${st.cardFinish}|${st.cardFrame}|${st.cardFinishOn}|${st.cardAi}`;
     if (key === this.lookKey) return;
     this.lookKey = key;
     const source = this.source;
