@@ -1,5 +1,5 @@
-// What the game page may ask of the desktop app, and nothing more: fullscreen, for its Settings dialog, and the
-// page zoom it scales the interface with (client/src/uiScale.ts).
+// What the game page may ask of the desktop app, and nothing more: fullscreen, for its Settings dialog, quitting,
+// for the start screen's Exit Game, and the page zoom it scales the interface with (client/src/uiScale.ts).
 const { contextBridge, ipcRenderer, webFrame } = require('electron');
 
 contextBridge.exposeInMainWorld('desktop', {
@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('desktop', {
   onFullScreen: (fn) => {
     ipcRenderer.on('fullscreen:changed', (_e, on) => fn(!!on));
   },
+  /** Exit Game, on the start screen */
+  quit: () => ipcRenderer.send('app:quit'),
   getZoom: () => webFrame.getZoomFactor(),
   setZoom: (f) => {
     const z = Number(f);

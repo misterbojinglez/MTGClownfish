@@ -5,6 +5,7 @@ interface DesktopApi {
   setFullScreen(on: boolean): void;
   isFullScreen(): Promise<boolean>;
   onFullScreen(fn: (on: boolean) => void): void;
+  quit?(): void;
 }
 
 const desktop = (window as unknown as { desktop?: DesktopApi }).desktop;
@@ -30,4 +31,10 @@ export function setFullscreen(on: boolean): void {
 export function onFullscreen(fn: (on: boolean) => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);
+}
+
+/** Exit Game: only the desktop app can close itself (a browser tab is the player's to close). */
+export const exitSupported = !!desktop?.quit;
+export function exitGame(): void {
+  desktop?.quit?.();
 }

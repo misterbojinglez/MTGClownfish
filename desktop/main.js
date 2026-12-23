@@ -45,6 +45,8 @@ ipcMain.on('fullscreen:set', (e, on) => {
   const w = BrowserWindow.fromWebContents(e.sender);
   if (w) w.setFullScreen(!!on);
 });
+// Exit Game on the start screen
+ipcMain.on('app:quit', () => app.quit());
 ipcMain.handle('fullscreen:get', (e) => !!BrowserWindow.fromWebContents(e.sender)?.isFullScreen());
 const bridgeLog = () => path.join(app.getPath('userData'), 'engine.log');
 

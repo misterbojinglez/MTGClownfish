@@ -43,6 +43,7 @@ const CHORDS: Record<Color, number[]> = {
 };
 
 const STORE_KEY = 'tabletop.audio';
+const DEFAULTS = { muted: false, volume: 0.8, fx: true, music: true };
 const MUSIC_KEY = 'tabletop.music';
 /** the tracks' share of the master volume (they're mastered far louder than the effects) */
 const MUSIC_LEVEL = 0.35;
@@ -122,12 +123,12 @@ class AudioEngine {
   private noiseBuf!: AudioBuffer;
   private last = new Map<string, number>();
   private ambientOn = false;
-  muted = false;
+  muted = DEFAULTS.muted;
   /** sound effects on/off (independent of music) */
-  fx = true;
+  fx = DEFAULTS.fx;
   /** the ambient music bed on/off */
-  music = true;
-  volume = 0.8;
+  music = DEFAULTS.music;
+  volume = DEFAULTS.volume;
   /** the music element (streamed, not decoded into memory) and the track it holds */
   private musicEls: (HTMLAudioElement | undefined)[] = [];
   /** which of the two players holds the current track */
@@ -248,7 +249,16 @@ class AudioEngine {
     }
   }
 
+  private changeListeners = new Set<() => void>();
+
+  /** Called whenever a sound setting changes, wherever from (the in-game menu, Settings, M); returns an unsubscribe. */
+  onChange(fn: () => void): () => void {
+    this.changeListeners.add(fn);
+    return () => this.changeListeners.delete(fn);
+  }
+
   private save(): void {
+    this.changeListeners.forEach((fn) => fn());
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({ muted: this.muted, volume: this.volume, fx: this.fx, music: this.music }));
     } catch {
@@ -286,6 +296,14 @@ class AudioEngine {
     }
     this.applyMusic();
     this.save();
+  }
+
+  /** Everything as it was out of the box. */
+  resetSettings(): void {
+    this.setMuted(DEFAULTS.muted);
+    this.setFx(DEFAULTS.fx);
+    this.setMusic(DEFAULTS.music);
+    this.setVolume(DEFAULTS.volume);
   }
 
   setVolume(v: number): void {

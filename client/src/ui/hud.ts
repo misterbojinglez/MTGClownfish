@@ -5,7 +5,7 @@ import { previewUrl, wearsBling } from '../rebuilt/snapshot';
 import { blingPreview } from './blingPreview';
 import { STEPS, fullControl, onStops, resetStops, setFullControl, setStop, stopsNow } from '../stops';
 import { sfx } from '../audio';
-import { fullscreenSupported, isFullscreen, onFullscreen, setFullscreen } from '../fullscreen';
+import { exitGame, exitSupported, fullscreenSupported, isFullscreen, onFullscreen, setFullscreen } from '../fullscreen';
 import { uiScaleSupported } from '../uiScale';
 import { startTour } from './tour';
 import { effectText, tidyMessage } from './stackText';
@@ -343,10 +343,7 @@ export class Hud {
       const r = h('label', 'sound-row');
       const box = h('input');
       box.type = 'checkbox';
-      box.onchange = () => {
-        set(box.checked);
-        showSound();
-      };
+      box.onchange = () => set(box.checked);
       r.append(box, h('span', '', label));
       soundMenu.append(r);
       return () => (box.checked = get());
@@ -407,8 +404,10 @@ export class Hud {
     document.addEventListener('click', () => soundWrap.classList.remove('open'));
     soundWrap.append(sound, soundMenu);
     showSound();
+    // changed here, in Settings or with M
+    sfx.onChange(showSound);
     const settingsChip = h('button', 'chip', 'Settings');
-    settingsChip.title = 'Frame rate, effects and graphics detail';
+    settingsChip.title = 'Graphics, sound and gameplay';
     settingsChip.onclick = () => this.openSettings();
     menu.append(settingsChip, soundWrap, concede);
     // every button gets a soft click
@@ -434,7 +433,6 @@ export class Hud {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === 'm' || e.key === 'M') {
         sfx.toggleMute();
-        showSound();
         return;
       }
       if (document.querySelector('.modal')) return;
@@ -545,7 +543,7 @@ export class Hud {
       ov.append(b);
     }
     const settingsChip = h('button', 'chip menu-settings', 'Settings');
-    settingsChip.title = 'Frame rate, effects and graphics detail';
+    settingsChip.title = 'Graphics, sound and gameplay';
     settingsChip.onclick = () => this.openSettings();
     const blingChip = h('button', 'chip menu-settings menu-bling', 'Card Bling');
     // still being built: marked as a beta
@@ -564,6 +562,13 @@ export class Hud {
     // the fan-made notice, under the links
     const notice = h('p', 'menu-disclaimer', 'This product is not at all affiliated with Wizards of the Coast and was created in the spirit of WoTC fan content policy.');
     ov.append(chips, links, notice);
+    // the desktop app's way out, for when the window's own buttons are hidden (fullscreen); a browser tab has its own
+    if (exitSupported) {
+      const exit = h('button', 'chip menu-settings menu-exit', 'Exit Game');
+      exit.title = 'Close MTGClownfish';
+      exit.onclick = () => exitGame();
+      ov.append(exit);
+    }
     this.root.append(ov);
   }
 
@@ -740,6 +745,70 @@ export class Hud {
     done.focus();
   }
 
+  /**
+   * Settings' Sound section: the same choices as the Sound menu at the table, so they can be made before a game too
+   * (and the track, while a game's music is on). Returns what stops it listening.
+   */
+  private soundRows(rows: HTMLElement): () => void {
+    rows.append(h('div', 'settings-group', 'Sound'));
+    const syncs: (() => void)[] = [];
+    const row = (label: string, hint: string, control: HTMLElement, applies: () => boolean) => {
+      const r = h('div', 'settings-row');
+      const text = h('div', 'settings-text');
+      text.append(h('div', 'settings-label', label), h('div', 'settings-hint', hint));
+      r.append(text, control);
+      rows.append(r);
+      syncs.push(() => r.classList.toggle('off', !applies()));
+      return r;
+    };
+    const onOff = (label: string, hint: string, get: () => boolean, set: (v: boolean) => void, applies: () => boolean) => {
+      const seg = h('div', 'seg');
+      for (const [v, name] of [[false, 'Off'], [true, 'On']] as const) {
+        const b = h('button', '', name);
+        b.onclick = () => set(v);
+        seg.append(b);
+        syncs.push(() => b.classList.toggle('on', get() === v));
+      }
+      row(label, hint, seg, applies);
+    };
+    const heard = () => !sfx.muted;
+    onOff('All sound', 'Everything at once. M does the same from anywhere.', heard, (v) => sfx.setMuted(!v), () => true);
+    const vol = h('input', 'sound-volume');
+    vol.type = 'range';
+    vol.min = '0';
+    vol.max = '100';
+    vol.setAttribute('aria-label', 'Volume');
+    vol.oninput = () => sfx.setVolume(Number(vol.value) / 100);
+    const percent = h('span', 'settings-volume-value');
+    const volume = h('div', 'settings-volume');
+    volume.append(vol, percent);
+    syncs.push(() => {
+      vol.value = String(Math.round(sfx.volume * 100));
+      percent.textContent = `${vol.value}%`;
+    });
+    row('Volume', 'How loud effects and music are together.', volume, heard);
+    onOff('Sound effects', 'Spells, combat, cards and buttons.', () => sfx.fx, (v) => sfx.setFx(v), heard);
+    onOff('Music', 'The music during a game, and the ambience on the menus.', () => sfx.music, (v) => sfx.setMusic(v), heard);
+    const track = h('div', 'settings-track');
+    const name = h('span', 'track-name');
+    const step = (dir: 1 | -1, glyph: string, label: string) => {
+      const b = h('button', 'track-step', glyph);
+      b.setAttribute('aria-label', label);
+      b.onclick = () => sfx.stepTrack(dir);
+      return b;
+    };
+    track.append(step(-1, '‹', 'Previous track'), name, step(1, '›', 'Next track'));
+    const trackRow = row('Track', 'What’s playing in this game.', track, () => heard() && sfx.music);
+    syncs.push(() => {
+      trackRow.hidden = !sfx.track;
+      name.textContent = sfx.track ? `♪ ${sfx.track.artist}` : '';
+    });
+    const sync = () => syncs.forEach((f) => f());
+    sync();
+    const stops = [sfx.onChange(sync), sfx.onTrack(sync)];
+    return () => stops.forEach((stop) => stop());
+  }
+
   /** Graphics and performance settings: each choice applies at once and is remembered on this device. */
   openSettings(): void {
     if (document.querySelector('.modal.settings')) return;
@@ -817,6 +886,7 @@ export class Hud {
       ['2', '2 s'],
       ['3', '3 s'],
     ]);
+    const stopSound = this.soundRows(rows);
     rows.append(h('div', 'settings-group', 'Gameplay'));
     const onOff: ['off' | 'on', string][] = [['off', 'Off'], ['on', 'On']];
     row('warnings', 'Warnings', 'Ask before aiming something harmful at yourself, targeting a card with ward, or playing a second copy of a legendary.', onOff);
@@ -864,11 +934,15 @@ export class Hud {
     const unsubscribe = onSettings((st) => syncs.forEach((f) => f(st)));
     const buttons = h('div', 'modal-buttons');
     const reset = h('button', 'sub-btn wide', 'Reset to defaults');
-    reset.onclick = () => (Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]).forEach((k) => setSetting(k, DEFAULT_SETTINGS[k] as never));
+    reset.onclick = () => {
+      (Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]).forEach((k) => setSetting(k, DEFAULT_SETTINGS[k] as never));
+      sfx.resetSettings();
+    };
     const done = h('button', 'main-btn wide', 'Done');
     const close = () => {
       unsubscribe();
       stopFullscreen();
+      stopSound();
       this.onAutoDecisions = null;
       window.removeEventListener('keydown', onKey, true);
       modal.classList.add('out');

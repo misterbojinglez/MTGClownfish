@@ -2306,6 +2306,16 @@ button {
   right: 16px;
 }
 
+/* the way out of the desktop app, in the opposite corner; the connection note makes room for it */
+.overlay .menu-exit {
+  left: 16px;
+  right: auto;
+}
+
+body:has(.menu-exit) .status {
+  top: 58px;
+}
+
 /* fits a phone's width with a 16px gutter, and scrolls if the screen is too short for every row */
 .modal.settings .modal-panel {
   box-sizing: border-box;
@@ -2365,6 +2375,31 @@ button {
 
 .settings-row .seg {
   flex-shrink: 0;
+}
+
+.settings-row[hidden] {
+  display: none;
+}
+
+/* Settings' Sound section (hud.ts soundRows): the volume slider with its number, and the track switcher; a row that
+   makes no difference right now (everything muted) is faded */
+.modal.settings .settings-row.off {
+  opacity: 0.45;
+}
+
+.settings-volume,
+.settings-track {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 10px;
+  width: 240px;
+  max-width: 100%;
+}
+
+.settings-volume-value {
+  width: 42px;
+  text-align: right;
 }
 
 @media (max-width: 640px) {
@@ -3913,11 +3948,6 @@ body.in-game .talk.show {
   src: url('/fonts/Beleren2016-Bold.ttf') format('truetype');
   font-weight: 700;
   font-display: block;
-}
-
-/* a Card Bling row that doesn't apply right now (printed cards; a borderless card's "Finish on") */
-.modal.bling .settings-row.off {
-  opacity: 0.45;
 }
 
 /* Card Bling's example card, beside the choices */
