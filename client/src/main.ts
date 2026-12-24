@@ -11,13 +11,14 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import { Bridge } from './net';
 import type { CardState, GameState, RequestMsg, ServerMsg, UpdateMsg } from './protocol';
-import { exileStripAnchor, HAND, hitCounterRow, hitCounters, stackKey } from './scene/layout';
+import { exileStripAnchor, HAND, hitCounterRow, hitCounters, stackKey, panelHeaders, seating } from './scene/layout';
 import { CARD_H } from './scene/cardMesh';
 import { Stage } from './scene/stage';
 import { Table } from './game/table';
 import { Input, type AimTarget } from './game/input';
 import { CameraDirector } from './game/camera';
 import { CONVOKE_INPUT, Hud } from './ui/hud';
+import type { BarPlace } from './ui/hud';
 import { TableTalk } from './ui/talk';
 import { stepAmbient } from './ui/ambient';
 import { manaWheel } from './ui/manaWheel';
@@ -1181,6 +1182,17 @@ const talk = new TableTalk(document.getElementById('hud')!, (id) => hud.badgeCen
 stage.onTick(() => talk.follow());
 stage.onTick((dt) => stepAmbient(dt));
 
+/** The Classic board: where each player's bar goes, across the top of their panel as it's seen this moment. */
+function panelBars(s: NonNullable<typeof table.state>): Map<number, BarPlace> | null {
+  if (!seating.grid) return null;
+  const out = new Map<number, BarPlace>();
+  for (const [pid, corners] of panelHeaders(s, table.localId)) {
+    const [top, left, right] = corners.map((c) => table.toScreen(c));
+    out.set(pid, { x: left.x, y: top.y, w: right.x - left.x, h: left.y - top.y, accent: stage.board.accentOf(pid) });
+  }
+  return out;
+}
+
 // player plates track their table anchors every frame
 stage.onTick(() => {
   const s = table.state;
@@ -1190,7 +1202,9 @@ stage.onTick(() => {
     const w = table.playerWorld(p.id);
     if (w) screen.set(p.id, table.toScreen(new THREE.Vector3(w.x, w.y, w.z)));
   }
-  hud.updatePlayers(table.shownState() ?? s, table.localId, screen, table.targetablePlayers(), table.currentDefender());
+  const asked = table.targetablePlayers(), defender = table.currentDefender();
+  hud.updatePlayers(table.shownState() ?? s, table.localId, screen, asked, defender, panelBars(s));
+  stage.board.ask(defender != null ? [...asked, defender] : asked);
   hud.placeYou(table.localId, handTopFromBottom());
   table.followStackRoom();
   hud.setStackFanShown(table.stackFanShown());
@@ -1280,7 +1294,7 @@ function refreshViewBar(): void {
   // each name with its deck's Commander bracket, e.g. "Quill (B3)"
   const names = new Map(table.state.players.map((p) => [p.id, p.bracket ? `${p.name} (${p.bracket.label})` : p.name]));
   const showing = director.isShowing('table') ? 'table' : director.seats.find((f) => director.isShowing(f.playerId))?.playerId ?? null;
-  hud.viewBar({ seats: director.seats.map((f) => ({ id: f.playerId, name: names.get(f.playerId) ?? '?', local: f.local })), showing, auto: director.auto }, viewHandlers);
+  hud.viewBar({ seats: director.seats.map((f) => ({ id: f.playerId, name: names.get(f.playerId) ?? '?', local: f.local })), showing, auto: seating.grid ? null : director.auto }, viewHandlers);
 }
 const viewHandlers = {
   table: () => director.showTable(),

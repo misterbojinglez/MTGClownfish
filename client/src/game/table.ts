@@ -3,7 +3,7 @@ import gsap from 'gsap';
 import type { CardState, GameEvent, GameState, Prompt, Ref, Selection, StackItem, UpdateMsg, ZoneName } from '../protocol';
 import { CARD_H, CARD_W, CardObject, warmDissolves, type Highlight } from '../scene/cardMesh';
 import { AbilityCard, abilityItemOf } from '../scene/abilityCard';
-import { attachmentHasBadge, avatarAnchor, computeLayout, isAbilityItem, STACK_FAN, stackFanLayout, type StackFrame, DUEL_CIRCLE, libraryAnchor, libraryHeight, matCentres, matIdentities, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, seating, tableMats, type Placement, stackKey } from '../scene/layout';
+import { attachmentHasBadge, avatarAnchor, computeLayout, isAbilityItem, STACK_FAN, stackFanLayout, type StackFrame, DUEL_CIRCLE, libraryAnchor, libraryHeight, libraryScale, matCentres, matIdentities, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, seating, tableMats, type Placement, stackKey } from '../scene/layout';
 import { Arrows, colorFor, floatText, Fx, type LinkMark } from '../scene/fx';
 import { CommandAura } from '../scene/commandAura';
 import { tickStatus, type StatusContext } from '../scene/cardStatus';
@@ -205,7 +205,13 @@ export class Table {
     window.addEventListener('resize', () => this.relayout(0));
     // Card Bling changed mid-game: the libraries' sleeves at once too (the cards see to their own)
     onSettings(() => {
-      if (this.state) this.updateLibraries(this.state);
+      if (!this.state) return;
+      // to or from the Classic board: everything to its place in the other arrangement (the Stage has switched already)
+      if (this.onGrid !== seating.grid) {
+        this.syncBoard(this.state);
+        this.relayout(0.5);
+      }
+      this.updateLibraries(this.state);
     });
     this.fx = new Fx(stage);
     this.spotlight = new Spotlight(stage);
@@ -240,7 +246,19 @@ export class Table {
     });
   }
 
+  /** whether the cards were last laid out for the Classic board */
+  private onGrid = false;
+
+  /** The Classic board's panels, as the table now stands. */
+  private syncBoard(state: GameState): void {
+    this.onGrid = seating.grid;
+    CardObject.soar = seating.grid ? 0.35 : 1;
+    this.stage.board.turn = state.activePlayer;
+    this.stage.board.sync(state, this.localId);
+  }
+
   reset(): void {
+    this.stage.board.clear();
     this.monarchDust.setMat(null);
     this.blood.clear();
     for (const t of this.topLeaving.values()) window.clearTimeout(t);
@@ -355,6 +373,7 @@ export class Table {
     }
     this.stackDocked = this.stackListOpen || this.fanCoversPick(state);
     this.layout = computeLayout(state, this.localId, this.layoutOpts());
+    this.syncBoard(state);
     this.syncAbilityCards(state, prev);
     this.updateLibraries(state);
     // the monarch's mat glitters (tableMats goes seat by seat, as seatsFor does)
@@ -668,6 +687,7 @@ export class Table {
       const p = this.layout.get(id);
       if (p && !this.flying.has(id)) this.settle(obj, p, 0.6);
     }
+    this.syncBoard(now);
     this.updateLibraries(now);
     this.updateHandZones();
     this.refreshArrows();
@@ -686,6 +706,7 @@ export class Table {
       obj.root.quaternion.setFromEuler(p.rot);
       obj.root.scale.setScalar(p.scale);
     }
+    this.syncBoard(now);
     this.updateLibraries(now);
     this.refreshArrows();
   }
@@ -1456,6 +1477,11 @@ export class Table {
     // ...and the fortress's sparring ring and the ritual circle's ground are burnt the same way
     const burns = ['orzhov', 'boros', 'ritual'].includes(this.stage.environment());
     if (animate && burns) this.cinders(mat, 4.5);
+    // the Classic board's panel goes dark
+    if (seating.grid) {
+      if (animate) sfx.powerDown(this.panOf(new THREE.Vector3((mat.x + mat.z) / 2, 0, (mat.y + mat.w) / 2)));
+      return this.stage.setMatLost(i, animate ? 2.6 : 0, 'none');
+    }
     return this.stage.setMatLost(i, animate ? (burns ? 4.5 : 4) : 0);
   }
 
@@ -2440,8 +2466,7 @@ export class Table {
         tops.sleeve.uniforms.uKind.value = SLEEVE_FOR_FINISH[settings.cardFinish];
         mats[2] = tops.sleeve;
       } else mats[2] = tops.printed;
-      const local = p.id === this.localId;
-      const scale = local ? 0.7 : 0.55;
+      const scale = libraryScale(state, this.localId, p.id);
       const height = libraryHeight(p.zones.LibraryCount);
       mesh.visible = p.zones.LibraryCount > 0 && !this.sunk.has(p.id);
       mesh.scale.set(scale, height, scale);

@@ -11,6 +11,8 @@ import { uiZoom } from '../uiScale';
 import { blenderFloor, DIMIR_GROUND, envInfo, floorFragment, RITUAL_FLOOR, type EnvId } from './environments';
 import { ShoalsLife } from './shoalsLife';
 import { Platforms } from './platforms';
+import { ClassicBoard } from './classicBoard';
+import { seating } from './layout';
 import { ArenaSet, BOROS, DIMIR, ORZHOV, RITUAL, SELESNYA } from './arenaSet';
 
 // Camera framing measured from Arena's battlefield scenes (docs/arena-reference.md).
@@ -130,6 +132,8 @@ export class Stage {
   private dimir!: ArenaSet;
   /** the hideout's play areas, and the trapdoors they are */
   platforms!: Platforms;
+  /** the Classic board's panels */
+  board!: ClassicBoard;
   /** the floor, and what catches the shadows on it */
   private table!: THREE.Mesh;
   private catcher!: THREE.Mesh;
@@ -192,6 +196,8 @@ export class Stage {
     this.boros = new ArenaSet(this, BOROS);
     this.dimir = new ArenaSet(this, DIMIR);
     this.platforms = new Platforms(this, () => this.dimir.refreshMirror());
+
+    this.board = new ClassicBoard(this);
 
     this.composer = new EffectComposer(this.renderer);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -437,9 +443,13 @@ export class Stage {
     this.boros.setActive(id === 'boros');
     this.dimir.setActive(id === 'dimir');
     this.platforms.setActive(id === 'dimir');
+    // (its seats are panels side by side, not places round a table)
+    seating.grid = id === 'classic';
+    this.board.setActive(id === 'classic');
     // the hideout's water lies below the table, whose level its platforms stand at
     const ground = id === 'dimir' ? DIMIR_GROUND : 0;
-    this.table.position.y = ground - 0.02;
+    // (the Classic board's panels float a little over theirs)
+    this.table.position.y = id === 'classic' ? -0.7 : ground - 0.02;
     this.catcher.position.y = ground - 0.01;
     // (the platforms hide much of it: drawn first, they save shading it there)
     this.table.renderOrder = id === 'dimir' ? 1 : 0;
@@ -457,6 +467,10 @@ export class Stage {
       // the clearing's moon, over the far left (arenas/ritual/clearing.py SUN_FROM)
       this.keyLight.position.set(-58, 64, -50).setLength(60);
       this.keyLight.color.set('#cfc6ff');
+    } else if (id === 'classic') {
+      // a plain white studio lamp, high over your left shoulder: the cards in their own colours
+      this.keyLight.position.set(-16, 52, 14).setLength(60);
+      this.keyLight.color.set('#ffffff');
     } else {
       this.keyLight.position.set(-14, 40, 22);
       // in the enclave, sunlight come down through leaves: a warmer gold
@@ -479,6 +493,10 @@ export class Stage {
       this.hemiLight.color.set('#cfc8f4');
       this.hemiLight.groundColor.set('#2c1c10');
       this.hemiLight.intensity = 0.62;
+    } else if (id === 'classic') {
+      this.hemiLight.color.set('#f2f6ff');
+      this.hemiLight.groundColor.set('#20242e');
+      this.hemiLight.intensity = 0.7;
     } else if (id === 'orzhov') {
       // indoors: warm candlelit stone, a little gold coming up off the marble
       this.hemiLight.color.set('#ffe9cc');
@@ -1024,6 +1042,8 @@ export class Stage {
         uRockCount: { value: 0 },
         uFish: { value: Array.from({ length: 16 }, () => new THREE.Vector4()) },
         uFishCount: { value: 0 },
+        // the light the Classic board's panels throw on the floor (classicBoard.ts)
+        uGlow: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv; varying vec3 vWorld;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { GameEvent, GameState, Ref, Selection } from '../protocol';
 import { homeView, lowered, type CameraView, type Stage } from '../scene/stage';
-import { computeLayout, DUEL_CIRCLE, exileStripAnchor, matIdentities, seatFrames, TABLE_CIRCLE, tableMats, type SeatFrame } from '../scene/layout';
+import { computeLayout, DUEL_CIRCLE, exileStripAnchor, gridCorners, matIdentities, seatFrames, seating, TABLE_CIRCLE, tableMats, type SeatFrame } from '../scene/layout';
 import { CARD_H } from '../scene/cardMesh';
 
 /**
@@ -22,6 +22,10 @@ const AUTO_KEY = 'mtg-tabletop.autoCamera';
 const REGION_TABLE = { x0: -0.96, x1: 0.96, y0: -0.6, y1: 0.86 };
 const REGION_SEATS = { x0: -0.9, x1: 0.9, y0: -0.45, y1: 0.84 };
 const REGION_LOCAL = { x0: -0.92, x1: 0.92, y0: -0.6, y1: 0.8 };
+
+/** the Classic board: all its panels between the phase bar and your hand, which laps their bottom edge */
+const REGION_GRID = { x0: -0.985, x1: 0.985, y0: -0.655, y1: 0.81 };
+const GRID_PITCH = 1.26;
 
 /** The duel framing eased back toward you, leaving room for the band of cards playable from exile below your mat. */
 const bandView = (home: CameraView): CameraView => ({ ...home, target: home.target.clone().add(new THREE.Vector3(0, 0, 3.4)), dist: home.dist * 1.1 });
@@ -64,13 +68,44 @@ export class CameraDirector {
     window.addEventListener('resize', () => this.multiplayer && this.go(this.mode, 0));
     // (each arena is seen from its own height)
     stage.onEnvironment = () => {
+      // to or from the Classic board: the seats themselves have moved
+      if (this.state && this.frames.length && this.grid !== seating.grid) {
+        this.frames = seatFrames(this.state, this.localId);
+        this.stage.setTableLayout(tableMats(this.state, this.localId), this.multiplayer ? TABLE_CIRCLE : DUEL_CIRCLE);
+        this.mode = { kind: 'table' };
+        this.lastKey = 'table';
+        this.manual = false;
+        this.actionKey = '';
+        this.promptKey = '';
+        window.setTimeout(() => this.onChange?.());
+      } else if (!this.frames.length && this.grid !== seating.grid) this.stage.setTableShape(this.emptyMats(), DUEL_CIRCLE);
+      this.grid = seating.grid;
       if (!this.reseating) this.stage.setView(this.multiplayer ? this.viewFor(this.mode) : this.duelView(), 0);
     };
     stage.onEnvironment();
   }
 
+  /** whether the seats were last framed as the Classic board's panels */
+  private grid = false;
+
+  /** The mats shown before there's a game: a duel's. */
+  private emptyMats(): THREE.Vector4[] {
+    if (!seating.grid) return [new THREE.Vector4(-21.8, -0.6, 21.8, 10.6), new THREE.Vector4(-21.8, -14.8, 21.8, -4.1)];
+    const c = gridCorners(2);
+    return [0, 4].map((i) => new THREE.Vector4(c[i].x, c[i].z, c[i + 2].x, c[i + 2].z));
+  }
+
+  /** The Classic board, all of it (`n` players' panels). */
+  private gridView(n: number): CameraView {
+    const pts = gridCorners(n);
+    // your band of cards playable from exile lies below a duel's panels
+    if (n <= 2 && this.bandShown) pts.push(...pts.slice(2, 4).map((p) => p.clone().add(new THREE.Vector3(0, 0, 5.6))));
+    return this.fit(pts, 0, GRID_PITCH, REGION_GRID);
+  }
+
   /** A duel's framing here and now. */
   private duelView(): CameraView {
+    if (seating.grid) return this.gridView(2);
     const home = homeView(this.stage.environment());
     return this.bandShown ? bandView(home) : home;
   }
@@ -130,6 +165,7 @@ export class CameraDirector {
       else if (this.mode.kind === 'seats' && this.mode.players.length === 1 && this.mode.players[0] === localId) this.stage.setView(this.viewFor(this.mode), 0.6);
     }
     if (!this.multiplayer) return;
+    if (seating.grid) return this.watchGrid(state, events, selection, targetable);
     // an opponent's board framed on its own grows or shrinks: keep it filling the view
     if (this.mode.kind === 'seats' && this.mode.players.length === 1 && this.mode.players[0] !== localId) {
       const n = state.players.find((p) => p.id === (this.mode as { players: number[] }).players[0])?.zones.Battlefield.length ?? -1;
@@ -189,6 +225,19 @@ export class CameraDirector {
 
     // 3. otherwise: the player whose turn it is (your own turn shows the whole table)
     if (turnBegan || hadPrompt || this.lastKey === '') this.frameTurn();
+  }
+
+  /**
+   * The Classic board shows everyone at once, so the camera stays put. Only a panel you've zoomed in on gives way: when
+   * the next turn begins, or something happens (or is asked of you) on a panel out of view.
+   */
+  private watchGrid(state: GameState, events: GameEvent[], selection: Selection, targetable: Set<number>): void {
+    if (this.mode.kind === 'table') return;
+    const { players } = this.mode;
+    const busy = [...this.actionSeats(state), ...this.seatsNeeded(state, selection, targetable)];
+    if (!events.some((e) => e.event === 'TurnBegan') && busy.every((pid) => players.includes(pid))) return;
+    this.manual = false;
+    this.go({ kind: 'table' });
   }
 
   /**
@@ -262,7 +311,7 @@ export class CameraDirector {
 
   private frameTurn(): void {
     const pid = this.activePlayer;
-    if (pid == null || pid === this.localId) this.go({ kind: 'table' });
+    if (seating.grid || pid == null || pid === this.localId) this.go({ kind: 'table' });
     else this.go({ kind: 'seats', players: [pid] });
   }
 
@@ -331,11 +380,13 @@ export class CameraDirector {
 
   private viewFor(mode: ViewMode): CameraView {
     if (mode.kind === 'table' || mode.players.length === 0) {
+      if (seating.grid) return this.gridView(this.frames.length);
       return this.fit(this.frames.flatMap((f) => f.corners), 0, 1.24, REGION_TABLE);
     }
     const frames = this.frames.filter((f) => mode.players.includes(f.playerId));
     if (frames.length === 0) return this.viewFor({ kind: 'table' });
     const pts = frames.flatMap((f) => f.corners);
+    if (seating.grid) return this.fit(pts, 0, GRID_PITCH, REGION_GRID);
     if (frames.length === 1) {
       // one seat, seen the way a duel shows it (an opponent's cards upright)
       const f = frames[0];

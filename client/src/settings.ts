@@ -23,7 +23,7 @@ export type CardFrame = 'bordered' | 'borderless' | 'fullart';
 /** where a bordered card's finish goes: the whole card, or its frame alone */
 export type CardFinishOn = 'card' | 'frame';
 /** the battlefield's surroundings (scene/environments.ts) */
-export type Environment = 'ritual' | 'selesnya' | 'shoals' | 'orzhov' | 'boros' | 'dimir';
+export type Environment = 'ritual' | 'selesnya' | 'shoals' | 'orzhov' | 'boros' | 'dimir' | 'classic';
 /** the interface's size relative to Auto (which fits it to the window), in percent (uiScale.ts) */
 export type UiSize = '80' | '90' | '100' | '115' | '130' | '150';
 export const UI_SIZES: readonly UiSize[] = ['80', '90', '100', '115', '130', '150'];
@@ -67,7 +67,7 @@ export const DEFAULT_SETTINGS: Settings = { environment: 'ritual', frameRate: 'a
 
 const STORE_KEY = 'mtgclownfish.settings';
 const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
-  environment: ['ritual', 'selesnya', 'shoals', 'orzhov', 'boros', 'dimir'],
+  environment: ['ritual', 'selesnya', 'shoals', 'orzhov', 'boros', 'dimir', 'classic'],
   frameRate: ['auto', '30', '60', 'max'],
   particles: ['full', 'reduced', 'off'],
   floorDetail: ['high', 'low'],

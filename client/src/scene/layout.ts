@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CardState, GameState, PlayerState, StackItem } from '../protocol';
+import { gridPanels, lowerSplit, panelBetween, slotCentre, type Panel, type Rect } from './grid';
 import { CARD_H, CARD_W } from './cardMesh';
 import { MUTATE_PEEK } from './cardStatus';
 
@@ -20,12 +21,6 @@ export interface Placement {
   order: number;
 }
 
-interface Rect {
-  x: number;
-  z: number;
-  w: number;
-  h: number;
-}
 
 interface RegionSpec {
   rect: Rect;
@@ -63,6 +58,8 @@ export function attachmentHasBadge(c: CardState | undefined): boolean {
   if (!c) return false;
   return !!c.creature || !!c.planeswalker || Object.values(c.counters ?? {}).some((n) => n > 0);
 }
+/** how far attachments may poke out above their host on the Classic board, in table units */
+const PANEL_PEEK = 2.4;
 function attachPeek(c: CardState | undefined): number {
   return attachmentHasBadge(c) ? ATTACH_PEEK_BADGE : ATTACH_PEEK;
 }
@@ -83,7 +80,7 @@ const EXILE_STRIP = { x: -19.5, z: 10.9, w: 40.5, h: 5.3, scale: 1.5, gutter: 0.
  * across the gap between a duel's mats or the open middle of a table of three or four. A card whose counter is taken
  * off goes back to its pile.
  */
-const HIT_ROW = { duelScale: 0.72, mpScale: 0.85, gutter: 0.25, groupGap: 0.8, maxW: 30, labelW: 4.6 };
+const HIT_ROW = { duelScale: 0.72, mpScale: 0.85, gridScale: 0.8, gutter: 0.25, groupGap: 0.8, maxW: 30, labelW: 4.6 };
 
 /** How many hit counters a card has (Forge names the counter "Hit"). */
 export function hitCounters(c: CardState | undefined): number {
@@ -123,8 +120,8 @@ export function hitCounterRow(state: GameState, localId: number): {
   const labels: { owner: PlayerState; count: number; at: THREE.Vector3 }[] = [];
   if (!groups.length) return { cards, labels, scale: 1 };
   const duel = seatsFor(state, localId).length <= 2;
-  const centre = duel ? DUEL_CIRCLE : TABLE_CIRCLE;
-  const scale = duel ? HIT_ROW.duelScale : HIT_ROW.mpScale;
+  const centre = seating.grid ? { x: 0, z: 0 } : duel ? DUEL_CIRCLE : TABLE_CIRCLE;
+  const scale = seating.grid ? HIT_ROW.gridScale : duel ? HIT_ROW.duelScale : HIT_ROW.mpScale;
   const w = CARD_W * scale;
   const n = groups.reduce((a, g) => a + g.ids.length, 0);
   const gaps = (groups.length - 1) * HIT_ROW.groupGap;
@@ -256,6 +253,8 @@ export function stackFanLayout(stack: StackItem[], docked = false, frame?: Stack
  * bottom-left corner (your badge used to sit under it), leaving room above for its rising aura.
  */
 const COMMAND_ANCHOR = new THREE.Vector3(-12.6, -5.55, -26);
+/** the same on the Classic board: lower and smaller, clear of the panel above it */
+const COMMAND_GRID = new THREE.Vector3(-12.9, -6.6, -26);
 
 export interface Seat {
   player: PlayerState;
@@ -269,6 +268,8 @@ export interface Seat {
   /** pushes the seat away from the centre (along its own z) before it is turned */
   offsetZ: number;
   local: boolean;
+  /** the Classic board: this seat's panel (its regions and piles are the panel's, in world units) */
+  panel?: Panel;
 }
 
 /**
@@ -289,7 +290,9 @@ const MP_SIDE_OFFSET = -24;
 export const seating: {
   out: Set<number>;
   morph: { t: number; survivors: Set<number>; leaving: Set<number> } | null;
-} = { out: new Set(), morph: null };
+  /** the Classic board: panels side by side, all facing you, instead of seats round a table (grid.ts; the Stage sets it) */
+  grid: boolean;
+} = { out: new Set(), morph: null, grid: false };
 
 /**
  * How far a duel's opponent sits back from the middle (along -z), into the room above their board, so their
@@ -307,6 +310,7 @@ function duelOffset(local: boolean): number {
 }
 
 export function seatsFor(state: GameState, localId: number): Seat[] {
+  if (seating.grid) return gridSeats(state, localId);
   const seats = baseSeats(state, localId);
   const m = seating.morph;
   if (!m) return seats;
@@ -320,10 +324,42 @@ export function seatsFor(state: GameState, localId: number): Seat[] {
   });
 }
 
-function baseSeats(state: GameState, localId: number): Seat[] {
+/** Everyone with a seat, in turn order from you. */
+function seatOrder(state: GameState, localId: number): PlayerState[] {
   const order = state.players.filter((p) => !seating.out.has(p.id));
   const li = order.findIndex((p) => p.id === localId);
-  const rotated = li >= 0 ? [...order.slice(li), ...order.slice(0, li)] : order;
+  return li >= 0 ? [...order.slice(li), ...order.slice(0, li)] : order;
+}
+
+/** The Classic board's seats: a panel each, on its way to a duel's while the table closes up. */
+function gridSeats(state: GameState, localId: number): Seat[] {
+  const order = seatOrder(state, localId);
+  const panels = gridPanels(order.length);
+  const m = seating.morph;
+  const duel = m ? gridPanels(2) : null;
+  return order.map((player, i) => {
+    const local = i === 0;
+    let panel = panels[Math.min(i, panels.length - 1)];
+    if (m && duel && m.survivors.has(player.id)) panel = panelBetween(panel, duel[local ? 0 : 1], m.t);
+    const at = (k: number) => {
+      const c = slotCentre(panel.slots[k]);
+      return new THREE.Vector3(c.x, 0, c.z);
+    };
+    const { lands, other } = lowerSplit(panel, local, 0, 0);
+    return {
+      player, local, panel, rotY: 0, offsetZ: 0,
+      regions: {
+        creatures: { rect: panel.creatures, max: 1.52, gutter: 0.5 },
+        lands: { rect: lands, max: 1.3, gutter: 0.45 },
+        other: { rect: other, max: 1.3, gutter: 0.45 },
+      },
+      piles: { library: at(0), graveyard: at(1), exile: at(2), command: at(3) },
+    };
+  });
+}
+
+function baseSeats(state: GameState, localId: number): Seat[] {
+  const rotated = seatOrder(state, localId);
   if (rotated.length <= 2) {
     return rotated.map((p, i) => ({
       player: p,
@@ -363,11 +399,13 @@ function worldToSeat(seat: Seat, v: THREE.Vector3): THREE.Vector3 {
 
 /** Each seat's whole footprint (battlefield, piles, avatar) in seat-local coordinates. */
 function footprint(seat: Seat): Rect {
+  if (seat.panel) return seat.panel.rect;
   return seat.local ? { x: -24.6, z: -0.8, w: 49.2, h: 14 } : { x: -24.6, z: -15.6, w: 49.2, h: 13.8 };
 }
 
 /** The inset mat drawn under each battlefield, seat-local. */
 function matRect(seat: Seat): Rect {
+  if (seat.panel) return seat.panel.rect;
   return seat.local ? { x: -21.8, z: -0.6, w: 43.6, h: 11.2 } : { x: -21.8, z: -12.6, w: 43.6, h: 10.7 };
 }
 
@@ -406,6 +444,22 @@ export function tableMats(state: GameState, localId: number): THREE.Vector4[] {
     const zs = pts.map((p) => p.z);
     return new THREE.Vector4(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs));
   });
+}
+
+/** The Classic board: the corners of all its panels, for `n` players (the camera frames them). */
+export function gridCorners(n: number): THREE.Vector3[] {
+  return gridPanels(n).flatMap(({ rect: r }) => [[r.x, r.z], [r.x + r.w, r.z], [r.x + r.w, r.z + r.h], [r.x, r.z + r.h]].map(([x, z]) => new THREE.Vector3(x, 0, z)));
+}
+
+/** The Classic board: each player's header strip, as its corners on the table (top left, bottom left, bottom right). */
+export function panelHeaders(state: GameState, localId: number): Map<number, [THREE.Vector3, THREE.Vector3, THREE.Vector3]> {
+  const out = new Map<number, [THREE.Vector3, THREE.Vector3, THREE.Vector3]>();
+  for (const { player, panel } of seatsFor(state, localId)) {
+    if (!panel || seating.morph?.leaving.has(player.id)) continue;
+    const h = panel.header;
+    out.set(player.id, [new THREE.Vector3(h.x, 0, h.z), new THREE.Vector3(h.x, 0, h.z + h.h), new THREE.Vector3(h.x + h.w, 0, h.z + h.h)]);
+  }
+  return out;
 }
 
 /** The middle of each seat's mat on the table (tableMats order), wherever the seat stands this moment. */
@@ -458,6 +512,85 @@ interface Column {
   width: number;
 }
 
+type Row = 'creatures' | 'lands' | 'other';
+
+/** What lies under what: each host's Equipment and Auras (only those whose host is on the battlefield too). */
+function attachmentsOn(cards: GameState['cards'], onField: Set<number>): Map<number, number[]> {
+  const attachments = new Map<number, number[]>();
+  for (const id of onField) {
+    const host = cards[id]?.attachedTo;
+    if (host != null && host !== id && onField.has(host)) attachments.set(host, [...(attachments.get(host) ?? []), id]);
+  }
+  return attachments;
+}
+
+/** A player's battlefield in rows of columns: a card each, or a pile of alike ones. */
+function rowsOf(cards: GameState['cards'], p: PlayerState, attachments: Map<number, number[]>): Record<Row, Column[]> {
+  // permanents controlled by this player but owned elsewhere still show on this side
+  const groups: Record<Row, Column[]> = { creatures: [], lands: [], other: [] };
+  const stacks = new Map<string, Column>();
+  for (const id of p.zones.Battlefield) {
+    const c = cards[id];
+    if (!c) continue;
+    const host = c.attachedTo;
+    if (host != null && attachments.get(host)?.includes(id)) continue; // placed with its host
+    const cat = categorize(c);
+    const key = stackKey(c, attachments.get(id)?.length ?? 0);
+    const w = c.tapped ? CARD_H : CARD_W;
+    if (key) {
+      const col = stacks.get(cat + key);
+      if (col && col.ids.length < 8) {
+        col.ids.push(id);
+        continue;
+      }
+      const fresh = { ids: [id], width: w };
+      stacks.set(cat + key, fresh);
+      groups[cat].push(fresh);
+    } else {
+      groups[cat].push({ ids: [id], width: w });
+    }
+  }
+  return groups;
+}
+
+/** How much wider a pile is than a card, in card units: the edges of those under it. */
+const pileEdge = (col: Column) => Math.min(col.ids.length - 1, 3) * 0.32;
+
+/** A row's width with its cards at full size. */
+function rowWidth(cols: Column[], region: RegionSpec): number {
+  return cols.reduce((acc, col) => acc + col.width + pileEdge(col), 0) * region.max * BOARD_SCALE + region.gutter * Math.max(0, cols.length - 1);
+}
+
+export interface PanelView {
+  player: PlayerState;
+  local: boolean;
+  panel: Panel;
+  lands: Rect;
+  other: Rect;
+  /** cards lying in each row, and in the slots (deck, graveyard, exile, commander) */
+  counts: Record<Row, number>;
+  piles: [number, number, number, number];
+  planeswalkers: boolean;
+}
+
+/** The Classic board's panels as they stand, for what draws them (tableMats order). */
+export function panelViews(state: GameState, localId: number): PanelView[] {
+  const seats = seatsFor(state, localId);
+  const attachments = attachmentsOn(state.cards, new Set(seats.flatMap((s) => s.player.zones.Battlefield)));
+  return seats.flatMap(({ player, local, panel, regions }) => {
+    if (!panel) return [];
+    const rows = rowsOf(state.cards, player, attachments);
+    const count = (r: Row) => rows[r].reduce((n, col) => n + col.ids.length, 0);
+    const z = player.zones;
+    return [{
+      player, local, panel, ...lowerSplit(panel, local, rowWidth(rows.lands, regions.lands), rowWidth(rows.other, regions.other)),
+      counts: { creatures: count('creatures'), lands: count('lands'), other: count('other') },
+      piles: [z.LibraryCount, z.Graveyard.length, z.Exile.length, z.Command.length] as PanelView['piles'],
+      planeswalkers: rows.creatures.some((col) => state.cards[col.ids[0]]?.planeswalker),
+    }];
+  });
+}
+
 export function computeLayout(
   state: GameState,
   localId: number,
@@ -476,55 +609,33 @@ export function computeLayout(
   // Equipment and Auras tuck under what they're attached to, whoever controls each: an Aura of yours on an
   // opponent's creature sits under it on their side, not loose on yours
   const onField = new Set(seats.flatMap((s) => s.player.zones.Battlefield));
-  const attachments = new Map<number, number[]>();
-  for (const id of onField) {
-    const host = cards[id]?.attachedTo;
-    if (host != null && host !== id && onField.has(host)) attachments.set(host, [...(attachments.get(host) ?? []), id]);
-  }
+  const attachments = attachmentsOn(cards, onField);
 
   for (const seat of seats) {
     const p = seat.player;
     const regions: Regions = seat.regions;
     // ---- battlefield ----
-    // permanents controlled by this player but owned elsewhere still show on this side
-    const groups: Record<'creatures' | 'lands' | 'other', Column[]> = { creatures: [], lands: [], other: [] };
-    const stacks = new Map<string, Column>();
-    for (const id of p.zones.Battlefield) {
-      const c = cards[id];
-      if (!c) continue;
-      const host = c.attachedTo;
-      if (host != null && attachments.get(host)?.includes(id)) continue; // placed with its host
-      const cat = categorize(c);
-      const key = stackKey(c, attachments.get(id)?.length ?? 0);
-      const w = c.tapped ? CARD_H : CARD_W;
-      if (key) {
-        const col = stacks.get(cat + key);
-        if (col && col.ids.length < 8) {
-          col.ids.push(id);
-          continue;
-        }
-        const fresh = { ids: [id], width: w };
-        stacks.set(cat + key, fresh);
-        groups[cat].push(fresh);
-      } else {
-        groups[cat].push({ ids: [id], width: w });
-      }
+    const groups = rowsOf(cards, p, attachments);
+    if (seat.panel) {
+      const split = lowerSplit(seat.panel, seat.local, rowWidth(groups.lands, regions.lands), rowWidth(groups.other, regions.other));
+      regions.lands.rect = split.lands;
+      regions.other.rect = split.other;
     }
 
     for (const cat of ['creatures', 'lands', 'other'] as const) {
       const region = regions[cat];
       const cols = groups[cat];
       if (cols.length === 0) continue;
-      const stackExtra = (col: Column) => Math.min(col.ids.length - 1, 3) * 0.32;
       // full size, or as large as lets the whole row fit the region's width (gutters shrink with the cards)
       const max = region.max * BOARD_SCALE;
-      const units = cols.reduce((acc, col) => acc + col.width + stackExtra(col), 0) + (region.gutter / max) * (cols.length - 1);
+      const units = cols.reduce((acc, col) => acc + col.width + pileEdge(col), 0) + (region.gutter / max) * (cols.length - 1);
       const scale = Math.min(max, region.rect.w / units);
       const gutter = (region.gutter / max) * scale;
       let x = region.rect.x + (region.rect.w - units * scale) / 2;
-      const zMid = region.rect.z + region.rect.h / 2;
+      // (a little low on the Classic board, clear of the row's name on its top line)
+      const zMid = region.rect.z + region.rect.h / 2 + (seat.panel ? 0.3 : 0);
       for (const col of cols) {
-        const colW = (col.width + stackExtra(col)) * scale;
+        const colW = (col.width + pileEdge(col)) * scale;
         // the pile under the pointer opens up the table (toward the middle), each card overlapping the one below
         // with enough of it showing to pick it, lifted over everything there. Not sideways: the piles beside it
         // stay uncovered, so sliding along the row moves straight from one pile to the next
@@ -533,10 +644,12 @@ export function computeLayout(
           const depth = (CARD_W + CARD_H - col.width) * scale; // a card's extent up the table (tapped: its width)
           const step = Math.min(depth * 0.45, (CARD_H * scale * 2.6) / Math.max(1, n - 1));
           const cx = x + (col.width * scale) / 2;
+          // (the Classic board: into the rest of the same panel, down from its creatures and up from the row below)
+          const way = seat.panel && cat === 'creatures' ? 1 : -1;
           // toward the middle of the table: up for your side, down for those across (in seat space, -z is forward)
           col.ids.forEach((id, i) => {
             const c = cards[id];
-            const local = new THREE.Vector3(cx, 0.55 + i * 0.03, zMid - i * step);
+            const local = new THREE.Vector3(cx, 0.55 + i * 0.03, zMid + way * i * step);
             const rot = flat.clone();
             rot.y = seat.rotY + (c.tapped ? -Math.PI / 2 : 0);
             out.set(id, { space: 'table', pos: seatToWorld(seat, local), rot, scale, faceUp: c.visible, order: 20 + i });
@@ -548,14 +661,17 @@ export function computeLayout(
           const c = cards[id];
           const off = Math.min(i, 3) * 0.32 * scale;
           // attackers step toward the opponent; blockers step out to meet them
-          const attackPush = c.attacking || c.blocking ? (seat.local ? -1.4 : 1.4) : 0;
+          const attackPush = c.attacking || c.blocking ? (seat.panel ? -0.8 : seat.local ? -1.4 : 1.4) : 0;
           // attachments tuck under their host and poke out above its top edge in a cascade, each a strip further
           // up and further under than the last, so every name bar reads (up is toward the middle on your side, and
           // into the room behind an opponent's row, so the host stays put and clear of the row below it); cards
           // mutated under it poke out below its bottom edge, rules text showing (cardStatus draws them), and the
           // host moves up by half of that
           const attached = attachments.get(id) ?? [];
-          const peeks = attached.map((aid) => attachPeek(cards[aid]));
+          let peeks = attached.map((aid) => attachPeek(cards[aid]));
+          // a panel's header is just above its creatures: many attachments close up rather than run under it
+          const tall = peeks.reduce((a, v) => a + v, 0) * scale;
+          if (seat.panel && tall > PANEL_PEEK) peeks = peeks.map((v) => (v * PANEL_PEEK) / tall);
           const below = (c.mutatedUnder?.length ?? 0) * MUTATE_PEEK * scale;
           const local = new THREE.Vector3(x + (col.width * scale) / 2 + off, 0.02 + i * 0.012, zMid + attackPush - off * 0.35 - below / 2);
           const world = seatToWorld(seat, local);
@@ -590,7 +706,7 @@ export function computeLayout(
         out.set(id, { space: 'table', pos: seatToWorld(seat, v), rot, scale, faceUp, order: i });
       });
     };
-    const pileScale = seat.local ? 0.7 : 0.55;
+    const pileScale = pileScaleOf(seat);
     // a top of library its owner may look at sits face up on the library pile (same height as the pile mesh)
     if (p.zones.LibraryTop != null) {
       const height = libraryHeight(p.zones.LibraryCount);
@@ -609,15 +725,15 @@ export function computeLayout(
         const hovered = opts.hoveredCommand === id;
         out.set(id, {
           space: 'rig',
-          pos: COMMAND_ANCHOR.clone().add(new THREE.Vector3(i * 1.4 + (hovered ? 0.7 : 0), i * 0.25 + (hovered ? 0.9 : 0), i * 0.05 + (hovered ? 0.8 : 0))),
+          pos: (seat.panel ? COMMAND_GRID : COMMAND_ANCHOR).clone().add(new THREE.Vector3(i * 1.4 + (hovered ? 0.7 : 0), i * 0.25 + (hovered ? (seat.panel ? 1.95 : 0.9) : 0), i * 0.05 + (hovered ? 0.8 : 0))),
           rot: hovered ? new THREE.Euler(0, 0.05, 0, 'YXZ') : new THREE.Euler(0, 0.12, 0.04, 'YXZ'),
-          scale: hovered ? 1.4 : 0.95,
+          scale: hovered ? 1.4 : seat.panel ? 0.76 : 0.95,
           faceUp: true,
           order: hovered ? 1000 : i,
         });
       });
     } else {
-      pile(p.zones.Command, seat.piles.command, 0.7, true, 0.9);
+      pile(p.zones.Command, seat.piles.command, seat.panel ? pileScale : 0.7, true, seat.panel ? 0.3 : 0.9);
     }
 
     // ---- hands ----
@@ -625,6 +741,19 @@ export function computeLayout(
       const order = opts.handOrder.filter((id) => p.zones.Hand.includes(id));
       for (const id of p.zones.Hand) if (!order.includes(id)) order.push(id);
       layoutLocalHand(order, opts.hoveredHand, out, opts.liftedHand);
+    } else if (seat.panel) {
+      // the Classic board: fanned face down in their panel
+      const { hand } = seat.panel;
+      const n = p.zones.Hand.length;
+      const scale = Math.min(1, (hand.h - 0.5) / CARD_H);
+      const step = Math.min(CARD_W * scale * 0.62, (hand.w - CARD_W * scale - 0.6) / Math.max(1, n - 1));
+      p.zones.Hand.forEach((id, i) => {
+        const k = i - (n - 1) / 2;
+        const v = new THREE.Vector3(hand.x + hand.w / 2 + k * step, 0.05 + i * 0.01, hand.z + hand.h / 2 + Math.min(0.5, k * k * 0.018));
+        const rot = flat.clone();
+        rot.y = -k * Math.min(0.05, 0.3 / Math.max(1, n));
+        out.set(id, { space: 'table', pos: v, rot, scale, faceUp: false, order: i });
+      });
     } else if (seats.length === 2) {
       layoutOpponentHand(p.zones.Hand, out);
     } else {
@@ -656,12 +785,12 @@ export function computeLayout(
 
   // ---- cards you may play from exile, laid out just below your mat (wherever their owner's exile is) ----
   if (localSeat && strip.length) {
-    const { start, step } = stripSpacing(strip.length);
+    const { start, step, z, scale } = stripSpacing(strip.length, localSeat);
     strip.forEach((id, i) => {
-      const local = new THREE.Vector3(start + step * i, 0.03 + i * 0.004, EXILE_STRIP.z + EXILE_STRIP.h / 2);
+      const local = new THREE.Vector3(start + step * i, 0.03 + i * 0.004, z);
       const rot = flat.clone();
       rot.y = localSeat.rotY;
-      out.set(id, { space: 'table', pos: seatToWorld(localSeat, local), rot, scale: EXILE_STRIP.scale, faceUp: true, order: i });
+      out.set(id, { space: 'table', pos: seatToWorld(localSeat, local), rot, scale, faceUp: true, order: i });
     });
   }
 
@@ -669,12 +798,14 @@ export function computeLayout(
 }
 
 /** The band's card centres: centred, spaced out, overlapping like a fanned row when there are too many. */
-function stripSpacing(n: number): { start: number; step: number } {
-  const w = CARD_W * EXILE_STRIP.scale;
+function stripSpacing(n: number, seat: Seat): { start: number; step: number; z: number; scale: number } {
+  const area = seat.panel?.band ?? EXILE_STRIP;
+  const scale = seat.panel ? Math.min(EXILE_STRIP.scale, (area.h - 0.2) / CARD_H) : EXILE_STRIP.scale;
+  const w = CARD_W * scale;
   const natural = n * w + (n - 1) * EXILE_STRIP.gutter;
-  const step = natural > EXILE_STRIP.w ? (EXILE_STRIP.w - w) / Math.max(1, n - 1) : w + EXILE_STRIP.gutter;
-  const start = EXILE_STRIP.x + (EXILE_STRIP.w - (step * (n - 1) + w)) / 2 + w / 2;
-  return { start, step };
+  const step = natural > area.w ? (area.w - w) / Math.max(1, n - 1) : w + EXILE_STRIP.gutter;
+  const start = area.x + (area.w - (step * (n - 1) + w)) / 2 + w / 2;
+  return { start, step, z: area.z + area.h / 2, scale };
 }
 
 /** Where the "Playable from exile" label sits (just above the band's first card), or null when it's empty. */
@@ -682,9 +813,8 @@ export function exileStripAnchor(state: GameState, localId: number): THREE.Vecto
   const seat = seatsFor(state, localId).find((s) => s.local);
   const n = (seat?.player.exilePlayable ?? []).filter((id) => state.cards[id]?.zone === 'Exile').length;
   if (!seat || n === 0) return null;
-  const { start } = stripSpacing(n);
-  const halfH = (CARD_H * EXILE_STRIP.scale) / 2;
-  return seatToWorld(seat, new THREE.Vector3(start - (CARD_W * EXILE_STRIP.scale) / 2, 0, EXILE_STRIP.z + EXILE_STRIP.h / 2 - halfH - 0.15));
+  const { start, z, scale } = stripSpacing(n, seat);
+  return seatToWorld(seat, new THREE.Vector3(start - (CARD_W * scale) / 2, 0, z - (CARD_H * scale) / 2 - 0.15));
 }
 
 /** Which of n fan slots lies nearest a hand card held at rig-space x (for reordering by drag). */
@@ -749,7 +879,8 @@ function layoutOpponentHand(ids: number[], out: Map<number, Placement>): void {
 
 /** How tall a library's pile stands. */
 export function libraryHeight(count: number): number {
-  return Math.max(0.001, Math.min(1.4, count * 0.019));
+  // (low on the Classic board, whose captions stand just behind it)
+  return Math.max(0.001, Math.min(1.4, count * 0.019) * (seating.grid ? 0.3 : 1));
 }
 
 /** Where a player's library sits, for draw / mill animations and the pile mesh. */
@@ -757,6 +888,17 @@ export function libraryAnchor(state: GameState, localId: number, playerId: numbe
   const seat = seatsFor(state, localId).find((s) => s.player.id === playerId);
   if (!seat) return null;
   return seatToWorld(seat, seat.piles.library);
+}
+
+/** How large the cards in a seat's piles are. */
+function pileScaleOf(seat: Seat): number {
+  return seat.panel?.pileScale ?? (seat.local ? 0.7 : 0.55);
+}
+
+/** How large a player's library is drawn. */
+export function libraryScale(state: GameState, localId: number, playerId: number): number {
+  const seat = seatsFor(state, localId).find((s) => s.player.id === playerId);
+  return seat ? pileScaleOf(seat) : 0.55;
 }
 
 export function seatRotation(state: GameState, localId: number, playerId: number): { rotY: number; local: boolean } | null {
@@ -768,6 +910,7 @@ export function seatRotation(state: GameState, localId: number, playerId: number
 export function avatarAnchor(state: GameState, localId: number, playerId: number): THREE.Vector3 | null {
   const seat = seatsFor(state, localId).find((s) => s.player.id === playerId);
   if (!seat || seating.morph?.leaving.has(playerId)) return null;
+  if (seat.panel) return new THREE.Vector3(seat.panel.header.x + 1.9, 0, seat.panel.header.z + seat.panel.header.h / 2);
   if (seat.local) return seatToWorld(seat, new THREE.Vector3(-17.5, 0, 12.2));
   // the seat on your left has its plate at its far end, clear of your commander in the bottom-left corner
   return seatToWorld(seat, new THREE.Vector3(seat.rotY > 0 ? 17 : -17, 0, -14.4));

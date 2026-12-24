@@ -81,13 +81,13 @@ export interface Track {
 
 /**
  * Background music for games, licensed from Pixabay (credited on the start screen's Credits). Each surrounding has
- * its own playlist (the Orzhov basilica, the Boros fortress and the Dimir hideout share the ritual arena's, for now). The Shoals and Selesnya tracks (the Meadow's, before it became the enclave) were trimmed of
+ * its own playlist (the Orzhov basilica, the Boros fortress, the Dimir hideout and the Classic board share the ritual arena's, for now). The Shoals and Selesnya tracks (the Meadow's, before it became the enclave) were trimmed of
  * their silent ends and loudness-matched to -12.3 LUFS (-1 dBTP), like the end-of-game theme.
  */
 export const TRACKS: Track[] = [
-  { id: 'leberch', artist: 'leberch', src: '/music/leberch.mp3', envs: ['ritual', 'orzhov', 'boros', 'dimir'] },
-  { id: 'delosound', artist: 'delosound', src: '/music/delosound.mp3', envs: ['ritual', 'orzhov', 'boros', 'dimir'] },
-  { id: 'sonican', artist: 'sonican', src: '/music/sonican.mp3', envs: ['ritual', 'orzhov', 'boros', 'dimir'] },
+  { id: 'leberch', artist: 'leberch', src: '/music/leberch.mp3', envs: ['ritual', 'orzhov', 'boros', 'dimir', 'classic'] },
+  { id: 'delosound', artist: 'delosound', src: '/music/delosound.mp3', envs: ['ritual', 'orzhov', 'boros', 'dimir', 'classic'] },
+  { id: 'sonican', artist: 'sonican', src: '/music/sonican.mp3', envs: ['ritual', 'orzhov', 'boros', 'dimir', 'classic'] },
   { id: 'ebunny-pirate-adventure', artist: 'ebunny', title: 'Pirate Adventure (Acoustic)', src: '/music/ebunny-pirate-adventure.mp3', envs: ['shoals'] },
   { id: 'ebunny-epic-pirate-story', artist: 'ebunny', title: 'Epic Pirate Story', src: '/music/ebunny-epic-pirate-story.mp3', envs: ['shoals'] },
   { id: 'davix2006-hail-pirate-map', artist: 'davix2006', title: 'Hail Pirate Map', src: '/music/davix2006-hail-pirate-map.mp3', envs: ['shoals'] },
@@ -823,6 +823,17 @@ class AudioEngine {
     this.noise(t, 2.6, 0.32, { filter: 'lowpass', from: 160, to: 70, attack: 0.5, pan, wet: 0.35 });
     this.tone(38, t, 2.4, 0.22, { attack: 0.6, vibrato: 0.08, pan, wet: 0.3 });
     this.tone(55, t + 0.3, 1.8, 0.12, { attack: 0.5, vibrato: 0.05, pan, wet: 0.3 });
+  }
+
+  /** A panel of the Classic board goes dark: its light sputters, then a hum winds down to nothing and clunks off. */
+  powerDown(pan = 0): void {
+    const t = this.begin('powerDown', 1);
+    if (t == null) return;
+    for (const [at, len] of [[0, 0.05], [0.13, 0.04], [0.24, 0.08], [0.46, 0.05]]) this.noise(t + at, len, 0.1, { filter: 'bandpass', from: 2600, q: 2.5, pan, wet: 0.15 });
+    this.tone(220, t + 0.55, 1.5, 0.12, { type: 'triangle', glide: 32, pan, wet: 0.3 });
+    this.tone(110, t + 0.55, 1.7, 0.24, { glide: 26, pan, wet: 0.3 });
+    this.noise(t + 0.55, 1.5, 0.08, { filter: 'lowpass', from: 1400, to: 70, pan, wet: 0.3 });
+    this.tone(58, t + 2.1, 0.4, 0.34, { glide: 30, pan, wet: 0.35 });
   }
 
   /** The plates give way: a deep crash with stone breaking on top. */

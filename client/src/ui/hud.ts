@@ -66,7 +66,16 @@ export interface ViewBarState {
   seats: { id: number; name: string; local: boolean }[];
   /** 'table', a player id, or null for a framing of several seats */
   showing: number | 'table' | null;
-  auto: boolean;
+  auto: boolean | null;
+}
+
+/** Where a player's bar lies on the Classic board (CSS pixels), and the colour of their panel. */
+export interface BarPlace {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  accent: string | null;
 }
 
 export interface ViewBarHandlers {
@@ -257,6 +266,8 @@ export class Hud {
   /** where a battlefield creature's P/T comes from, when it differs from the printed card */
   private readonly zoomStats = h('div', 'zoom-stats');
   private readonly plates = new Map<number, HTMLDivElement>();
+  /** the plates are bars across the Classic board's panels */
+  private barred = false;
   /** each player's commanders as last seen (they stay known while in a hidden zone), by player then card id */
   private readonly commanders = new Map<number, Map<number, CardState>>();
   private readonly toasts = h('div', 'toasts');
@@ -1198,6 +1209,8 @@ export class Hud {
       if (lines.size) msg = `${lines.size > 4 ? `${due.length} creatures must attack` : [...lines].join('\n')}\n${msg}`;
     }
     setText(this.promptText, msg);
+    // (nothing asked, just where the game is, which the Classic board leaves to its phase bar and lit panel)
+    this.promptText.classList.toggle('idle', /^Priority: /.test(msg));
     this.placeStack();
     const ok = prompt.ok;
     // your priority prompt: Forge's own "End Turn" secondary does what Pass Turn does (minus its guards against
@@ -1802,14 +1815,23 @@ export class Hud {
     };
     btn('Table', state.showing === 'table', 'See the whole table (0)', on.table);
     state.seats.forEach((seat, i) => btn(seat.local ? 'You' : seat.name, state.showing === seat.id, `Look at ${seat.local ? 'your side' : seat.name} (${i + 1})`, () => on.seat(seat.id)));
+    // (the Classic board keeps everyone in view: nothing to follow)
+    if (state.auto == null) return;
     const auto = btn('Auto', state.auto, 'Camera follows the game: whose turn it is, combat, what you need to pick (C)', () => on.auto(!state.auto));
     auto.classList.add('auto');
   }
 
   // ---- player plates ------------------------------------------------------------------------------
 
-  updatePlayers(state: GameState, localId: number, screen: Map<number, { x: number; y: number }>, targetable: Set<number>, defender: number | null = null): void {
-    const spots = this.placePlates(state, screen, localId);
+  updatePlayers(state: GameState, localId: number, screen: Map<number, { x: number; y: number }>, targetable: Set<number>, defender: number | null = null, bars: Map<number, BarPlace> | null = null): void {
+    // the Classic board wears its players' badges as bars across their panels: built afresh when it comes or goes
+    if (this.barred !== !!bars) {
+      this.barred = !!bars;
+      this.root.classList.toggle('grid-board', this.barred);
+      for (const plate of this.plates.values()) plate.remove();
+      this.plates.clear();
+    }
+    const spots = bars ? new Map<number, { x: number; y: number; edge: boolean }>() : this.placePlates(state, screen, localId);
     // seat colours in turn order from you: green, blue, purple (you're red)
     const at = state.players.findIndex((p) => p.id === localId);
     const seatOf = (pid: number) => {
@@ -1822,6 +1844,23 @@ export class Hud {
         plate = this.buildPlate(p, p.id === localId, seatOf(p.id));
         this.plates.set(p.id, plate);
         this.root.append(plate);
+      }
+      const bar = bars?.get(p.id);
+      // (a lost player's panel has gone, and their bar with it)
+      plate.classList.toggle('gone', !!bars && !bar);
+      if (bar) {
+        const at = `translate(${bar.x.toFixed(1)}px, ${bar.y.toFixed(1)}px)|${bar.w.toFixed(1)}|${bar.h.toFixed(1)}`;
+        if (plate.dataset.at !== at) {
+          plate.dataset.at = at;
+          plate.style.left = `${bar.x}px`;
+          plate.style.top = `${bar.y}px`;
+          plate.style.width = `${bar.w}px`;
+          plate.style.setProperty('--bar', `${bar.h}px`);
+        }
+        if (bar.accent && plate.dataset.accent !== bar.accent) {
+          plate.dataset.accent = bar.accent;
+          plate.style.setProperty('--seat', bar.accent);
+        }
       }
       const spot = p.id === localId ? undefined : spots.get(p.id);
       if (spot) {
@@ -2155,6 +2194,7 @@ export class Hud {
    * life on a red shield. Both keep .life / .counts / .extras / .mana, which updatePlayers fills in.
    */
   private buildPlate(p: PlayerState, local: boolean, seat: number): HTMLDivElement {
+    if (this.barred) return this.buildBar(p, seat);
     const plate = h('div', local ? 'plate you-panel seat-0' : `plate badge seat-${seat}`);
     plate.dataset.pid = String(p.id);
     const info = h('div', 'plate-info');
@@ -2185,13 +2225,30 @@ export class Hud {
     return plate;
   }
 
+  /** A player's badge on the Classic board: a bar along the top of their panel, theirs and yours alike. */
+  private buildBar(p: PlayerState, seat: number): HTMLDivElement {
+    const plate = h('div', `plate bar seat-${seat}`);
+    plate.dataset.pid = String(p.id);
+    const pname = h('div', 'pname');
+    pname.append(h('span', 'pname-text', p.name));
+    if (p.bracket) pname.append(bracketTag(p.bracket, false));
+    const info = h('div', 'plate-info');
+    info.append(pname, h('div', 'extras'), h('div', 'mana'), h('div', 'counts'));
+    const medal = h('div', 'medal');
+    // (stands in for their commander's art until it's in, or when there's none)
+    medal.dataset.initial = [...p.name][0] ?? '';
+    plate.append(medal, info, h('div', 'life'));
+    plate.onclick = () => this.handlers.player(p.id);
+    return plate;
+  }
+
   /**
    * Seat your badge just above your hand: the hand's top edge on screen, in pixels from the bottom
    * (main works it out from the hand's layout and the camera, which widens its view on narrow windows).
    */
   placeYou(localId: number, bottomPx: number): void {
     const plate = this.plates.get(localId);
-    if (!plate) return;
+    if (!plate || this.barred) return;
     const v = `${Math.round(bottomPx)}px`;
     if (plate.style.bottom !== v) plate.style.bottom = v;
   }

@@ -30,7 +30,7 @@
 // vine wilts once the brambles have dragged the board under (vines.ts), the basilica's carpet burns away, the tide covers a lost
 // sandbar (a stand-in); the ritual circle's is burnt to ash by the demon who rises from it (demon.ts); the hideout's opens as a trapdoor (platforms.ts).
 
-export type EnvId = 'ritual' | 'selesnya' | 'shoals' | 'orzhov' | 'boros' | 'dimir';
+export type EnvId = 'ritual' | 'selesnya' | 'shoals' | 'orzhov' | 'boros' | 'dimir' | 'classic';
 
 export interface EnvInfo {
   id: EnvId;
@@ -51,6 +51,7 @@ export const ENVIRONMENTS: EnvInfo[] = [
   { id: 'orzhov', name: 'Orzhov Basilica', blurb: 'Marble, gold and stained glass', thumb: '/env/orzhov.jpg', sky: '#08070a', fade: '#ff8a3a' },
   { id: 'boros', name: 'Boros Fortress', blurb: 'Sandstone, steel and sunfire', thumb: '/env/boros.jpg', sky: '#140d08', fade: '#ff7a2a' },
   { id: 'dimir', name: 'Dimir Hideout', blurb: 'Black water, mist and blue lightning', thumb: '/env/dimir.jpg', sky: '#05080d', fade: '#4a78ff' },
+  { id: 'classic', name: 'Classic', blurb: 'Every board facing you, side by side on dark glass', thumb: '/env/classic.jpg', sky: '#030407', fade: '#9fd8ff' },
 ];
 
 /**
@@ -1329,8 +1330,30 @@ const DIMIR_MAIN = /* glsl */ `
   }
 `;
 
+/**
+ * The Classic board's floor: nothing but dark under the panels (classicBoard.ts), and the light their edges throw down
+ * onto it (uGlow: each mat's colour, and how strongly it shines).
+ */
+const CLASSIC_MAIN = /* glsl */ `
+  uniform vec4 uGlow[4];
+  void main() {
+    vec2 p = vWorld.xz;
+    // a little cool light pooled in the middle, so the dark has depth
+    vec3 col = vec3(0.0026, 0.0032, 0.0052) * (0.35 + 1.5 * exp(-dot(p * vec2(0.014, 0.03), p * vec2(0.014, 0.03))));
+    for (int i = 0; i < 4; i++) {
+      if (i >= uMatCount) break;
+      float d = max(sdBox(p, vec4(uMats[i].xy + 1.0, uMats[i].zw - 1.0)) - 1.0, 0.0);
+      col += uGlow[i].rgb * uGlow[i].w * (0.1 * exp(-d * 1.5) + 0.02 * exp(-d * 0.4));
+    }
+    col += (hash(gl_FragCoord.xy) - 0.5) * 0.0011;
+    gl_FragColor = vec4(max(col, 0.0), 1.0);
+    #include <colorspace_fragment>
+  }
+`;
+
 /** The full fragment shader for an environment's floor. */
 export function floorFragment(id: EnvId): string {
+  if (id === 'classic') return PRELUDE + CLASSIC_MAIN;
   if (id === 'orzhov') return PRELUDE + ORZHOV_MAIN.replace('ORZ_V', ORZHOV_FLOOR.v.toFixed(4));
   if (id === 'selesnya') return PRELUDE + SELESNYA_MAIN.replace('ORZ_V', SELESNYA_FLOOR.v.toFixed(4));
   if (id === 'boros') return PRELUDE + BOROS_MAIN.replace('ORZ_V', BOROS_FLOOR.v.toFixed(4));

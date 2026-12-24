@@ -435,6 +435,8 @@ export class CardObject {
   readonly root = new THREE.Group();
   /** Local wobble/lift layer so animations don't fight the layout transform on root. */
   readonly body = new THREE.Group();
+  /** how high flyers float, of the usual: lower on the Classic board, whose headers lie just behind them */
+  static soar = 1;
   /** Idle hover for flyers, under body so it never fights the strike and wobble tweens. */
   private readonly lift = new THREE.Group();
   /** a hovered hand card turns a little toward the pointer (setTilt); between body and lift */
@@ -1046,7 +1048,7 @@ export class CardObject {
       this.lift.rotation.copy(host.lift.rotation);
       return;
     }
-    const want = flying && !this.grounded ? (s.tapped ? 1.0 : 2.2) : 0;
+    const want = flying && !this.grounded ? (s.tapped ? 1.0 : 2.2) * CardObject.soar : 0;
     this.hoverH += (want - this.hoverH) * Math.min(1, dt * (this.grounded ? 9 : 3));
     if (this.hoverH > 0.002) {
       const k = this.hoverH;
