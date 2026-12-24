@@ -229,7 +229,7 @@ export class Votives {
         const drift = rnd() * 6.28, slow = 0.2 + 0.14 * rnd(), swing = 0.35 + 0.3 * rnd();
         // set down by the handful: a huddle of them, a pair, one alone, with uneven gaps between; the line wanders in and out
         for (let d = 0.4 + 0.9 * rnd(); d < len - 0.3; ) {
-          const kind = rnd(), many = kind < 0.3 ? 1 : kind < 0.62 ? 2 + Math.floor(rnd() * 1.6) : 4 + Math.floor(rnd() * 3.4);
+          const kind = rnd(), many = kind < 0.4 ? 1 : kind < 0.75 ? 2 : 3 + Math.floor(rnd() * 2.2);
           const off = 0.85 + swing * Math.sin(d * slow + drift) + (rnd() - 0.5) * 0.7;
           const wide = 0.32 * Math.sqrt(many) + (many > 1 ? 0.25 : 0);
           for (let n = 0; n < many; n++) {
@@ -242,7 +242,7 @@ export class Votives {
             const o = 1.5 + 0.9 * rnd(), e2 = d + (rnd() - 0.3) * 2;
             put(ax + dx * e2 + nx * o, az + dz * e2 + nz * o, 0.4);
           }
-          d += wide + 1.1 + 2.3 * rnd() * rnd() + (rnd() < 0.15 ? 1.3 : 0);
+          d += wide + 2.3 + 2.9 * rnd() * rnd() + (rnd() < 0.15 ? 1.3 : 0);
         }
       }
     }
