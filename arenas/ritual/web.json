@@ -1,0 +1,93 @@
+{
+ "what": "The contract between the Blender props (props_blend.py) and the game (client/src/scene/arenaSet.ts, the RITUAL config), for blender-to-web's build_web_glb.py and finish.py. Units are game units (a card is 2.5 wide), not metres.",
+ "model": {
+  "file": "ritual-props.glb",
+  "root": "RITUAL_PROPS",
+  "sections": {
+   "Tree": {
+    "collection": "01_tree",
+    "triangles": 14000,
+    "atlas_px": 1024
+   },
+   "Candle": {
+    "collection": "02_candle",
+    "triangles": 5500,
+    "atlas_px": 512
+   },
+   "Stump": {
+    "collection": "03_stump",
+    "triangles": 3500,
+    "atlas_px": 512
+   },
+   "Branch": {
+    "collection": "04_branch",
+    "triangles": 1500,
+    "atlas_px": 256
+   },
+   "Wisp": {
+    "collection": "05_wisp",
+    "triangles": 400,
+    "atlas_px": 128
+   }
+  },
+  "emissive": {
+   "wax": {
+    "materials": [
+     "WaxGlow"
+    ],
+    "color": [
+     1.0,
+     0.5,
+     0.14
+    ]
+   },
+   "flame": {
+    "materials": [
+     "Flame"
+    ],
+    "color": [
+     1.0,
+     0.66,
+     0.24
+    ]
+   },
+   "wisp": {
+    "materials": [
+     "Witchlight"
+    ],
+    "color": [
+     0.52,
+     0.14,
+     1.0
+    ]
+   },
+   "wispcore": {
+    "materials": [
+     "WitchlightCore"
+    ],
+    "color": [
+     0.86,
+     0.62,
+     1.0
+    ]
+   }
+  },
+  "drop_objects": [],
+  "drop_materials": [],
+  "priority": {
+   "keep": [
+    "Tree",
+    "Candle"
+   ],
+   "give": []
+  },
+  "loose_max": 0.01,
+  "cull": "none",
+  "ao_distance": 1.2,
+  "normals": true
+ },
+ "page": {
+  "what": "Not a page: the game lays the props out round the players' mats (arenaSet.ts RITUAL placements).",
+  "sections": []
+ }
+}

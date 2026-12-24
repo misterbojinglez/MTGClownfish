@@ -14,7 +14,7 @@ import { GhostSkulls } from '../scene/ghostSkull';
 import { Frame, Magic, type Hue } from '../scene/magic';
 import { ManaFlow, type ManaTarget } from '../scene/manaFlow';
 import { SPOT_POS, SPOT_SCALE, Spotlight } from '../scene/spotlight';
-import { Collapse } from '../scene/collapse';
+import { Demons, type Offering } from '../scene/demon';
 import { VineDefeat, type VineTarget } from '../scene/vines';
 import { envInfo } from '../scene/environments';
 import { onSettings, settings } from '../settings';
@@ -138,18 +138,18 @@ export class Table {
   private readonly magic: Magic;
   private readonly manaFlow: ManaFlow;
   private readonly spotlight: Spotlight;
-  private readonly collapse: Collapse;
+  private readonly demons: Demons;
   /** the enclave's defeat: vines dragging the lost board under */
   private readonly vines: VineDefeat;
   /** the fortress's: legionnaires spearing the lost board before it burns */
   private readonly legionModel: LegionModel;
   /** a squad for each player losing at once */
   private readonly legions: Legion[] = [];
-  /** players whose mats have collapsed (they lost): nothing of theirs is drawn on the table any more */
+  /** players who have lost: nothing of theirs is drawn on the table any more */
   private readonly sunk = new Set<number>();
-  /** cards sinking (or sunk) into a collapsed mat, each resolving when it has gone */
+  /** cards going down with a lost player's mat, each resolving when it has gone */
   private readonly buried = new Map<number, Promise<void>>();
-  /** collapses still playing (the game-over screen waits for them) */
+  /** defeats still playing (the game-over screen waits for them) */
   private readonly collapsing = new Set<Promise<void>>();
   /** this game has closed up into a duel (or never will again): see reseat */
   private reseatDone = false;
@@ -209,7 +209,7 @@ export class Table {
     this.spotlight = new Spotlight(stage);
     this.magic = new Magic(stage);
     this.manaFlow = new ManaFlow(stage, this.magic, () => this.timeScale);
-    this.collapse = new Collapse(stage, this.magic);
+    this.demons = new Demons(stage, this.magic);
     this.vines = new VineDefeat(stage);
     this.arrows = new Arrows(stage);
     this.aimArrows = new Arrows(stage);
@@ -248,7 +248,7 @@ export class Table {
     this.abilityCards.clear();
     this.stackDocked = false;
     this.spotlit.clear();
-    this.collapse.clear();
+    this.demons.clear();
     this.vines.clear();
     for (const l of this.legions) l.clear();
     this.stage.clearMatLost();
@@ -308,7 +308,7 @@ export class Table {
       this.reseatDone = true;
       for (const p of state.players) if (p.lost) seating.out.add(p.id);
     }
-    // a player who has just lost: their mat collapses into magma (a scar already, if it happened before we joined)
+    // a player who has just lost: their arena's defeat (just what it leaves, if it happened before we joined)
     const losses: Promise<void>[] = [];
     for (const p of state.players) {
       if (!p.lost || this.sunk.has(p.id)) continue;
@@ -568,7 +568,7 @@ export class Table {
    * The table closes up into a duel. The two left turn and slide from where they sat into the duel's seats (one at
    * your side swings round to face you; one across draws in) and everything of theirs comes along, cards, piles,
    * plates and all, every frame; their mats travel and reshape into the duel's two; the lost players' mats shrink
-   * away and what marks their defeat heals over (the ritual's scar closes, the enclave's grave sinks and its crows
+   * away and what marks their defeat heals over (the ritual circle's ash blows away, the enclave's grave sinks and its crows
    * fly off; the shoals' mats just go under), their plates fade; the camera glides to the duel's view, and the
    * long grass parts round the mats as they come. All on one ease, so it reads as one movement.
    */
@@ -597,7 +597,7 @@ export class Table {
     const env = this.stage.environment();
     const remnants = before.flatMap((seat, i) => {
       if (!leaving.has(seat.player.id)) return [];
-      if (env === 'ritual') return [this.collapse.close(fromMats[i], seconds * 0.85)];
+      if (env === 'ritual') return [this.demons.sweep(seconds * 0.6)];
       if (env === 'selesnya') return [this.vines.lowerGrave(fromMats[i], seconds * 0.7)];
       return [];
     });
@@ -1199,27 +1199,20 @@ export class Table {
   }
 
   /**
-   * A player lost: their mat collapses into magma and cools to a scar (Collapse, five seconds), and
-   * everything of theirs on the table sinks and burns away into it.
+   * A player lost: each arena has its own end for them. Here, the plain one: their mat goes (the floor shader), and
+   * everything of theirs on the table fades away with it.
    */
   private playerLost(pid: number, state: GameState): Promise<void> {
     if (this.stage.environment() === 'selesnya') return this.overgrown(pid, state);
     if (this.stage.environment() === 'dimir') return this.trapdoor(pid, state);
+    if (this.stage.environment() === 'ritual' && this.demons.ready) return this.damned(pid, state);
     if (this.stage.environment() === 'boros' && this.legionModel.ready) return this.speared(pid, state);
     const done = this.lostMat(pid, state, true);
     for (const obj of this.cards.values()) {
       const s = obj.state;
       // their cards on the table (not anyone's hand, which lives in screen space)
       if ((s.owner !== pid && s.controller !== pid) || obj.root.parent !== this.stage.scene || this.buried.has(obj.id)) continue;
-      // down with the plate it stands on: tipping as the plate lets go, burning away as it goes under
-      const at = obj.root.position;
-      if (this.stage.environment() !== 'ritual') {
-        // the shoals (a stand-in until their own defeat): the cards fade away as the tide takes the mat
-        this.buried.set(obj.id, this.fadeAway(obj, 0.3 + Math.random() * 1.2));
-        continue;
-      }
-      const { release, under } = this.collapse.plateTiming(at.x, at.z);
-      this.buried.set(obj.id, this.sink(obj, release, under - release));
+      this.buried.set(obj.id, this.fadeAway(obj, 0.3 + Math.random() * 1.2));
     }
     const lib = this.libraries.get(pid);
     if (lib) {
@@ -1228,6 +1221,63 @@ export class Table {
         onComplete: () => void (lib.visible = false),
       });
     }
+    this.collapsing.add(done);
+    void done.finally(() => this.collapsing.delete(done));
+    return done;
+  }
+
+  /**
+   * A player lost in the ritual circle: a demon rises from their mat, burns everything of theirs on it to ash and sinks
+   * back (Demons). What isn't on it (a card of theirs on someone else's side, or caught in the air) fades away where it is.
+   */
+  private damned(pid: number, state: GameState): Promise<void> {
+    const i = seatsFor(state, this.localId).findIndex((s) => s.player.id === pid);
+    const mat = this.matOf(pid, state);
+    if (!mat) return Promise.resolve();
+    const offerings: Offering[] = [];
+    const faded: Promise<void>[] = [];
+    const turn = new THREE.Euler();
+    for (const obj of this.cards.values()) {
+      const s = obj.state;
+      if ((s.owner !== pid && s.controller !== pid) || obj.root.parent !== this.stage.scene || this.buried.has(obj.id)) continue;
+      const p = obj.root.position;
+      const aloft = this.flying.has(obj.id) || p.y > LOST_RESTING_Y;
+      if (aloft || p.x < mat.x - 1 || p.x > mat.z + 1 || p.z < mat.y - 1 || p.z > mat.w + 1) {
+        const fade = this.fadeAway(obj, 0.2 + Math.random() * 0.8);
+        this.buried.set(obj.id, fade);
+        faded.push(fade);
+        continue;
+      }
+      obj.grounded = true;
+      const tint = envInfo('ritual').fade;
+      // (it lies on its back: its turn on the table is what's left once it's laid down)
+      const lies = turn.setFromQuaternion(obj.root.quaternion, 'YXZ');
+      this.buried.set(obj.id, new Promise((settle) => offerings.push({
+        at: p.clone(), half: new THREE.Vector2(CARD_W / 2, CARD_H / 2).multiplyScalar(obj.root.scale.x), turn: lies.y + lies.z,
+        burn: (v) => obj.setDissolve(v, tint),
+        gone: () => {
+          obj.root.visible = false;
+          settle();
+        },
+      })));
+    }
+    // (their library burns down in its place)
+    const lib = this.libraries.get(pid);
+    if (lib?.visible) {
+      const box = new THREE.Box3().setFromObject(lib), top = lib.position.y;
+      offerings.push({
+        at: lib.position.clone(), half: new THREE.Vector2((box.max.x - box.min.x) / 2, (box.max.z - box.min.z) / 2), turn: 0,
+        burn: (v) => lib.position.setY(top - v * v * (box.max.y + 0.4)),
+        gone: () => void (lib.visible = false),
+      });
+    }
+    const mid = new THREE.Vector3((mat.x + mat.z) / 2, 0, (mat.y + mat.w) / 2);
+    const game = this.games;
+    const played = this.demons.play(i, mat, offerings, this.panOf(mid)).then((whole) => {
+      // (cut short by a change of arena: their mat is lost there all the same)
+      if (!whole && this.games === game) void this.stage.setMatLost(i, 0);
+    });
+    const done = Promise.all([played, ...faded]).then(() => undefined);
     this.collapsing.add(done);
     void done.finally(() => this.collapsing.delete(done));
     return done;
@@ -1388,7 +1438,7 @@ export class Table {
     return i < 0 ? undefined : tableMats(state, this.localId)[i];
   }
 
-  /** The collapse (or, with animate false, its scar) on a player's mat. */
+  /** A player's mat goes: withered, burnt, drowned (the floor shader), over a few seconds or, with animate false, at once. */
   private lostMat(pid: number, state: GameState, animate: boolean): Promise<void> {
     const i = seatsFor(state, this.localId).findIndex((s) => s.player.id === pid);
     const mat = tableMats(state, this.localId)[i];
@@ -1396,15 +1446,10 @@ export class Table {
     // joined after a loss in the enclave: its grave is already there
     if (!animate && this.stage.environment() === 'selesnya') this.vines.grave(mat, false);
     // the basilica's carpet burns away (the floor shader), cinders rising off it as it goes
-    // ...and the fortress's sparring ring is scorched the same way
-    const burns = this.stage.environment() === 'orzhov' || this.stage.environment() === 'boros';
+    // ...and the fortress's sparring ring and the ritual circle's ground are burnt the same way
+    const burns = ['orzhov', 'boros', 'ritual'].includes(this.stage.environment());
     if (animate && burns) this.cinders(mat, 4.5);
-    if (this.stage.environment() !== 'ritual') return this.stage.setMatLost(i, animate ? (burns ? 4.5 : 4) : 0);
-    if (!animate) {
-      this.collapse.scar(mat);
-      return Promise.resolve();
-    }
-    return this.collapse.play(mat);
+    return this.stage.setMatLost(i, animate ? (burns ? 4.5 : 4) : 0);
   }
 
   /**
@@ -1451,25 +1496,7 @@ export class Table {
     });
   }
 
-  /** A card on a collapsing mat drops with the ground, burning away as it goes. */
-  private sink(obj: CardObject, delay: number, fall = 1.2): Promise<void> {
-    gsap.killTweensOf(obj.root.position);
-    const st = { v: 0 };
-    return new Promise((resolve) => {
-      gsap.to(obj.root.position, { y: obj.root.position.y - 3, duration: fall + 1.0, delay, ease: 'power2.in' });
-      gsap.to(obj.root.rotation, { z: obj.root.rotation.z + (Math.random() - 0.5) * 0.35, duration: fall + 1.0, delay, ease: 'power1.in' });
-      gsap.to(st, {
-        v: 1, duration: 0.9, delay: delay + fall * 0.75, ease: 'power1.in',
-        onUpdate: () => obj.setDissolve(st.v, '#ff7a2a'),
-        onComplete: () => {
-          obj.root.visible = false;
-          resolve();
-        },
-      });
-    });
-  }
-
-  /** Resolves when every collapse under way has finished (the game-over screen waits for them). */
+  /** Resolves when every defeat under way has finished (the game-over screen waits for them). */
   settled(): Promise<void> {
     return Promise.all([...this.collapsing]).then(() => undefined);
   }

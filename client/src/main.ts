@@ -618,7 +618,7 @@ function showGameOver(): void {
   gameOverShown = true;
   const me = s.players.find((p) => p.id === table.localId);
   const won = !!me && s.winner === me.name;
-  // the loser's mat collapses first (a few seconds), however the game's end reached us
+  // the loser's defeat plays out first (some seconds), however the game's end reached us
   void table.settled().then(() => {
     // the end-of-game theme comes in with the screen (if it can't play, e.g. muted, the synthesized sting is tried)
     setTimeout(() => {

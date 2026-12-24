@@ -1,6 +1,9 @@
 // The battlefield's environments: what the table floor is, how the players' mats (their card zones) are set apart
 // on it, and what moves on it while nothing else does.
-//   ritual: the painted arena of rune stone; mats bounded by cracks with lava beneath; embers rising (Stage).
+//   ritual: the ritual circle, built and lit in Blender (arenas/ritual): a night clearing of dark swept earth, a carved medallion
+//           of silver and violet glass at its heart, its seal alight; mats are bounded by winding hedges of golden moss;
+//           great candles under glass, gnarled trees, stumps and violet wisps round them (arenaSet.ts); gold sparks
+//           rising (Stage).
 //   selesnya: the Selesnya enclave, built and lit in Blender (arenas/selesnya): a flagstone plaza in a mossy forest
 //           clearing, a tree of life inlaid in gold at its heart; low golden sunlight slanting in between the trunks,
 //           with motes in it, and leaves falling; mats are drawn round by living vines; ancient trees, dryads'
@@ -25,7 +28,7 @@
 // Every environment's floor is one fragment shader over the same uniforms (Stage.buildTable), worked out from the
 // mats' world boxes, so it fits any seat arrangement. uMatLost[i] (0..1) is mat i's defeat: the enclave's
 // vine wilts once the brambles have dragged the board under (vines.ts), the basilica's carpet burns away, the tide covers a lost
-// sandbar (a stand-in), and the ritual mat collapses into magma instead; the hideout's opens as a trapdoor (platforms.ts).
+// sandbar (a stand-in); the ritual circle's is burnt to ash by the demon who rises from it (demon.ts); the hideout's opens as a trapdoor (platforms.ts).
 
 export type EnvId = 'ritual' | 'selesnya' | 'shoals' | 'orzhov' | 'boros' | 'dimir';
 
@@ -42,7 +45,7 @@ export interface EnvInfo {
 }
 
 export const ENVIRONMENTS: EnvInfo[] = [
-  { id: 'ritual', name: 'Ritual Circle', blurb: 'Rune stone, lava and embers', thumb: '/env/ritual.jpg', sky: '#07060a', fade: '#ff7a2a' },
+  { id: 'ritual', name: 'Ritual Circle', blurb: 'Violet magic, golden moss and candlelight', thumb: '/env/ritual.jpg', sky: '#05040a', fade: '#ff7a2a' },
   { id: 'selesnya', name: 'Selesnya Enclave', blurb: 'Roots, moss and sunlight', thumb: '/env/selesnya.jpg', sky: '#141c0c', fade: '#b8e070' },
   { id: 'shoals', name: 'Shoals', blurb: 'Sandbars in a shallow sea', thumb: '/env/shoals.jpg', sky: '#0b3d63', fade: '#8fe6ff' },
   { id: 'orzhov', name: 'Orzhov Basilica', blurb: 'Marble, gold and stained glass', thumb: '/env/orzhov.jpg', sky: '#08070a', fade: '#ff8a3a' },
@@ -53,7 +56,7 @@ export const ENVIRONMENTS: EnvInfo[] = [
 /**
  * The basilica's floor texture (arenas/orzhov/render.py, rendered straight down): the world area it covers at the
  * table circle's usual radius (9), and where the medallion's centre (the table circle's) sits in it, up from its
- * bottom edge. The floor is scaled with the circle, as the ritual painting is.
+ * bottom edge. The floor is scaled with the circle.
  */
 export const ORZHOV_FLOOR = { src: '/arena/orzhov/floor.webp', light: '/arena/orzhov/light.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
 
@@ -72,6 +75,10 @@ export const DIMIR_FLOOR = {
   src: '/arena/dimir/floor.webp', light: '/arena/dimir/light.webp', gold: '/arena/dimir/glow.webp', height: '/arena/dimir/height.webp',
   carve: '/arena/dimir/carve.webp', canopy: '/arena/dimir/canopy.webp', hMin: -1.6, hMax: 0.6, w: 116, h: 104, v: 0.5226, ringR: 9,
 };
+
+/** The ritual circle's floor and lightmap (arenas/ritual/render.py), laid out as the basilica's are. gold: red its violet magic
+ *  and the light it throws (up to 0.6), green its silver. */
+export const RITUAL_FLOOR = { src: '/arena/ritual/floor.webp', light: '/arena/ritual/light.webp', gold: '/arena/ritual/glow.webp', w: 116, h: 104, v: 0.5226, ringR: 9 };
 
 /** How high the hideout's water lies: below the table (0), so the players' platforms stand out of it (platforms.ts). */
 export const DIMIR_GROUND = -1.5;
@@ -106,9 +113,9 @@ export const RIM_GLSL = /* glsl */ `
   }
 `;
 
-/** A Blender arena's floor: where it is, or null for the painted and procedural ones. */
+/** A Blender arena's floor: where it is, or null for the shoals, whose floor is all shader. */
 export function blenderFloor(id: EnvId): { src: string; light: string; gold?: string; detail?: string; detailSize?: number; height?: string; canopy?: string; carve?: string; w: number; h: number; v: number; ringR: number } | null {
-  return id === 'orzhov' ? ORZHOV_FLOOR : id === 'selesnya' ? SELESNYA_FLOOR : id === 'boros' ? BOROS_FLOOR : id === 'dimir' ? DIMIR_FLOOR : null;
+  return id === 'ritual' ? RITUAL_FLOOR : id === 'orzhov' ? ORZHOV_FLOOR : id === 'selesnya' ? SELESNYA_FLOOR : id === 'boros' ? BOROS_FLOOR : id === 'dimir' ? DIMIR_FLOOR : null;
 }
 
 export function envInfo(id: EnvId): EnvInfo {
@@ -197,15 +204,6 @@ const PRELUDE = /* glsl */ `
     }
     return d - (wander - 0.35) * amp * smoothstep(1.5, 7.0, other);
   }
-  // a lost player's mat: the floor isn't drawn inside a collapsed (ritual) pit
-  void holes(vec2 p) {
-    #ifdef FLOOR_HOLES
-    for (int i = 0; i < 4; i++) {
-      if (i >= uHoleCount) break;
-      if (p.x > uHoles[i].x && p.x < uHoles[i].z && p.y > uHoles[i].y && p.y < uHoles[i].w) discard;
-    }
-    #endif
-  }
   // the i-th colour of a mat's commander identity (k wraps), or a fallback when it has none
   vec3 identity(int owner, float k, vec3 fallback) {
     int nc = uMatColN[owner];
@@ -214,123 +212,238 @@ const PRELUDE = /* glsl */ `
   }
 `;
 
-/** The ritual arena: the floor painting with lava cracks bounding the mats (the original table). */
-function ritualMain(ringV: string): string {
-  return /* glsl */ `
+/**
+ * The ritual circle: a night clearing rendered in Blender (dark swept earth round a carved medallion of silver and dark stone),
+ * its magic lit here: the star's panes, the four gems and the seal at the heart, which breathes. The mats are bounded by low
+ * winding hedges of golden moss, alive with light, small blossoms in them in the colours of their commander's identity.
+ * uRift[i] (x, z, radius, how hot) is the fire opening under a lost player's mat (demon.ts); uMatLost[i] the fire running out from it over
+ * the mat, which leaves charred ground under drifts of pale ash.
+ */
+const RITUAL_MAIN = /* glsl */ `
+  uniform sampler2D uFloorLight; uniform float uHasLight;
+  uniform sampler2D uGold; uniform float uHasGold;
+  uniform vec4 uRift[4];
+  // silver by moonlight (as the fortress's metal() is gold by the sun): the moon over the far left (clearing.py SUN_FROM)
+  vec3 silver(vec3 F0, vec2 p, vec2 tilt) {
+    vec3 N = normalize(vec3(tilt.x, 1.0, tilt.y));
+    vec3 V = normalize(cameraPosition - vWorld);
+    vec3 L = normalize(vec3(-0.58, 0.64, -0.5));
+    vec3 H = normalize(L + V);
+    float nl = max(dot(N, L), 0.0), nv = max(dot(N, V), 1e-3), nh = max(dot(N, H), 0.0), vh = max(dot(V, H), 0.0);
+    float rough = 0.34 + 0.16 * noise(p * 1.7);
+    float a2 = rough * rough * rough * rough, dd = nh * nh * (a2 - 1.0) + 1.0;
+    float k = (rough + 1.0) * (rough + 1.0) / 8.0;
+    float G = (nl / (nl * (1.0 - k) + k)) * (nv / (nv * (1.0 - k) + k));
+    vec3 F = F0 + (1.0 - F0) * pow(1.0 - vh, 5.0);
+    vec3 moon = a2 / (3.14159 * dd * dd) * G * F / (4.0 * nl * nv + 1e-4) * nl * vec3(0.86, 0.88, 1.0) * 1.5;
+    vec3 R = reflect(-V, N);
+    vec3 sky = mix(vec3(0.05, 0.03, 0.09), vec3(0.3, 0.28, 0.42), smoothstep(0.35, 1.0, R.y));
+    return sky * F0 + moon;
+  }
+  // how high the moss stands: q.x along the hedge, q.y off its middle; strands hanging off its ridge to either side, in tufts
+  float moss(vec2 q, float w) {
+    float x = abs(q.y) / w;
+    float tuft = noise(vec2(q.x * 1.5, sign(q.y) * 3.0 + q.y * 0.8)) * 0.6 + noise(vec2(q.x * 4.1, q.y * 2.6 + 11.0)) * 0.4;
+    float body = 1.0 - x * (1.45 - 0.85 * tuft);
+    if (body <= 0.0) return 0.0;
+    float strand = 1.0 - abs(noise(vec2(q.x * 7.0 + noise(q * 2.6) * 3.4, q.y * 5.5)) * 2.0 - 1.0);
+    float fine = noise(vec2(q.x * 17.0 + q.y * 5.0, q.y * 13.0));
+    return pow(body, 0.6) * (0.35 + 0.4 * tuft) + pow(body, 0.35) * (strand * 0.34 + fine * 0.26);
+  }
   void main() {
     vec2 p = vWorld.xz;
-    holes(p);
-
-    // the painted arena floor over the procedural stone, its ring on the table's circle; the painting
-    // fades into darker stone past its edges so the arena never ends in a hard line. Worked out first:
-    // where it covers fully, the stone beneath can't be seen and isn't computed
-    float inside = 0.0;
-    vec3 floorCol = vec3(0.0);
-    if (uHasFloor > 0.5) {
-      vec2 fuv = vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, ${ringV} - (p.y - uFloorRect.y) / uFloorRect.w);
-      floorCol = texture2D(uFloor, clamp(fuv, 0.0, 1.0)).rgb;
-      inside = smoothstep(0.0, 0.06, fuv.x) * smoothstep(1.0, 0.94, fuv.x) * smoothstep(0.0, 0.08, fuv.y) * smoothstep(1.0, 0.92, fuv.y);
-    }
-    vec3 stone;
-    if (inside > 0.999) {
-      stone = floorCol * 0.92;
-    } else {
-      float n = fbm(p * 0.09) * 0.6 + fbm(p * 0.6) * 0.4;
-      float vn = fbm(p * 0.21 + 3.1); float veins = smoothstep(0.012, 0.0, abs(vn - 0.5)) * 0.55;
-      stone = mix(vec3(0.035, 0.035, 0.05), vec3(0.11, 0.1, 0.13), n);
-      stone += veins * vec3(0.16, 0.12, 0.06);
-
-      // ritual circle at the table's centre line, slowly breathing
-      vec2 c = (p - uCircle.xy) * (9.0 / uCircle.z);
-      float d = length(c);
-      float pulse = 0.65 + 0.35 * sin(uTime * 0.6);
-      float glyph = ring(d, 9.0, 0.06) + ring(d, 8.4, 0.03) + ring(d, 3.2, 0.04);
-      float spokes = smoothstep(0.03, 0.0, abs(sin(atan(c.y, c.x) * 6.0 + uTime * 0.05))) * step(3.2, d) * step(d, 8.4);
-      stone += (glyph + spokes * 0.35) * vec3(0.35, 0.24, 0.85) * 0.45 * pulse;
-      if (uHasFloor > 0.5) stone = mix(stone * 0.35, floorCol * 0.92, inside);
-    }
-
-    // player mats: slightly darker inset, bounded by cracks in the stone with lava flowing beneath.
-    // Distances are measured from a gently warped point so the edges meander organically. The warp moves
-    // a point at most ~1.06 units and a box's distance changes no faster than the point moves, while
-    // nothing about an edge (crack, scorch, offshoots, glow) shows more than ~2.5 units out: so farther
-    // than 3.6 from every edge only the inset darkening applies, and the rest is skipped
-    float near = 1e3, mat0 = 0.0;
-    for (int i = 0; i < 4; i++) {
-      if (i >= uMatCount) break;
-      float s0 = sdBox(p, uMats[i]);
-      near = min(near, abs(s0));
-      if (s0 < 0.0) mat0 = 1.0;
-    }
-    if (near > 3.6) {
-      stone = mix(stone, stone * 0.82, mat0 * 0.5);
-    } else {
-    vec2 pw = p + (vec2(fbm(p * 0.33 + 11.0), fbm(p * 0.33 + 27.0)) - 0.5) * 1.1
-                + (vec2(noise(p * 1.7), noise(p * 1.7 + 5.0)) - 0.5) * 0.3
-    #ifndef LOW_DETAIL
-                + (vec2(noise(p * 4.3 + 2.0), noise(p * 4.3 + 8.0)) - 0.5) * 0.1
-    #endif
-                ;
-    float mat = 0.0, e = 1e3;
-    int owner = 0;
-    for (int i = 0; i < 4; i++) {
-      if (i >= uMatCount) break;
-      float s = sdBox(pw, uMats[i]);
-      mat = max(mat, smoothstep(0.1, -0.1, s));
-      if (abs(s) < e) { e = abs(s); owner = i; }
-    }
-    // the nearest mat's colours: one alone, or several blending as they drift around its edge
-    vec3 tint = vec3(1.0, 0.3, 0.04);
-    int nc = uMatColN[owner];
-    if (nc > 0) {
-      vec4 b = uMats[owner];
-      vec2 q = p - (b.xy + b.zw) * 0.5, h = (b.zw - b.xy) * 0.5;
-      float x = fract(perimeter(q, h) + uTime * 0.012) * float(nc);
-      int k = int(floor(x));
-      tint = mix(uMatCols[owner * 5 + k], uMatCols[owner * 5 + (k + 1) % nc], smoothstep(0.15, 0.85, fract(x)));
-    }
-    stone = mix(stone, stone * 0.82, mat * 0.5);
-
-    // the crack: width wanders and nearly pinches shut in places; hairline offshoots branch off it
-    float w = 0.045 + 0.13 * smoothstep(0.25, 0.8, noise(p * 0.45 + 3.0));
-    float crack = smoothstep(w, w * 0.3, e);
-    float ridge = 1.0 - abs(noise(pw * 2.2 + vec2(4.0, 9.0)) * 2.0 - 1.0);
-    float branch = smoothstep(0.965 + e * 0.02, 0.99, ridge) * smoothstep(1.3, 0.1, e) * step(0.35, noise(p * 0.8 + 17.0));
-
-    // molten flow: slow drifting heat with faster ripples, hottest at the crack's centre
+    vec2 fuv = vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, ORZ_V - (p.y - uFloorRect.y) / uFloorRect.w);
+    float inside = smoothstep(0.0, 0.05, fuv.x) * smoothstep(1.0, 0.95, fuv.x) * smoothstep(0.0, 0.05, fuv.y) * smoothstep(1.0, 0.95, fuv.y);
+    float k = uCircle.z / 9.0;
+    vec2 c = (p - uCircle.xy) / k;
+    float d = length(c);
     float t = uTime;
-    float heat = fbm(pw * 0.9 + vec2(t * 0.22, -t * 0.15)) * 1.1 + noise(pw * 3.1 - vec2(t * 0.5, t * 0.35)) * 0.35 - 0.2;
-    heat = clamp(heat * (0.85 + 0.15 * sin(t * 0.9 + p.x * 0.15 + p.y * 0.1)), 0.0, 1.0);
-    vec3 lava = mix(tint * 0.35, tint * 1.25, smoothstep(0.15, 0.6, heat));
-    lava = mix(lava, mix(tint * 1.2, vec3(1.6, 1.5, 1.3), 0.45), smoothstep(0.65, 0.95, heat));
-    lava *= 0.65 + 0.55 * smoothstep(w, 0.0, e);
-    // cooled crust drifts over stretches of the flow, leaving it dim and dark
-    #ifdef LOW_DETAIL
-    float crust = 0.0;
-    #else
-    float crust = smoothstep(0.5, 0.7, fbm(pw * 0.6 + vec2(-t * 0.05, t * 0.04) + 40.0));
-    #endif
-    lava = mix(lava, tint * 0.12 + 0.02, crust * 0.8);
-
-    // scorched lip, then heat glowing out across the stone
-    stone *= 1.0 - smoothstep(w + 0.35, w, e) * (1.0 - crack) * 0.45;
-    stone += tint * 0.55 * exp(-max(e - w, 0.0) * 3.0) * (0.25 + 0.75 * heat) * (1.0 - crust * 0.7) * 0.35;
-    // offshoots: dark fissures with only a faint ember line deep inside
-    stone = mix(stone, mix(vec3(0.02, 0.01, 0.01), lava * 0.45, smoothstep(0.985, 1.0, ridge)), branch * (1.0 - crack));
-    stone = mix(stone, lava, crack);
+    vec3 violet = vec3(0.42, 0.13, 1.0);
+    vec3 col = vec3(0.012, 0.01, 0.022) * (0.7 + 0.6 * fbm3(p * 0.07));
+    float breath = 0.8 + 0.2 * sin(t * 0.7);
+    if (uHasFloor > 0.5) {
+      vec3 f = texture2D(uFloor, clamp(fuv, 0.0, 1.0)).rgb;
+      // night: the earth's colour eased toward violet-blue, darker away from the circle
+      float lum = dot(f, vec3(0.3, 0.59, 0.11));
+      vec3 night = mix(vec3(lum), f, 0.45) * vec3(0.78, 0.74, 1.12);
+      night = night * (0.42 + 4.6 * lum) * vec3(0.72, 0.7, 0.86);
+      col = mix(col, night, inside);
+      if (uHasGold > 0.5 && d < 17.0) {
+        vec4 g = texture2D(uGold, fuv);
+        if (g.g > 0.01) {
+          vec2 tx = vec2(2.5 / 2048.0, 0.0), ty = vec2(0.0, 2.5 / 1836.0);
+          vec2 slope = vec2(texture2D(uGold, fuv + tx).g - texture2D(uGold, fuv - tx).g, texture2D(uGold, fuv - ty).g - texture2D(uGold, fuv + ty).g);
+          col = mix(col, silver(vec3(0.8, 0.8, 0.88) * clamp(0.35 + 1.9 * lum, 0.4, 1.15), c, -slope * 0.45), g.g);
+        }
+        // the panes and gems: deep glass with light moving in it, and what they throw on the stone round them
+        float glass = smoothstep(0.62, 0.95, g.r);
+        float swirl = noise(c * 1.4 + vec2(t * 0.25, -t * 0.2)) * 0.65 + noise(c * 3.1 - vec2(t * 0.2, t * 0.13)) * 0.35;
+        vec3 pane = violet * (0.1 + 0.42 * swirl * swirl);
+        vec2 ax = abs(c);
+        vec2 e = vec2(max(ax.x, ax.y) - 11.75, min(ax.x, ax.y));
+        if (abs(e.x) < 1.6 && e.y < 1.6) {
+          // a gem: dark at its rim, lit from within, a glint where the moon finds it
+          float gr = length(e / vec2(1.02, 1.18));
+          vec2 lc = c - (ax.x > ax.y ? vec2(sign(c.x) * 11.75, 0.0) : vec2(0.0, sign(c.y) * 11.75));
+          pane = violet * (0.06 + 0.5 * exp(-gr * gr * 3.2) + 0.16 * smoothstep(0.62, 0.86, gr) * smoothstep(1.0, 0.86, gr));
+          pane += vec3(0.85, 0.75, 1.0) * (exp(-dot(lc, lc) * 26.0) * 0.55 + smoothstep(0.17, 0.05, length((lc - vec2(-0.38, -0.36)) * vec2(1.0, 1.5))) * 0.45);
+        }
+        col = mix(col, pane * breath, glass);
+        col += violet * min(g.r, 0.62) * (1.0 - glass) * 0.2 * breath;
+      }
     }
-
-    if (uHasFloor < 0.5) {
-      // light pool + vignette (wider for a multiplayer table)
-      vec2 lp = p - (uMatCount > 2 ? vec2(0.0) : vec2(-3.0, 2.0));
-      float pool = exp(-dot(lp, lp) * (uMatCount > 2 ? 0.0009 : 0.0022));
-      stone *= 0.55 + 0.9 * pool;
-      stone += vec3(0.05, 0.03, 0.01) * pool;
+    // the seal at the heart of it: a dish of violet glass, rings of light within rings round a burning orb
+    if (d < 6.0) {
+      float ang = atan(c.y, c.x);
+      float dish = smoothstep(2.75, 2.66, d);
+      float haze = noise(vec2(ang * 3.0 + t * 0.12, d * 3.0 - t * 0.2)) * noise(c * 2.6 + t * 0.1);
+      col = mix(col, violet * (0.09 + 0.3 * haze + 0.1 * smoothstep(1.4, 0.4, d)), dish);
+      float rings = ring(d, 2.6, 0.05) + 0.5 * ring(d, 2.38, 0.025) + 0.8 * ring(d, 1.72, 0.035) + 0.6 * ring(d, 1.58, 0.02) + 0.9 * ring(d, 0.98, 0.045);
+      // runes of a sort between them, turning slowly one against the other
+      rings += 0.55 * ring(d, 2.04, 0.16) * smoothstep(0.35, 0.75, sin(ang * 16.0 + t * 0.11) * 0.6 + sin(ang * 37.0 + t * 0.11) * 0.5);
+      rings += 0.5 * ring(d, 1.29, 0.1) * smoothstep(0.2, 0.7, sin(ang * 9.0 - t * 0.17) * 0.7 + sin(ang * 23.0 - t * 0.17) * 0.4);
+      float orb = smoothstep(0.86, 0.5, d);
+      col += (violet * 0.75 + vec3(0.12, 0.08, 0.1)) * rings * 0.8 * breath;
+      col += violet * exp(-d * 0.95) * 0.3 * breath * (1.0 - 0.6 * dish);
+      col = mix(col, mix(violet * 0.6, vec3(0.86, 0.66, 1.0), exp(-d * d * 7.0)) * breath, orb * 0.9);
     }
-    gl_FragColor = vec4(stone, 1.0);
+    // candles' gold (kind 2) and the wisps' violet (kind 3), pooled on the ground
+    vec3 warm = vec3(0.0);
+    for (int i = 0; i < 8; i++) {
+      if (i >= uSpotCount) break;
+      vec4 s = uSpots[i];
+      float q = length(p - s.xy) / s.z;
+      if (q > 2.2) continue;
+      float fl = 0.88 + 0.07 * sin(t * 6.3 + s.x) + 0.05 * sin(t * 10.7 + s.y * 1.3);
+      warm += (s.w < 2.5 ? vec3(1.0, 0.58, 0.18) : violet * 0.7) * exp(-q * q * 2.4) * fl;
+    }
+    col += col * warm * 3.6 + warm * 0.014;
+
+    for (int i = 0; i < 4; i++) {
+      if (i >= uMatCount) break;
+      vec4 b = uMats[i];
+      float s0 = sdBox(p, b);
+      if (s0 > 6.0) continue;
+      float lost = uMatLost[i];
+      vec4 rift = uRift[i];
+      float fi = float(i);
+      // the fire's front: out from the rift, ragged; how long since it passed (0..1 of the whole)
+      float burnt = 0.0, front = -1.0, far = 1.0;
+      if (lost > 0.0) {
+        vec2 from = rift.z > 0.0 ? rift.xy : (b.xy + b.zw) * 0.5;
+        vec2 ext = max(abs(b.xy - from), abs(b.zw - from));
+        far = length((p - from) / ext) / 1.42 * 0.7 + (fbm3(p * 0.45 + fi * 9.1) * 0.75 + noise(p * 2.4) * 0.25) * 0.3;
+        front = lost * 1.35 - 0.12;
+        burnt = smoothstep(far - 0.015, far + 0.03, front);
+      }
+      if (s0 < 0.0) col *= 1.0 - 0.3 * smoothstep(0.0, -1.0, s0);
+      // burnt ground: black, cracked, ash lying over it in drifts, thicker in the hollows and against the border
+      if (burnt > 0.0) {
+        float within = smoothstep(0.9, -0.3, s0 + (noise(p * 0.8 + fi) - 0.5) * 1.6);
+        float grain = noise(p * 9.0) * 0.5 + noise(p * 19.0) * 0.5;
+        vec3 char_ = mix(col * 0.22, vec3(0.006, 0.005, 0.006), 0.6) * (0.6 + 0.8 * grain);
+        // (ash: fine and pale, blown into low streaks across the mat, never a solid sheet)
+        vec2 lay = mat2(0.88, 0.47, -0.47, 0.88) * p * vec2(0.6, 0.85) + fi * 4.0;
+        lay += (vec2(noise(p * 0.55), noise(p * 0.55 + 31.0)) - 0.5) * 0.6;
+        float hx = fbm3(lay) * 0.5 + fbm3(lay * 4.3 + 5.0) * 0.5, hx2 = fbm3(lay + vec2(-0.06, -0.05)) * 0.5 + fbm3((lay + vec2(-0.06, -0.05)) * 4.3 + 5.0) * 0.5;
+        float drift = smoothstep(0.3, 0.78, hx + 0.1 * (grain - 0.5) + 0.12 * smoothstep(-1.8, -0.3, s0));
+        vec3 ash = mix(vec3(0.028, 0.026, 0.03), vec3(0.135, 0.127, 0.13), drift) * (0.45 + 1.1 * grain) * clamp(1.0 + (hx - hx2) * 5.0, 0.6, 1.5);
+        vec3 ground = mix(char_, ash, (0.25 + 0.7 * drift) * smoothstep(0.05, 0.35, front - far));
+        // embers in its cracks, cooling; a few never quite out
+        float vein = smoothstep(0.03, 0.0, abs(noise(p * 1.5 + fi * 3.0) - 0.5)) + 0.5 * smoothstep(0.025, 0.0, abs(noise(p * 3.7 + fi) - 0.5));
+        float hot = max(1.0 - smoothstep(0.0, 0.75, front - far), 0.13 * smoothstep(0.55, 0.8, noise(p * 0.7 + fi * 6.0)));
+        ground += vec3(1.0, 0.27, 0.04) * vein * hot * (0.65 + 0.35 * sin(t * 2.3 + p.x * 1.7 + p.y)) * (1.0 - drift * 0.6);
+        col = mix(col, ground, burnt * within);
+      }
+      // the hedge: round the mat just outside its edge, winding, its width coming and going
+      if (abs(s0 - 0.35) < 3.2) {
+        vec2 wind = vec2(noise(p * 0.42 + 3.0), noise(p * 0.42 + 17.0)) - 0.5;
+        float r = 1.1;
+        float s = sdBox(p + wind * 0.95, vec4(b.xy + r, b.zw - r)) - r - 0.4;
+        float w = 0.27 + 0.27 * noise(p * 0.33 + 9.0 + fi * 5.0) + 0.1 * noise(p * 1.3 + fi);
+        vec2 q = p - (b.xy + b.zw) * 0.5, h = (b.zw - b.xy) * 0.5;
+        float along = perimeter(q, h);
+        vec3 gold = vec3(1.0, 0.52, 0.09);
+        vec3 tint = mix(gold, identity(i, fract(along + t * 0.004), gold), 0.3);
+        float alive = 1.0 - burnt;
+        // light running round it like sap, and its glow on the ground
+        float sap = 0.62 + 0.38 * sin(along * 44.0 - t * 0.55 + noise(p * 0.3) * 4.0);
+        float halo = exp(-max(abs(s) - w * 0.6, 0.0) * 1.25);
+        // (darker earth right against it, in its shade)
+        col *= 1.0 - 0.5 * smoothstep(w + 0.28, w, abs(s));
+        col += tint * (halo * 0.075 + col * halo * 3.2) * (0.6 + 0.4 * sap) * alive;
+        w *= 1.35;
+        if (abs(s) < w) {
+          // (measured along the edge in the table's units, and off the hedge's middle)
+          vec2 m = vec2(along * 4.0 * (h.x + h.y), s);
+          float m0 = moss(m, w);
+          vec2 g = vec2(moss(m + vec2(0.035, 0.0), w) - m0, moss(m + vec2(0.0, 0.06), w) - m0) / vec2(0.035, 0.06);
+          // lit from its own ridge outward, and by the moon on the far side
+          float lit = clamp(0.55 - g.y * sign(s) * 0.1 - g.x * 0.045, 0.1, 1.3);
+          float tip = smoothstep(0.3, 0.95, m0);
+          vec3 leaf = mix(vec3(0.01, 0.0075, 0.005), vec3(0.05, 0.036, 0.013), tip) * lit;
+          // lengths of it alight, others dark: the light in its topmost strands, and sparks of gold caught in them
+          float ridge = smoothstep(0.95, 0.0, abs(s) / w);
+          float alight = smoothstep(0.32, 0.72, noise(vec2(m.x * 0.34 - t * 0.05, fi * 7.0)) * 0.7 + noise(vec2(m.x * 1.3, fi * 3.0 + 9.0)) * 0.3) * (0.55 + 0.45 * sap);
+          float clump = smoothstep(0.35, 0.7, noise(m * vec2(2.6, 3.4) + 21.0) * 0.6 + noise(m * vec2(8.3, 9.1)) * 0.4);
+          leaf += tint * vec3(1.0, 0.86, 0.7) * pow(tip, 1.7) * (0.045 + 1.0 * alight * clump) * (0.2 + 0.8 * ridge) * lit * 1.3;
+          vec2 sc = floor(m * 3.4), sv = fract(m * 3.4) - 0.5 - (vec2(hash(sc + 2.3), hash(sc + 7.1)) - 0.5) * 0.7;
+          float spark = smoothstep(0.17, 0.0, length(sv)) * step(hash(sc + 4.4), 0.34) * smoothstep(0.3, 0.6, m0);
+          leaf += vec3(1.0, 0.7, 0.24) * spark * (0.55 + 0.45 * sin(t * 1.7 + along * 210.0)) * (0.35 + 0.8 * alight);
+          // blossoms: a few specks in the commander's colours
+          if (uMatColN[i] > 0) {
+            vec2 cell = floor(p * 1.25), o = (vec2(hash(cell + 3.1), hash(cell + 8.7)) - 0.5) * 0.55;
+            vec2 v = fract(p * 1.25) - 0.5 - o;
+            float on = step(hash(cell + 1.9 + fi), 0.4);
+            float petals = 0.115 + 0.035 * cos(atan(v.y, v.x) * 5.0 + hash(cell) * 6.0);
+            float bud = smoothstep(petals, petals * 0.55, length(v)) * on * smoothstep(1.0, 0.6, abs(s) / w);
+            vec3 hue = identity(i, hash(cell + 5.5), gold);
+            leaf = mix(leaf, hue * (0.75 + 0.25 * sin(t * 1.3 + hash(cell) * 20.0)) + vec3(1.0, 0.95, 0.8) * smoothstep(0.045, 0.0, length(v)) * 0.6, bud);
+          }
+          // burnt: a crust of black, still standing, grey at its tips
+          vec3 dead = mix(vec3(0.008, 0.007, 0.008), vec3(0.075, 0.07, 0.074), tip * tip) * (0.3 + 1.0 * lit);
+          dead += vec3(1.0, 0.25, 0.03) * smoothstep(0.35, 0.0, front - far) * tip * step(0.001, lost);
+          col = mix(col, mix(leaf, dead, burnt), smoothstep(0.1, 0.3, m0));
+        }
+      }
+      // the front itself
+      if (lost > 0.0 && lost < 1.0 && s0 < 1.6) {
+        float edge = smoothstep(1.6, 0.4, s0);
+        float fl = 0.75 + 0.25 * sin(t * 17.0 + p.x * 3.1) * sin(t * 11.0 + p.y * 2.3);
+        col += (vec3(1.0, 0.36, 0.05) * smoothstep(0.07, 0.0, abs(front - far)) * 1.5 + vec3(1.0, 0.8, 0.45) * smoothstep(0.018, 0.0, abs(front - far))) * fl * edge;
+      }
+      // the rift: ground broken away round a pit of fire, cracks running out from it
+      if (rift.w > 0.0) {
+        vec2 v = p - rift.xy;
+        float rr = length(v), a = atan(v.y, v.x);
+        float R = max(rift.z, 0.01);
+        float rag = 1.0 + (noise(vec2(cos(a), sin(a)) * 2.3 + fi * 7.0) - 0.5) * 0.3 + (noise(vec2(cos(a), sin(a)) * 6.0) - 0.5) * 0.24 + (noise(p * 3.1) - 0.5) * 0.12;
+        float x = rr / (R * rag);
+        float heat = rift.w;
+        if (x < 6.0) {
+          // cracks: rays that wander and thin out
+          float ray = abs(fract((a + (noise(p * 0.9 + fi) - 0.5) * 0.7 + 0.35 * noise(vec2(rr * 0.6, fi))) / 6.2832 * 11.0) - 0.5) / 11.0 * 6.2832 * rr;
+          float crack = smoothstep(0.16, 0.02, ray) * smoothstep(3.4, 1.0, x + (hash(vec2(floor((a / 6.2832 + 0.5) * 11.0), fi)) - 0.5) * 1.6) * step(1.0, x);
+          col = mix(col, vec3(1.0, 0.33, 0.05) * (0.8 + 0.5 * noise(p * 3.0 - t)), crack * heat);
+          col += (col * 2.4 + 0.05) * vec3(1.0, 0.36, 0.08) * exp(-max(x - 1.0, 0.0) * 1.7) * heat * step(1.0, x);
+          // the pit: a dark broken wall, then fire boiling below
+          float in_ = smoothstep(1.02, 0.98, x);
+          float boil = fbm(vec2(a * 1.6, rr / R * 2.2 + t * 1.6)) * 0.6 + fbm3(v / R * 3.0 + vec2(t * 0.7, -t * 0.9)) * 0.55;
+          vec3 fire = mix(vec3(0.5, 0.05, 0.01), vec3(1.0, 0.4, 0.05), smoothstep(0.25, 0.6, boil));
+          fire = mix(fire, vec3(1.0, 0.85, 0.45) * 1.25, smoothstep(0.55, 0.85, boil + 0.25 * (1.0 - x)));
+          fire *= mix(vec3(1.0), vec3(0.1, 0.02, 0.012), smoothstep(0.5, 0.95, x + (noise(p * 2.7) - 0.5) * 0.3));
+          col = mix(col, fire * heat + col * 0.05 * (1.0 - heat), in_ * smoothstep(0.0, 0.12, heat));
+        }
+      }
+    }
+    col *= mix(1.0, 0.3, smoothstep(20.0 * k, 52.0 * k, length(p - uCircle.xy)));
+    // only the brightest rolled off, so the cards still read brightest
+    float lum = max(max(col.r, col.g), col.b);
+    col *= (lum > 0.8 ? 0.8 + (lum - 0.8) / (1.0 + (lum - 0.8) * 1.4) : lum) / max(lum, 1e-4);
+    gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
-  }`;
-}
+  }
+`;
 
 /**
  * The shoals. Each mat is a sandbar (a warped box, larger than the mat, so its shore stays clear of the cards); the
@@ -394,7 +507,6 @@ const SHOALS_MAIN = /* glsl */ `
   }
   void main() {
     vec2 p = vWorld.xz;
-    holes(p);
     float t = uTime;
 
     // the nearest sandbar's shore (negative on the sand); a lost one sinks
@@ -597,7 +709,6 @@ const ORZHOV_MAIN = /* glsl */ `
   uniform float uHasLight;
   void main() {
     vec2 p = vWorld.xz;
-    holes(p);
     vec2 fuv = vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, ORZ_V - (p.y - uFloorRect.y) / uFloorRect.w);
     float inside = smoothstep(0.0, 0.025, fuv.x) * smoothstep(1.0, 0.975, fuv.x) * smoothstep(0.0, 0.025, fuv.y) * smoothstep(1.0, 0.975, fuv.y);
     vec3 col = vec3(0.05, 0.045, 0.055) * (0.75 + 0.5 * fbm(p * 0.07));
@@ -689,7 +800,6 @@ const SELESNYA_MAIN = /* glsl */ `
   }
   void main() {
     vec2 p = vWorld.xz;
-    holes(p);
     vec2 fuv = vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, ORZ_V - (p.y - uFloorRect.y) / uFloorRect.w);
     float inside = smoothstep(0.0, 0.025, fuv.x) * smoothstep(1.0, 0.975, fuv.x) * smoothstep(0.0, 0.025, fuv.y) * smoothstep(1.0, 0.975, fuv.y);
     vec3 col = vec3(0.03, 0.05, 0.015) * (0.75 + 0.5 * fbm(p * 0.07));
@@ -835,7 +945,6 @@ const BOROS_MAIN = /* glsl */ `
   }
   void main() {
     vec2 p = vWorld.xz;
-    holes(p);
     vec2 fuv = vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, ORZ_V - (p.y - uFloorRect.y) / uFloorRect.w);
     float inside = smoothstep(0.0, 0.025, fuv.x) * smoothstep(1.0, 0.975, fuv.x) * smoothstep(0.0, 0.025, fuv.y) * smoothstep(1.0, 0.975, fuv.y);
     vec3 col = vec3(0.06, 0.045, 0.03) * (0.75 + 0.5 * fbm(p * 0.07));
@@ -1145,12 +1254,11 @@ const DIMIR_MAIN = /* glsl */ `
   }
 `;
 
-/** The full fragment shader for an environment's floor. ringV: where the ritual painting's ring sits (Stage). */
-export function floorFragment(id: EnvId, ringV: number): string {
+/** The full fragment shader for an environment's floor. */
+export function floorFragment(id: EnvId): string {
   if (id === 'orzhov') return PRELUDE + ORZHOV_MAIN.replace('ORZ_V', ORZHOV_FLOOR.v.toFixed(4));
   if (id === 'selesnya') return PRELUDE + SELESNYA_MAIN.replace('ORZ_V', SELESNYA_FLOOR.v.toFixed(4));
   if (id === 'boros') return PRELUDE + BOROS_MAIN.replace('ORZ_V', BOROS_FLOOR.v.toFixed(4));
   if (id === 'dimir') return PRELUDE + DIMIR_MAIN.replaceAll('ORZ_V', DIMIR_FLOOR.v.toFixed(4)).replace('H_MIN', DIMIR_FLOOR.hMin.toFixed(2)).replace('H_MAX', DIMIR_FLOOR.hMax.toFixed(2));
-  const main = id === 'shoals' ? SHOALS_MAIN : ritualMain(ringV.toFixed(3));
-  return PRELUDE + main;
+  return PRELUDE + (id === 'shoals' ? SHOALS_MAIN : RITUAL_MAIN.replace('ORZ_V', RITUAL_FLOOR.v.toFixed(4)));
 }

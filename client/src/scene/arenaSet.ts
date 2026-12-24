@@ -60,6 +60,8 @@ export interface ArenaConfig {
   glb: string;
   kinds: string[];
   placements(mats: THREE.Vector4[]): Placed[];
+  /** what the game itself adds to a prop (a candle's glass, which a baked model can't carry) */
+  dress?(props: Map<string, THREE.Object3D>): void;
   apertures: Aperture[];
   /** the y (Blender) of the medallion's centre, the table circle's: the floor and the beams scale about it */
   centreY: number;
@@ -353,6 +355,91 @@ export const DIMIR: ArenaConfig = {
   leafColors: ['#8a6420', '#6e4a1a', '#a07c2c', '#5a4a24'],
 };
 
+// ---- the ritual circle ----------------------------------------------------------------------------------------------
+
+/**
+ * What the clearing's props need of the game. The wood was baked as dark as it is by day; under this moon it's brought up so
+ * its shape reads. A wisp gets a halo. And the glass round a candle: seen by its rim and a streak of light down it, open at the top (props.py: between its two brass rings).
+ */
+function dressClearing(props: Map<string, THREE.Object3D>): void {
+  for (const [kind, by] of [['Tree', 1.9], ['Stump', 2.2], ['Branch', 2.2], ['Candle', 1.2]] as const) {
+    props.get(kind)?.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (m?.isMeshStandardMaterial && m.emissive.getHex() === 0) m.color.multiplyScalar(by);
+    });
+  }
+  const halo = new THREE.Sprite(new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() { vUv = uv; vec4 c = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0); c.xy += position.xy * 3.4; gl_Position = projectionMatrix * c; }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vUv;
+      void main() { float d = length(vUv - 0.5) * 2.0; gl_FragColor = vec4(vec3(0.45, 0.14, 1.0) * pow(max(1.0 - d, 0.0), 2.6) * 0.75, 1.0); }`,
+  }) as unknown as THREE.SpriteMaterial);
+  halo.position.y = 0.45;
+  props.get('Wisp')?.add(halo);
+  const candle = props.get('Candle');
+  if (!candle) return;
+  const y0 = 1.16, y1 = 3.05;
+  const geo = new THREE.CylinderGeometry(1.06, 0.98, y1 - y0, 40, 1, true);
+  const glass = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: /* glsl */ `
+      varying vec3 vN; varying vec3 vW; varying float vY;
+      void main() { vN = mat3(modelMatrix) * normal; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vY = uv.y; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vN; varying vec3 vW; varying float vY;
+      void main() {
+        vec3 N = normalize(vN), V = normalize(cameraPosition - vW);
+        float nv = abs(dot(N, V));
+        float rim = pow(1.0 - nv, 2.0);
+        float streak = smoothstep(0.965, 0.995, dot(normalize(N.xz), normalize(vec2(-0.8, 0.6)))) + 0.6 * smoothstep(0.98, 0.998, dot(normalize(N.xz), normalize(vec2(0.7, 0.72))));
+        vec3 col = vec3(1.0, 0.56, 0.2) * (0.05 + 0.24 * rim) * (1.0 - 0.5 * vY) + vec3(0.7, 0.65, 1.0) * streak * 0.22;
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  }));
+  glass.position.y = (y0 + y1) / 2;
+  glass.renderOrder = 4;
+  candle.add(glass);
+}
+
+export const RITUAL: ArenaConfig = {
+  name: 'ritual',
+  glb: '/arena/ritual/props.glb',
+  kinds: ['Tree', 'Candle', 'Stump', 'Branch', 'Wisp'],
+  // a great candle close by each of the mats' four corners; a gnarled tree out from each far corner and one beyond each
+  // side, their roots reaching in; stumps, fallen branches and wisps low down between
+  placements(mats) {
+    if (!mats.length) return [];
+    const b = matBox(mats);
+    const out: Placed[] = [];
+    for (const [sx, x] of [[-1, b.minX], [1, b.maxX]] as const) {
+      for (const [z, near] of [[b.minZ + 1.5, false], [b.maxZ - 1.5, true]] as const) {
+        out.push({ kind: 'Candle', x: x + sx * 3, z, face: b.centre, light: { y: 3.6, pool: 4.4 } });
+        if (near) continue;
+        out.push({ kind: 'Tree', x: x + sx * 9.5, z: z - 5, face: b.centre });
+        out.push({ kind: 'Stump', x: x - sx * 6, z: z - 5.5, face: b.centre });
+      }
+      out.push({ kind: 'Tree', x: x + sx * 13, z: b.centre.z + 3, face: b.centre });
+      out.push({ kind: 'Stump', x: x + sx * 4.6, z: b.centre.z + 1, face: b.centre });
+      out.push({ kind: 'Branch', x: x + sx * 3.6, z: b.centre.z - 4, face: { x: x + sx * 20, z: b.centre.z - 14 } });
+      out.push({ kind: 'Branch', x: x + sx * 6, z: b.centre.z + 5.5, face: b.centre });
+      out.push({ kind: 'Wisp', x: x + sx * 2.4, z: b.centre.z - 1.6, pool: 3 });
+      out.push({ kind: 'Wisp', x: x + sx * 5.2, z: b.centre.z + 4, pool: 2.6 });
+      out.push({ kind: 'Wisp', x: x + sx * 4.4, z: b.minZ - 3.2 });
+    }
+    return out;
+  },
+  dress: dressClearing,
+  apertures: [],
+  centreY: 2.35,
+  propLight: { color: '#ffae4a', intensity: 42, flicker: 0.5 },
+  beamStrength: 0,
+  motes: 0,
+  leaves: 0,
+};
+
 // ---- the set ------------------------------------------------------------------------------------------------------
 
 export class ArenaSet {
@@ -456,6 +543,7 @@ export class ArenaSet {
         const node = gltf.scene.getObjectByName(kind);
         if (node) t.set(kind, node);
       }
+      this.cfg.dress?.(t);
       this.templates = t;
     }).then(() => this.loadShade()).catch((err) => {
       console.warn(`[${this.cfg.name}] props failed to load`, err);

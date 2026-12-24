@@ -212,12 +212,14 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   browser there's no setting: the browser's own zoom does the same.
 - **Environments** (`client/src/scene/environments.ts`, chosen on the setup screen, `settings.environment`): each is
   one floor fragment shader over the shared table uniforms (mat boxes, circle, commander colours, `uMatLost`), so it
-  fits every seat layout. The Blender-built arenas (Orzhov basilica, Selesnya enclave, Boros fortress, Dimir hideout) each have a
+  fits every seat layout. The Blender-built arenas (Orzhov basilica, Selesnya enclave, Boros fortress, Dimir hideout, ritual circle) each have a
   folder in `arenas/` with a README: the floor and lightmap rendered from scripts, props exported through the
   blender-to-web skill and laid out round the mats by `scene/arenaSet.ts`. The Dimir hideout
   has a stone platform under each seat that opens as a trapdoor when its player loses (`scene/platforms.ts`),
   a height map its floor shader floods with water, `scene/mirror.ts` (the props mirrored in it) and
-  `scene/mist.ts` (ray-marched mist lit by the lightmap); both draw in `Stage.beforeDraw`, once the camera is placed. Ritual: the floor painting, lava cracks, embers. Meadow: earth clearings at the mat edges
+  `scene/mist.ts` (ray-marched mist lit by the lightmap); both draw in `Stage.beforeDraw`, once the camera is placed. The ritual circle: a carved
+  medallion in a clearing at night, its silver, gems and the glowing seal at its heart done in the shader (`RITUAL_MAIN`), a hedge of golden
+  moss round each mat. Meadow: earth clearings at the mat edges
   (a strip of meadow parts duel mats, ~1.3 apart), clover and flower fringe in commander colours, wind-swept grass
   (`WIND_GLSL` gusts shared with the 3D blades in `meadowGrass.ts`), cloud shadows. Shoals: sandbars with lapping
   foam, turquoise-to-blue depth, caustics, sun glints. Mat outlines go through `matShape` (rounded, wandering only
@@ -243,7 +245,14 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   goat) fly in from one side, glide down, flare and land on the heap, and keep working it: pecking in bursts,
   hopping to fresh spots (`Perch.ok`: on the heap, clear of the headstones), cocking their heads. The grave stays until the next game; for a loss before you joined
   (`grave(mat, false)`) it's heaped over the mat's middle, since the board it took is unknown.
-  The shoals' defeat is still a stand-in (under the tide, cards dissolve); the ritual mat collapses.
+  The shoals' defeat is still a stand-in (under the tide, cards dissolve).
+  Defeat in the ritual circle (`scene/demon.ts`, from `Table.damned`, nine seconds): the ground opens round a pit of
+  fire (`uRift`: x, z, radius, heat), a demon rises out of it, spreads his wings and roars, and fire runs out over the
+  mat (`uMatLost`; `reached()` is the shader's front in JS, so each card burns as it gets there); he wraps himself in
+  his wings and sinks, and the mat stays charred with a heap of ash where each card lay. He's one skinned mesh with no
+  baked animation: limbs are aimed at directions from a few poses. He leans 56 degrees back, or the overhead camera
+  would see only the top of his head. The floor writes no depth, so `underground()` cuts off what is still in the pit.
+  Up to three at once; the heaps blow away when the table closes up into a duel.
   Each open-air table has life of its own, placed on open ground the camera sees (`envLife.ts`: clear of the mats
   and of every card, since piles sit just outside the mats; placed 1 s after a layout so the camera has settled).
   The places go to the floor as `uSpots` (x, z, r, kind). Meadow: wildflower patches (painted blooms plus 3D flowers
@@ -318,7 +327,7 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   - `game/table.ts` holds card objects, the update pipeline and animations.
   - `scene/` holds the 3D side: `stage.ts` (renderer, frame governor, floor shader, post passes, embers),
     `cardMesh.ts` (card, badges, token tag, dissolve), `fx.ts` (sparks, arrows), `magic.ts` (sprite spell effects),
-    `spotlight.ts` (commander cast), `collapse.ts` (a lost player's mat), `layout.ts`, `textures.ts`.
+    `spotlight.ts` (commander cast), `demon.ts` (a lost player's mat in the ritual circle), `layout.ts`, `textures.ts`.
   - `ui/hud.ts` holds all HTML UI: prompt, buttons, The Stack, zoom, dialogs, menus, Settings, player badges.
   - `ui/decks.ts` is deck setup, `ui/lobby.ts` is online play, `ui/buildin.ts` the menus' build-in/out helpers.
   - `audio.ts` synthesizes every sound and the music bed (see "Starting points for the next session").
@@ -462,18 +471,15 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
 - **Bloom:** anything above ~1.0 glows and spreads. Keep broad surfaces (magma, light sheets) below it and let
   only thin peaks cross it, or a whole area washes out (both effects today needed toning down for this).
 - **Per pixel, not per vertex:** values interpolated across mesh triangles show the triangles (stair-stepped
-  edges). Work out anything with a visible edge in the fragment shader; the collapse shares one GLSL block
-  between both stages for this. Use gradient noise, not value noise, for anything seen up close, and
+  edges). Work out anything with a visible edge in the fragment shader. Use gradient noise, not value noise, for anything seen up close, and
   `fwidth`-based smoothsteps for anti-aliased edges.
-- **Matching the floor:** `stage.floorUniforms()` shares the floor painting's uniforms by reference, and
-  `FLOOR_RING_V` maps world positions onto it, so an effect can draw the battlefield exactly as it is.
-  `stage.setFloorHoles()` stops the floor drawing inside boxes (for anything that goes below it). The mats'
-  lava palette is `TINT = vec3(1.0, 0.3, 0.04)` with a white-hot peak.
+- **Going below the floor:** `stage.setFloorHoles()` stops the hideout's floor drawing inside boxes. The floor writes no
+  depth, so anything under it must cut itself off (`underground()` in `demon.ts`).
 - **The commander spotlight** (`spotlight.ts`): an additive shader plane in the camera rig (main pass, so it
   blooms) behind a card held on the overlay layer at `SPOT_POS`/`SPOT_SCALE`, plus the vignette. A pattern for
   other "hold a card centre stage" moments.
-- **The collapse** (`collapse.ts`): a gsap timeline drives uniforms, shakes, sounds and particle bursts over
-  `COLLAPSE_SECONDS`; the table awaits it, and `table.settled()` lets the game-over screen wait for it.
+- **A defeat** (`demon.ts`, `legion.ts`, `vines.ts`): one timeline drives uniforms, shakes, sounds and particle bursts; the
+  table awaits it, and `table.settled()` lets the game-over screen wait for it.
 
 - **Particles:**
   - New emitters should gate each emission with `particleAllowed()` (it handles Full/Reduced/Off).
@@ -503,8 +509,7 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   shared convolver reverb (`impulse()`), with stereo pan from the table position. `begin(name, gap)` rate-limits
   each sound. The "music" is `startAmbient()`: a low pad with a breathing filter and occasional shimmer on its
   own bus (Sound menu: effects and music on/off, volume; saved in localStorage).
-- **Sounds added today:** `commander` (swell), `thunk` (commander landing), `rumble`, `collapse`, `sizzle` (the
-  lava collapse).
+- **Sounds added today:** `commander` (swell), `thunk` (commander landing), `rumble`, `collapse`, `sizzle`.
 - **Options to raise for music:** a richer generative score (chord progressions per colour, turn/phase-aware
   intensity, a victory/defeat sting), or licensed/recorded tracks as files (the packages would carry them;
   Forge's own `res/music` is excluded from packaging today).

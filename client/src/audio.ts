@@ -857,6 +857,81 @@ class AudioEngine {
     }
   }
 
+  /** A voice too big for a throat: rough saws a hair apart, shaped by the vowels of a roar, breath tearing through it. */
+  private growl(t: number, pitch: number[], seconds: number, gain: number, vowel: number[], pan: number): void {
+    const ctx = this.ctx!;
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(gain, t + seconds * 0.16);
+    env.gain.setValueAtTime(gain, t + seconds * 0.5);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + seconds);
+    const along = (p: AudioParam, vs: number[]) => {
+      p.setValueAtTime(vs[0], t);
+      vs.slice(1).forEach((v, i) => p.exponentialRampToValueAtTime(v, t + (seconds * (i + 1)) / (vs.length - 1)));
+    };
+    const mouth = vowel.map((k, i) => {
+      const f = ctx.createBiquadFilter();
+      f.type = i ? 'bandpass' : 'lowpass';
+      f.Q.value = i ? 3.5 : 1.2;
+      along(f.frequency, [k * 0.6, k, k * 0.95, k * 0.5]);
+      f.connect(env);
+      return f;
+    });
+    // the rattle: its loudness shaken thirty times a second
+    const rattle = ctx.createGain(), lfo = ctx.createOscillator(), depth = ctx.createGain();
+    rattle.gain.value = 0.62;
+    depth.gain.value = 0.38;
+    lfo.type = 'triangle';
+    along(lfo.frequency, [24, 34, 22]);
+    lfo.connect(depth).connect(rattle.gain);
+    for (const f of mouth) rattle.connect(f);
+    const voices = [0, 9, -14, 1205].map((cents) => {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.detune.value = cents;
+      along(o.frequency, pitch);
+      o.connect(rattle);
+      return o;
+    });
+    const breath = ctx.createBufferSource(), air = ctx.createGain();
+    breath.buffer = this.noiseBuf;
+    breath.loop = true;
+    air.gain.value = 1.1;
+    breath.connect(air).connect(rattle);
+    this.out(env, pan, 0.6);
+    for (const n of [lfo, breath, ...voices]) {
+      n.start(t);
+      n.stop(t + seconds + 0.05);
+    }
+  }
+
+  /** The demon coming up out of the ground: a low growl over stone grinding. */
+  demonRise(pan = 0): void {
+    const t = this.begin('demonRise', 0.3);
+    if (t == null) return;
+    this.growl(t, [34, 46, 40], 1.7, 0.16, [260, 520], pan);
+    this.noise(t, 1.6, 0.16, { filter: 'lowpass', from: 220, to: 700, attack: 0.5, pan, wet: 0.4 });
+  }
+
+  /** ...and his roar, his wings cracking open under it. */
+  demonRoar(pan = 0): void {
+    const t = this.begin('demonRoar', 0.3);
+    if (t == null) return;
+    this.growl(t, [52, 88, 80, 44], 2.1, 0.3, [420, 760, 1500], pan);
+    this.tone(44, t, 1.6, 0.3, { attack: 0.08, glide: 27, vibrato: 0.05, pan, wet: 0.5 });
+    this.noise(t, 0.35, 0.2, { filter: 'lowpass', from: 900, to: 160, pan, wet: 0.35 });
+  }
+
+  /** Fire poured over the whole mat: it catches with a thump, roars, and crackles for as long as it burns. */
+  inferno(pan = 0, seconds = 3): void {
+    const t = this.begin('inferno', 0.3);
+    if (t == null) return;
+    this.tone(70, t, 0.5, 0.35, { glide: 30, pan, wet: 0.3 });
+    this.noise(t, seconds, 0.3, { filter: 'lowpass', from: 380, to: 900, attack: 0.35, pan, wet: 0.3 });
+    this.noise(t + 0.1, seconds * 0.8, 0.07, { filter: 'bandpass', from: 1500, to: 700, q: 0.6, attack: 0.4, pan, wet: 0.35 });
+    for (let at = 0.3; at < seconds; at += 0.03 + Math.random() * 0.09) this.noise(t + at, 0.025, 0.09 * (0.3 + Math.random()), { filter: 'bandpass', from: 1800 + Math.random() * 3800, q: 2, pan, wet: 0.15 });
+  }
+
   /** A spear driven home: the rush of it, the thud, and the shaft's shiver. */
   spear(pan = 0): void {
     const t = this.begin('spear', 0.05);

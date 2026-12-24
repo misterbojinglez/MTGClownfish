@@ -11,27 +11,22 @@ import { uiZoom } from '../uiScale';
 import { blenderFloor, DIMIR_GROUND, envInfo, floorFragment, type EnvId } from './environments';
 import { ShoalsLife } from './shoalsLife';
 import { Platforms } from './platforms';
-import { ArenaSet, BOROS, DIMIR, ORZHOV, SELESNYA } from './arenaSet';
+import { ArenaSet, BOROS, DIMIR, ORZHOV, RITUAL, SELESNYA } from './arenaSet';
 
 // Camera framing measured from Arena's battlefield scenes (docs/arena-reference.md).
 export const CAMERA_FOV = 34;
 const CAMERA_POS = new THREE.Vector3(0, 47.5, 18);
 const CAMERA_TARGET = new THREE.Vector3(0, 0, 0.71);
 const DESIGN_ASPECT = 16 / 9;
-/** Where the arena floor painting's glowing ring sits: radius as a share of the image width, centre up from the bottom. */
-const FLOOR_RING_RADIUS = 0.121;
-/** Lava tint per colour of Magic (linear RGB, before the ramp brightens the hottest flow toward white). */
-const LAVA_COLORS: Record<string, [number, number, number]> = {
+/** Each colour of Magic as light (linear RGB): the blossoms in a mat's hedge in the ritual circle. */
+const MANA_LIGHT: Record<string, [number, number, number]> = {
   W: [1.0, 0.76, 0.36],
   U: [0.08, 0.36, 1.0],
   B: [0.48, 0.1, 0.9],
   R: [1.0, 0.24, 0.03],
   G: [0.14, 0.85, 0.12],
 };
-const COLORLESS_LAVA: [number, number, number] = [0.62, 0.64, 0.72];
-export const FLOOR_RING_V = 0.589;
-/** width / height of the floor painting */
-const FLOOR_ASPECT = 2752 / 1536;
+const COLORLESS_LIGHT: [number, number, number] = [0.62, 0.64, 0.72];
 
 /**
  * Where the camera looks: a point on the table, the compass direction it looks from (yaw 0 = from your
@@ -114,6 +109,7 @@ export class Stage {
   private motes!: THREE.Points;
   private shoals!: ShoalsLife;
   /** the Blender-built arenas' sets round the table (props, the sunlight in the air) */
+  private ritual!: ArenaSet;
   private orzhov!: ArenaSet;
   private selesnya!: ArenaSet;
   private boros!: ArenaSet;
@@ -176,6 +172,7 @@ export class Stage {
     this.buildTable();
     this.buildMotes();
     this.shoals = new ShoalsLife(this);
+    this.ritual = new ArenaSet(this, RITUAL);
     this.orzhov = new ArenaSet(this, ORZHOV);
     this.selesnya = new ArenaSet(this, SELESNYA);
     this.boros = new ArenaSet(this, BOROS);
@@ -382,7 +379,7 @@ export class Stage {
   }
 
   /**
-   * Tints each mat's lava cracks with its commander's colour identity (WUBRG letters, tableMats order):
+   * Each mat's commander's colour identity, for the blossoms in its hedge in the ritual circle (WUBRG letters, tableMats order):
    * one colour flows alone, several drift around the mat as a gradient. No identity keeps molten orange.
    */
   setMatColors(identities: (string | undefined)[]): void {
@@ -393,7 +390,7 @@ export class Stage {
     const n = [0, 0, 0, 0];
     identities.slice(0, 4).forEach((id, i) => {
       if (id === undefined) return;
-      const cols = id === '' ? [COLORLESS_LAVA] : [...id].map((c) => LAVA_COLORS[c]).filter(Boolean);
+      const cols = id === '' ? [COLORLESS_LIGHT] : [...id].map((c) => MANA_LIGHT[c]).filter(Boolean);
       cols.slice(0, 5).forEach((c, k) => (u.uMatCols.value[i * 5 + k] as THREE.Color).setRGB(c[0], c[1], c[2]));
       n[i] = Math.min(5, cols.length);
     });
@@ -408,13 +405,14 @@ export class Stage {
     if (id === this.env) return;
     this.env = id;
     const info = envInfo(id);
-    this.tableMaterial.fragmentShader = floorFragment(id, FLOOR_RING_V);
+    this.tableMaterial.fragmentShader = floorFragment(id);
     this.tableMaterial.needsUpdate = true;
     (this.scene.background as THREE.Color).set(info.sky);
     (this.scene.fog as THREE.Fog).color.set(info.sky);
     this.motes.visible = id === 'ritual' && settings.particles !== 'off';
     this.shoals.setActive(false);
     this.shoals.setActive(id === 'shoals');
+    this.ritual.setActive(id === 'ritual');
     this.orzhov.setActive(id === 'orzhov');
     this.selesnya.setActive(id === 'selesnya');
     this.boros.setActive(id === 'boros');
@@ -436,25 +434,32 @@ export class Stage {
       // in the hideout, the cold light the shafts are made of: over the far left (arenas/dimir/hideout.py SUN_FROM)
       this.keyLight.position.set(-63, 62, -47).setLength(60);
       this.keyLight.color.set('#cfe2ff');
+    } else if (id === 'ritual') {
+      // the clearing's moon, over the far left (arenas/ritual/clearing.py SUN_FROM)
+      this.keyLight.position.set(-58, 64, -50).setLength(60);
+      this.keyLight.color.set('#cfc6ff');
     } else {
       this.keyLight.position.set(-14, 40, 22);
       // in the enclave, sunlight come down through leaves: a warmer gold
       this.keyLight.color.set(id === 'selesnya' ? '#ffdca0' : '#ffe6c4');
     }
-    this.keyLight.intensity = id === 'boros' ? 2.9 : id === 'dimir' ? 2.0 : 2.1;
+    this.keyLight.intensity = id === 'boros' ? 2.9 : id === 'dimir' ? 2.0 : id === 'ritual' ? 1.7 : 2.1;
     this.renderer.toneMappingExposure = id === 'boros' ? 1.12 : id === 'selesnya' ? 0.98 : 1.05;
     const bf = blenderFloor(id);
-    this.useFloorTexture(bf ? bf.src : '/table-floor.jpg');
-    if (bf) this.useLightmap(bf.light);
+    if (bf) {
+      this.useFloorTexture(bf.src);
+      this.useLightmap(bf.light);
+    }
     this.useGoldMask(bf?.gold ?? null);
     this.useFlood(bf?.height ?? null, bf?.canopy ?? null, bf?.carve ?? null);
     this.useDetail(bf?.detail ?? null, bf?.detailSize ?? 12);
     this.placeFloor();
     // daylight for the open-air tables: a brighter, neutral sky over the cards, the ground's colour beneath
     if (id === 'ritual') {
-      this.hemiLight.color.set('#c9c2ff');
-      this.hemiLight.groundColor.set('#1a120c');
-      this.hemiLight.intensity = 0.55;
+      // a moonlit clearing: a violet night sky over the cards, a little of the candles' gold from below
+      this.hemiLight.color.set('#cfc8f4');
+      this.hemiLight.groundColor.set('#2c1c10');
+      this.hemiLight.intensity = 0.62;
     } else if (id === 'orzhov') {
       // indoors: warm candlelit stone, a little gold coming up off the marble
       this.hemiLight.color.set('#ffe9cc');
@@ -497,7 +502,7 @@ export class Stage {
 
   /**
    * A lost player's mat (by tableMats index) in the Blender arenas or the shoals: withered, burnt away, under the tide (0..1),
-   * over `seconds`, or at once. Resolves when it's done. (The ritual mat collapses into magma instead: Collapse.)
+   * over `seconds`, or at once. Resolves when it's done. (In the ritual circle, demon.ts drives it.)
    */
   setMatLost(index: number, seconds = 0, ease = 'sine.inOut'): Promise<void> {
     const u = this.tableMaterial.uniforms.uMatLost;
@@ -516,31 +521,14 @@ export class Stage {
   /** A new game: every mat whole again. */
   clearMatLost(): void {
     this.tableMaterial.uniforms.uMatLost.value = [0, 0, 0, 0];
+    for (const v of this.tableMaterial.uniforms.uRift.value as THREE.Vector4[]) v.set(0, 0, 0, 0);
   }
 
-  /** The floor isn't drawn inside these world boxes (minX, minZ, maxX, maxZ): pits drawn by Collapse. */
+  /** The floor isn't drawn inside these world boxes (minX, minZ, maxX, maxZ): the hideout's shafts (Platforms). */
   setFloorHoles(holes: THREE.Vector4[]): void {
     const u = this.tableMaterial.uniforms;
     holes.slice(0, 4).forEach((h, i) => (u.uHoles.value[i] as THREE.Vector4).copy(h));
     u.uHoleCount.value = Math.min(4, holes.length);
-    // the floor's discard is compiled in only while there are pits: a shader that can discard loses the GPU's
-    // hidden-surface removal, and the floor would be shaded even under the cards
-    // (the hideout's floor always has it, since it's drawn after all that hides it: see setEnvironment)
-    const want = holes.length > 0 && this.environment() !== 'dimir';
-    if (('FLOOR_HOLES' in this.tableMaterial.defines) !== want) {
-      if (want) this.tableMaterial.defines.FLOOR_HOLES = '';
-      else delete this.tableMaterial.defines.FLOOR_HOLES;
-      this.tableMaterial.needsUpdate = true;
-    }
-  }
-
-  /**
-   * The floor painting's uniforms (texture, where it lies, whether it has loaded), shared by reference so
-   * another material can draw the same floor and stay in step with it (the collapse of a lost player's mat).
-   */
-  floorUniforms(): { uFloor: THREE.IUniform; uFloorRect: THREE.IUniform; uHasFloor: THREE.IUniform } {
-    const u = this.tableMaterial.uniforms;
-    return { uFloor: u.uFloor, uFloorRect: u.uFloorRect, uHasFloor: u.uHasFloor };
   }
 
   /**
@@ -559,20 +547,15 @@ export class Stage {
   }
 
   /**
-   * Where the floor texture lies, from the table's circle: the ritual painting's glowing ring (12.1% of its width)
-   * on the circle; a Blender arena's medallion centred on it, the floor scaled with it (blenderFloor).
+   * Where a Blender arena's floor lies, from the table's circle: its medallion centred on it, the floor scaled with it.
    */
   private placeFloor(): void {
     const u = this.tableMaterial.uniforms;
     const c = u.uCircle.value as THREE.Vector3;
     const bf = this.env ? blenderFloor(this.env) : null;
-    if (bf) {
-      const k = c.z / bf.ringR;
-      u.uFloorRect.value.set(c.x, c.y, bf.w * k, bf.h * k);
-    } else {
-      const floorW = c.z / FLOOR_RING_RADIUS;
-      u.uFloorRect.value.set(c.x, c.y, floorW, floorW / FLOOR_ASPECT);
-    }
+    if (!bf) return;
+    const k = c.z / bf.ringR;
+    u.uFloorRect.value.set(c.x, c.y, bf.w * k, bf.h * k);
   }
 
   /** Put an environment's floor texture under the floor shader (it shows once loaded; until then, plain stone). */
@@ -732,6 +715,7 @@ export class Stage {
     this.setTableShape(mats, circle);
     this.lastMats = mats.slice(0, 4);
     this.shoals.setMats(this.lastMats);
+    this.ritual.setMats(this.lastMats);
     this.orzhov.setMats(this.lastMats);
     this.selesnya.setMats(this.lastMats);
     this.boros.setMats(this.lastMats);
@@ -837,7 +821,7 @@ export class Stage {
 
   private frame(now: number): void {
     // the display refreshes at 60-144 Hz; draw only as often as the setting asks (Auto: 60 fps while
-    // anything moves, 30 when the table is still, where the lava and embers drift slowly enough to look the same)
+    // anything moves, 30 when the table is still, where what drifts moves slowly enough to look the same)
     const moving = this.moving(now);
     const interval = this.frameInterval(moving);
     if (interval > 0) {
@@ -960,13 +944,13 @@ export class Stage {
         // duel layout until a game says otherwise
         uMats: { value: [new THREE.Vector4(-21.8, -0.6, 21.8, 10.6), new THREE.Vector4(-21.8, -14.8, 21.8, -4.1), new THREE.Vector4(), new THREE.Vector4()] },
         uMatCount: { value: 2 },
-        // each mat's lava colours (up to 5 per mat, mat i at [i*5]); a count of 0 is classic molten orange
+        // each mat's commander's colours as light (up to 5 per mat, mat i at [i*5]); a count of 0: none
         uMatCols: { value: Array.from({ length: 20 }, () => new THREE.Color()) },
         uMatColN: { value: [0, 0, 0, 0] },
         uCircle: { value: new THREE.Vector3(0, -2.35, 9) },
-        // the painted arena floor: centre x/z of its ritual ring, and its world width/height
+        // a Blender arena's floor: its medallion's centre x/z, and its world width/height
         uFloor: { value: null as THREE.Texture | null },
-        uFloorRect: { value: new THREE.Vector4(0, -2.35, 9 / FLOOR_RING_RADIUS, 9 / FLOOR_RING_RADIUS / FLOOR_ASPECT) },
+        uFloorRect: { value: new THREE.Vector4(0, -2.35, 116, 104) },
         uHasFloor: { value: 0 },
         // the basilica's lightmap (the floor's light on a white floor), for what lies on the floor there: its carpets
         uFloorLight: { value: null as THREE.Texture | null },
@@ -994,11 +978,13 @@ export class Stage {
         uDetail: { value: null as THREE.Texture | null },
         uHasDetail: { value: 0 },
         uDetailSize: { value: 12 },
-        // pits where a lost player's mat collapsed (Collapse): the floor isn't drawn there, the pit is
+        // pits the floor isn't drawn in (the hideout's open shafts: Platforms)
         uHoles: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
         uHoleCount: { value: 0 },
         // each mat's defeat in the Blender arenas and the shoals (0..1): withered, burnt away, under the tide
         uMatLost: { value: [0, 0, 0, 0] },
+        // the ritual circle: the fire opening under a lost player's mat (x, z, radius, how hot; demon.ts)
+        uRift: { value: [new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4(), new THREE.Vector4()] },
         // the environments' life (envLife.ts): its places on the ground, the shoals' rocks and fish
         uSpots: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) },
         uSpotCount: { value: 0 },
@@ -1016,10 +1002,9 @@ export class Stage {
           gl_Position = projectionMatrix * viewMatrix * w;
         }`,
       // the environment's floor (scene/environments.ts); setEnvironment swaps it
-      fragmentShader: floorFragment('ritual', FLOOR_RING_V),
+      fragmentShader: floorFragment('ritual'),
 
     });
-    this.useFloorTexture('/table-floor.jpg');
     const table = this.table = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), this.tableMaterial);
     table.rotation.x = -Math.PI / 2;
     table.position.y = -0.02;
@@ -1033,52 +1018,33 @@ export class Stage {
     this.scene.add(catcher);
   }
 
-  /** Slow drifting embers for atmosphere. */
   /**
-   * Embers: sparks rising off the arena floor, drifting on a light breeze, flickering and cooling from
-   * white-gold to deep red before they die. They spawn where the floor painting had its (now removed)
-   * painted embers: mostly the outer stone and rune ring, clusters by the two torches, few over the
-   * battlefields. Spawn points live in the painting's own coordinates and go through the same mapping as
-   * the floor (uFloorRect), so they stay put on the painting whatever the table layout.
+   * The ritual circle's sparks: specks of gold rising off the ground and drifting on a light breeze, flickering and cooling to
+   * amber before they go, one in five of them violet. Most over the open ground, few over the medallion. They spawn in the
+   * floor's own units (x, z from the table's circle at its usual radius), so they keep to it whatever the table's layout.
    */
   private buildMotes(): void {
-    const count = 900;
-    const uv = new Float32Array(count * 2);
+    const count = 600;
+    const at = new Float32Array(count * 2);
     const seed = new Float32Array(count);
     const kind = new Float32Array(count);
-    // the painting's torches (u, v from the bottom) and its ritual ring centre
-    const torches = [[0.085, 0.975], [0.89, 0.985]];
-    const ringU = 0.5025;
     for (let i = 0; i < count; i++) {
-      let u = 0;
-      let v = 0;
-      const r = Math.random();
-      if (r < 0.14) {
-        // by a torch
-        const t = torches[i % 2];
-        u = t[0] + (Math.random() - 0.5) * 0.06;
-        v = t[1] - Math.random() * 0.1;
-      } else {
-        // anywhere on the floor, kept mostly to the outer stone: rejection-sample against distance from the ring
-        for (let tries = 0; tries < 12; tries++) {
-          u = Math.random();
-          v = Math.random();
-          const dx = (u - ringU) * FLOOR_ASPECT;
-          const dy = v - FLOOR_RING_V;
-          const d = Math.sqrt(dx * dx + dy * dy);
-          if (Math.random() < Math.min(1, Math.max(0.08, (d - 0.42) * 2.2))) break;
-        }
+      let x = 0, z = 0;
+      for (let tries = 0; tries < 12; tries++) {
+        x = (Math.random() - 0.5) * 84;
+        z = (Math.random() - 0.5) * 52;
+        if (Math.random() < Math.min(1, Math.max(0.1, (Math.hypot(x, z) - 10) / 12))) break;
       }
-      uv[i * 2] = u;
-      uv[i * 2 + 1] = v;
+      at[i * 2] = x;
+      at[i * 2 + 1] = z;
       seed[i] = Math.random();
-      // 1 in 20 is a big soft out-of-focus ember
-      kind[i] = Math.random() < 0.05 ? 1 : 0;
+      // 1 in 25 is a big soft one, out of focus
+      kind[i] = Math.random() < 0.04 ? 1 : 0;
     }
     const geo = new THREE.BufferGeometry();
     // positions are computed in the shader; the attribute only sizes the draw
     geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
-    geo.setAttribute('spawn', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('spawn', new THREE.BufferAttribute(at, 2));
     geo.setAttribute('seed', new THREE.BufferAttribute(seed, 1));
     geo.setAttribute('kind', new THREE.BufferAttribute(kind, 1));
     const mat = new THREE.ShaderMaterial({
@@ -1087,11 +1053,11 @@ export class Stage {
       blending: THREE.AdditiveBlending,
       uniforms: {
         uTime: { value: 0 },
-        uFloorRect: this.tableMaterial.uniforms.uFloorRect,
+        uCircle: this.tableMaterial.uniforms.uCircle,
       },
       vertexShader: /* glsl */ `
         attribute vec2 spawn; attribute float seed; attribute float kind;
-        uniform float uTime; uniform vec4 uFloorRect;
+        uniform float uTime; uniform vec3 uCircle;
         varying float vAlpha; varying vec3 vColor; varying float vSoft;
         void main() {
           // each ember loops through a life of 3-7 s, starting at a different moment
@@ -1100,10 +1066,10 @@ export class Stage {
           float cycle = floor(uTime / life + seed);
           // a new spot each life, near its spawn point
           vec2 jitter = vec2(fract(sin(cycle * 12.9898 + seed * 78.233) * 43758.5453), fract(sin(cycle * 39.346 + seed * 11.135) * 24634.6345)) - 0.5;
-          vec2 uv = spawn + jitter * 0.03;
-          vec3 p = vec3(uFloorRect.x + (uv.x - 0.5) * uFloorRect.z, 0.05, uFloorRect.y + (${FLOOR_RING_V.toFixed(3)} - uv.y) * uFloorRect.w);
+          vec2 q = uCircle.xy + (spawn + jitter * 4.0) * uCircle.z / 9.0;
+          vec3 p = vec3(q.x, 0.05, q.y);
           // rise, speeding up a little; drift with the breeze and swirl more as it climbs
-          float rise = mix(1.6, 3.2, fract(seed * 3.7));
+          float rise = mix(0.7, 1.9, fract(seed * 3.7));
           p.y += age * life * rise * (0.8 + 0.4 * age);
           float t = uTime * mix(0.6, 1.4, fract(seed * 5.1)) + seed * 40.0;
           p.x += age * 2.4 + sin(t * 1.3) * (0.4 + 1.6 * age) + sin(t * 3.1 + seed) * 0.25;
@@ -1114,6 +1080,8 @@ export class Stage {
           // cools from white-gold to orange to ember red
           vColor = mix(vec3(1.0, 0.68, 0.28), vec3(1.0, 0.38, 0.08), smoothstep(0.0, 0.45, age));
           vColor = mix(vColor, vec3(0.65, 0.1, 0.04), smoothstep(0.45, 1.0, age));
+          // (and some of them the magic's)
+          vColor = mix(vColor, vec3(0.5, 0.22, 1.0), step(0.8, fract(seed * 23.7)));
           vSoft = kind;
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           // sized for a camera 40-90 units away: sparks a few pixels across, soft embers much larger
@@ -1125,9 +1093,9 @@ export class Stage {
         varying float vAlpha; varying vec3 vColor; varying float vSoft;
         void main() {
           float d = length(gl_PointCoord - 0.5);
-          // sparks: a warm core in an orange halo; out-of-focus ones: a faint deep-orange disc
+          // sparks: a warm core in a halo; out-of-focus ones: a faint disc
           if (vSoft > 0.5) {
-            gl_FragColor = vec4(vec3(1.0, 0.42, 0.12) * 1.1, smoothstep(0.5, 0.3, d) * 0.11 * vAlpha);
+            gl_FragColor = vec4(vColor, smoothstep(0.5, 0.3, d) * 0.08 * vAlpha);
             return;
           }
           float halo = pow(smoothstep(0.5, 0.0, d), 2.2) * 0.75;
