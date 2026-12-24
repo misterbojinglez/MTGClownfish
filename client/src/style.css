@@ -2827,10 +2827,7 @@ body:has(.menu-exit) .status {
   width: 132px;
   aspect-ratio: 63 / 88;
   border-radius: 8px;
-  border: 2px solid rgba(214, 178, 94, 0.4);
-  background:
-    radial-gradient(circle at 50% 50%, rgba(214, 178, 94, 0.25) 0 18%, transparent 19%),
-    linear-gradient(160deg, #2a2340, #120f1b);
+  background: #5a3418 url('/card-back.webp') center / cover;
 }
 
 .pile-empty {
@@ -2888,15 +2885,14 @@ body:has(.menu-exit) .status {
 }
 
 .lane {
-  /* wide enough for every card in one row, so nothing shifts as they move across */
+  /* wide enough for every card in one row, so nothing shifts as they move across (and for a scrollbar) */
   flex: 0 1 auto;
-  width: calc(min(var(--n, 1), 3) * 142px + 34px);
+  width: calc(min(var(--n, 1), 3) * 142px + 46px);
   min-width: 250px;
-  min-height: 300px;
 }
 
 .lanes.many .lane {
-  width: calc(min(var(--n, 1), 5) * 106px + 34px);
+  width: calc(min(var(--n, 1), 5) * 106px + 46px);
 }
 
 .lanes.many .pile-cards .thumb {
@@ -3639,6 +3635,41 @@ body.in-game .talk.show {
   overflow-y: auto;
 }
 
+/* what's asked and what's asking can run long: past a share of the window they scroll too, so the answers keep their room */
+.modal-title {
+  max-height: 30vh;
+  overflow-y: auto;
+}
+
+.modal-panel .source-header {
+  max-height: 24vh;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.modal-panel .modal-sub {
+  max-height: 14vh;
+  overflow-y: auto;
+}
+
+/* the prompt beside the table, likewise */
+.prompt-text,
+.prompt-source .source-header {
+  max-height: 26vh;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+
+/* the card a question is about gives way in a short window */
+.modal-panel > .thumb {
+  width: min(168px, max(84px, 28vh - 84px));
+}
+
+/* in a window too small even so, the whole dialog scrolls rather than cut anything off */
+.modal-panel {
+  overflow-y: auto;
+}
+
 /* each pile's button stays with it, whatever the window's height: its cards scroll */
 .modal-panel > .piles {
   overflow: hidden;
@@ -3649,9 +3680,15 @@ body.in-game .talk.show {
   min-height: 0;
 }
 
-.piles > .pile-option > .pile-cards {
+/* every framed pile or place is as tall as its dialog has room for, and its cards scroll inside the frame */
+.pile-option > .pile-cards {
   min-height: 0;
   overflow-y: auto;
+  align-self: stretch;
+}
+
+.lanes > .lane {
+  min-height: min(300px, 32vh);
 }
 
 .pile-pick,
@@ -3705,10 +3742,6 @@ body.in-game .talk.show {
 
   .modal-panel > .source-header {
     padding-block: 6px;
-  }
-
-  .lane {
-    min-height: 200px;
   }
 }
 

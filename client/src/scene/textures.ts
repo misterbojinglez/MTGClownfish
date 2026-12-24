@@ -334,48 +334,36 @@ const W = 488;
 const H = 680;
 
 let backTexture: THREE.Texture | null = null;
+/** fetched as the app starts, so it's there before the first card is dealt */
+const backImage = new Image();
+backImage.src = '/card-back.webp';
 
-/** An original card back: deep blue-violet field, gilded oval, five-pip ring. */
+/**
+ * The card back: brown leather and gilt, the clownfish helmed and scarred before a sword and a d20 (drawn by
+ * client/art/card-back.py). Plain leather until the picture is in, which it nearly always is before a game starts.
+ */
 export function cardBackTexture(): THREE.Texture {
   if (backTexture) return backTexture;
   const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
+  c.width = W * 2;
+  c.height = H * 2;
   const g = c.getContext('2d')!;
-  roundRect(g, 0, 0, W, H, 26);
-  g.fillStyle = '#16120e';
-  g.fill();
-  const field = g.createRadialGradient(W / 2, H / 2, 40, W / 2, H / 2, H * 0.7);
-  field.addColorStop(0, '#3b2f6b');
-  field.addColorStop(0.55, '#1d1838');
-  field.addColorStop(1, '#0b0a14');
-  roundRect(g, 18, 18, W - 36, H - 36, 18);
-  g.fillStyle = field;
-  g.fill();
-  g.strokeStyle = '#b8924a';
-  g.lineWidth = 6;
-  g.beginPath();
-  g.ellipse(W / 2, H / 2, W * 0.33, H * 0.36, 0, 0, Math.PI * 2);
-  g.stroke();
-  g.lineWidth = 2;
-  g.beginPath();
-  g.ellipse(W / 2, H / 2, W * 0.29, H * 0.32, 0, 0, Math.PI * 2);
-  g.stroke();
-  const pips = ['#f3ecd2', '#4a8fd6', '#2b2430', '#d6513a', '#3e9b5a'];
-  pips.forEach((col, i) => {
-    const a = -Math.PI / 2 + (i * Math.PI * 2) / 5;
-    g.beginPath();
-    g.arc(W / 2 + Math.cos(a) * 70, H / 2 + Math.sin(a) * 70, 22, 0, Math.PI * 2);
-    g.fillStyle = col;
-    g.fill();
-    g.strokeStyle = '#b8924a';
-    g.lineWidth = 3;
-    g.stroke();
-  });
-  backTexture = new THREE.CanvasTexture(c);
-  backTexture.colorSpace = THREE.SRGBColorSpace;
-  backTexture.anisotropy = 8;
-  return backTexture;
+  g.fillStyle = '#5a3418';
+  g.fillRect(0, 0, c.width, c.height);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  const draw = () => {
+    // the arenas' light reddens and deepens it: this keeps the leather brown on the table
+    g.filter = 'hue-rotate(8deg) saturate(0.85) brightness(1.25)';
+    g.drawImage(backImage, 0, 0, c.width, c.height);
+    g.filter = 'none';
+    tex.needsUpdate = true;
+  };
+  if (backImage.complete && backImage.naturalWidth) draw();
+  else backImage.addEventListener('load', draw, { once: true });
+  backTexture = tex;
+  return tex;
 }
 
 const COLOR_FRAMES: Record<string, [string, string]> = {
