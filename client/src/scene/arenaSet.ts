@@ -101,7 +101,7 @@ export interface ArenaConfig {
  * An open sky at noon, for metal to reflect: blue overhead, paler and warmer toward the horizon, the sunlit ground
  * below, and the sun high in it, a little from the far left. Pre-filtered once (PMREM) for every roughness.
  */
-function noonSky(renderer: THREE.WebGLRenderer): THREE.Texture {
+export function noonSky(renderer: THREE.WebGLRenderer): THREE.Texture {
   const scene = new THREE.Scene();
   const sun = new THREE.Vector3(-0.25, 1.0, -0.18).normalize();
   const dome = new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), new THREE.ShaderMaterial({

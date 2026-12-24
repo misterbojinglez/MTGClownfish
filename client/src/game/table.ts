@@ -21,6 +21,7 @@ import { onSettings, settings } from '../settings';
 import { sfx } from '../audio';
 import type { Stage } from '../scene/stage';
 import type { Falling } from '../scene/platforms';
+import { Legion, LegionModel, type Victim } from '../scene/legion';
 import { cardBackTexture } from '../scene/textures';
 import { SLEEVE_FOR_FINISH, sleeveMaterial } from '../rebuilt/sleeve.js';
 import { blingOwner } from '../rebuilt/snapshot';
@@ -140,6 +141,10 @@ export class Table {
   private readonly collapse: Collapse;
   /** the enclave's defeat: vines dragging the lost board under */
   private readonly vines: VineDefeat;
+  /** the fortress's: legionnaires spearing the lost board before it burns */
+  private readonly legionModel: LegionModel;
+  /** a squad for each player losing at once */
+  private readonly legions: Legion[] = [];
   /** players whose mats have collapsed (they lost): nothing of theirs is drawn on the table any more */
   private readonly sunk = new Set<number>();
   /** cards sinking (or sunk) into a collapsed mat, each resolving when it has gone */
@@ -221,6 +226,7 @@ export class Table {
     });
     this.monarchDust = new MonarchDust(stage);
     this.blood = new Blood(stage);
+    this.legionModel = new LegionModel(stage, () => this.legions.push(new Legion(stage, this.blood, this.legionModel)));
     warmDissolves(stage.scene);
     stage.onTick((dt) => {
       tickStatus(dt);
@@ -244,6 +250,7 @@ export class Table {
     this.spotlit.clear();
     this.collapse.clear();
     this.vines.clear();
+    for (const l of this.legions) l.clear();
     this.stage.clearMatLost();
     sfx.stopTorrent();
     this.commandAura.clear();
@@ -1198,6 +1205,7 @@ export class Table {
   private playerLost(pid: number, state: GameState): Promise<void> {
     if (this.stage.environment() === 'selesnya') return this.overgrown(pid, state);
     if (this.stage.environment() === 'dimir') return this.trapdoor(pid, state);
+    if (this.stage.environment() === 'boros' && this.legionModel.ready) return this.speared(pid, state);
     const done = this.lostMat(pid, state, true);
     for (const obj of this.cards.values()) {
       const s = obj.state;
@@ -1310,6 +1318,65 @@ export class Table {
       setTimeout(() => void this.lostMat(pid, state, true).then(resolve), 2400 + (landing ? LANDING_MS : 0));
     });
     const done = Promise.all([gone, ...faded, regrown]).then(() => undefined);
+    this.collapsing.add(done);
+    void done.finally(() => this.collapsing.delete(done));
+    return done;
+  }
+
+  /**
+   * A player lost in the fortress: legionnaires run in and spear everything of theirs on their ring, which bleeds out
+   * where it lies (Legion); then they withdraw, and the ring and all that's on it burns.
+   */
+  private speared(pid: number, state: GameState): Promise<void> {
+    const mat = this.matOf(pid, state);
+    if (!mat) return Promise.resolve();
+    const struck: { obj: CardObject; settle: () => void }[] = [];
+    const victims: Victim[] = [];
+    const faded: Promise<void>[] = [];
+    for (const obj of this.cards.values()) {
+      const s = obj.state;
+      if ((s.owner !== pid && s.controller !== pid) || obj.root.parent !== this.stage.scene || this.buried.has(obj.id)) continue;
+      const p = obj.root.position;
+      const aloft = this.flying.has(obj.id) || p.y > LOST_RESTING_Y;
+      // caught in the air, or on someone else's side: gone where it is
+      if (aloft || p.x < mat.x - 1 || p.x > mat.z + 1 || p.z < mat.y - 1 || p.z > mat.w + 1) {
+        const fade = this.fadeAway(obj, 0.2 + Math.random() * 0.8);
+        this.buried.set(obj.id, fade);
+        faded.push(fade);
+        continue;
+      }
+      obj.grounded = true;
+      this.buried.set(obj.id, new Promise((settle) => struck.push({ obj, settle })));
+      victims.push({
+        obj: obj.root, body: obj.body, top: 0.05, half: new THREE.Vector2(CARD_W / 2, CARD_H / 2).multiplyScalar(obj.root.scale.x),
+        worth: s.zone !== 'Battlefield' ? 0 : s.power != null ? 3 : 1,
+        drain: (v) => obj.setDrained(v),
+      });
+    }
+    const lib = this.libraries.get(pid);
+    if (lib?.visible) {
+      const box = new THREE.Box3().setFromObject(lib);
+      victims.push({ obj: lib, top: box.max.y - lib.position.y, worth: 2, half: new THREE.Vector2((box.max.x - box.min.x) / 2, (box.max.z - box.min.z) / 2) });
+    }
+    // they come in from its outer side: the long one that's away from the table's middle
+    const mats = tableMats(state, this.localId);
+    const mean = (of: (m: THREE.Vector4) => number) => mats.reduce((sum, m) => sum + of(m), 0) / mats.length;
+    const dx = (mat.x + mat.z) / 2 - mean((m) => (m.x + m.z) / 2), dz = (mat.y + mat.w) / 2 - mean((m) => (m.y + m.w) / 2);
+    const out = mat.w - mat.y > mat.z - mat.x ? new THREE.Vector2(dx < 0 ? -1 : 1, 0) : new THREE.Vector2(0, dz < 0 ? -1 : 1);
+    let legion = this.legions.find((l) => l.idle);
+    if (!legion) this.legions.push(legion = new Legion(this.stage, this.blood, this.legionModel));
+    const squad = legion, game = this.games;
+    const burnt = squad.play(victims, mat, out).then(async (burn) => {
+      // a new game began
+      if (game !== this.games) return struck.forEach((c) => c.settle());
+      if (burn) squad.burn(4.5);
+      if (lib) gsap.to(lib.position, { y: lib.position.y - 3, duration: 1.3, delay: 1.6, ease: 'power2.in', onComplete: () => void (lib.visible = false) });
+      await Promise.all([
+        this.lostMat(pid, state, true),
+        ...struck.map(({ obj, settle }) => this.fadeAway(obj, 0.5 + Math.random() * 1.5).then(settle)),
+      ]);
+    });
+    const done = Promise.all([burnt, ...faded]).then(() => undefined);
     this.collapsing.add(done);
     void done.finally(() => this.collapsing.delete(done));
     return done;

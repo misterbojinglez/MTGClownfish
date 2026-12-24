@@ -14,6 +14,7 @@ meshes, runes, the camera) and `arenas/propkit.py`; the yards' dry grass and peb
 | `render.py` | `floor`, `light` (the lightmap), `gold` (where the floor's gold is, for the game's metal), `crop X Y SIZE`, `lookdev`, and `props` (every prop side by side) |
 | `lookdev.py` | the courtyard from the game's camera (duel, four players) and a wide view (the chooser's thumbnail) |
 | `props_blend.py`, `web.json` | the props for blender-to-web's export, and its contract |
+| `soldier.py`, `soldier_blend.py`, `soldier.json` | the legionnaire of a lost player's defeat, in the pieces that move (each with its joint at its origin), and their export's contract; `-- look` stands them together in `out/soldier_front.png` and `soldier_game.png` |
 
 ```sh
 B=/Applications/Blender.app/Contents/MacOS/Blender
@@ -28,6 +29,11 @@ cd ~/.claude/skills/blender-to-web/scripts
 $B -b <repo>/arenas/boros/out/props.blend --factory-startup -P build_web_glb.py -- <repo>/arenas/boros/web/web.json --tag props
 python3 finish.py <repo>/arenas/boros/web/web.json --source <repo>/arenas/boros/out/props.blend   # look at web_out/compare_*.jpg
 # web/web_out/props.glb -> client/public/arena/boros/props.glb
+# the legionnaire, the same way (from arenas/boros again)
+$B -b --factory-startup -P soldier_blend.py                 # out/soldier.blend
+mkdir -p web/soldier && cp soldier.json web/soldier/web.json
+# build_web_glb.py on out/soldier.blend with web/soldier/web.json --tag soldier, then finish.py
+# web/soldier/web_out/soldier.glb -> client/public/arena/boros/soldier.glb
 ```
 
 The game side: the `BOROS` config in `client/src/scene/arenaSet.ts` (placements, which `lookdev.py` mirrors; the
@@ -37,6 +43,10 @@ the floor and the cards on it, `BOROS.clouds`: the Meadow's clouds, brought back
 `SUN_FROM` is in this arena too (`Stage.setEnvironment`), so the props' shadows agree with the floor's. If the sun moves
 in `fortress.py`, move that key light to match, and the sun's direction in the boros floor shader (the gold's highlight,
 the haze) and in `borosApertures`.
+
+A lost player's defeat is `client/src/scene/legion.ts`: the squad's charge, blows and withdrawal, worked out from the clock
+(no keyframes), the spears and the pools of blood; the fire after it is the floor shader's scorch. Its joint lengths mirror
+`soldier.py`'s `JOINTS`: change both together.
 
 Coordinates as the other arenas: Blender is Z-up, the game Y-up; game (x, y, z) is Blender (x, -z, y). The dais's
 centre is the table circle's, game (0, 0, -2.35). Anything of the fortress standing inside the floor render's area

@@ -937,6 +937,11 @@ export class CardObject {
     this.badge.visible = v === 0 && this.badge.visible;
   }
 
+  /** The blood gone out of it (0..1): its colours pale away, as a phased-out card's do. */
+  setDrained(v: number): void {
+    if (this.phase === 0) this.dissolve.uPhase.value = v;
+  }
+
   /** Flush the card red for a moment (it was just dealt damage). */
   hurt(): void {
     this.hurtT = 1;

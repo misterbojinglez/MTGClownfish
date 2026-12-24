@@ -842,6 +842,31 @@ class AudioEngine {
     this.noise(t, 0.14, 0.12 * o.level, { filter: 'lowpass', from: 2400, to: 400, pan, wet: 0.1 });
   }
 
+  /** The Legion charges: a war horn, two notes rising, over running feet, for as long as they run. */
+  charge(pan = 0, seconds = 1.5): void {
+    const t = this.begin('charge', 0.5);
+    if (t == null) return;
+    for (const [f, at, len] of [[174.6, 0, 0.5], [261.6, 0.42, 1.3]]) {
+      this.tone(f, t + at, len, 0.075, { type: 'sawtooth', attack: 0.07, vibrato: 0.012, pan, wet: 0.5 });
+      this.tone(f / 2, t + at, len, 0.07, { type: 'sawtooth', attack: 0.09, detune: 6, pan, wet: 0.5 });
+    }
+    for (let at = 0.15; at < seconds; at += 0.075 + Math.random() * 0.05) {
+      const near = 0.4 + 0.6 * (at / seconds);
+      this.noise(t + at, 0.07, 0.1 * near, { filter: 'lowpass', from: 420, to: 110, pan, wet: 0.15 });
+      if (Math.random() < 0.45) this.noise(t + at, 0.05, 0.022 * near, { filter: 'bandpass', from: 4200, q: 3, pan, wet: 0.25 });
+    }
+  }
+
+  /** A spear driven home: the rush of it, the thud, and the shaft's shiver. */
+  spear(pan = 0): void {
+    const t = this.begin('spear', 0.05);
+    if (t == null) return;
+    const k = 0.9 + Math.random() * 0.25;
+    this.noise(t, 0.1, 0.13, { filter: 'bandpass', from: 2600 * k, to: 700, q: 1.2, pan, wet: 0.15 });
+    this.tone(130 * k, t + 0.02, 0.16, 0.24, { glide: 52, pan, wet: 0.15 });
+    this.tone(1250 * k, t + 0.02, 0.22, 0.02, { type: 'triangle', glide: 1100 * k, pan, wet: 0.35 });
+  }
+
   /** A trapdoor opens: the recorded door. Until it's loaded, an iron clank, then the groan of its hinges as the leaves swing down. */
   trapdoor(pan = 0): void {
     const t = this.begin('trapdoor', 0.5);

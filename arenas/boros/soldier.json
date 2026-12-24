@@ -1,0 +1,67 @@
+{
+ "what": "The contract between the legionnaire's pieces (soldier.py, soldier_blend.py) and the game (client/src/scene/legion.ts), for blender-to-web's build_web_glb.py and finish.py. Units are game units (a card is 2.5 wide), not metres.",
+ "model": {
+  "file": "boros-soldier.glb",
+  "root": "BOROS_SOLDIER",
+  "sections": {
+   "Torso": {
+    "collection": "10_torso",
+    "triangles": 5200,
+    "atlas_px": 1024
+   },
+   "Cape": {
+    "collection": "20_cape",
+    "triangles": 1300,
+    "atlas_px": 512
+   },
+   "UpperArm": {
+    "collection": "30_upperarm",
+    "triangles": 500,
+    "atlas_px": 256
+   },
+   "ForeArm": {
+    "collection": "40_forearm",
+    "triangles": 700,
+    "atlas_px": 256
+   },
+   "Thigh": {
+    "collection": "50_thigh",
+    "triangles": 400,
+    "atlas_px": 256
+   },
+   "Shin": {
+    "collection": "60_shin",
+    "triangles": 800,
+    "atlas_px": 256
+   },
+   "Shield": {
+    "collection": "70_shield",
+    "triangles": 1900,
+    "atlas_px": 512
+   },
+   "Spear": {
+    "collection": "80_spear",
+    "triangles": 700,
+    "atlas_px": 256
+   }
+  },
+  "emissive": {},
+  "drop_objects": [],
+  "drop_materials": [],
+  "priority": {
+   "keep": [
+    "Torso",
+    "Shield"
+   ],
+   "give": []
+  },
+  "loose_max": 0.01,
+  "cull": "section",
+  "ao_distance": 0.6,
+  "normals": true
+ },
+ "page": {
+  "what": "Not a page: the game moves the pieces itself (legion.ts).",
+  "sections": []
+ }
+}
