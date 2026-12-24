@@ -1,7 +1,7 @@
 // The battlefield's environments: what the table floor is, how the players' mats (their card zones) are set apart
 // on it, and what moves on it while nothing else does.
 //   ritual: the ritual circle, built and lit in Blender (arenas/ritual): a night clearing of dark swept earth, a carved medallion
-//           of silver and violet glass at its heart, its seal alight; mats are bounded by winding hedges of golden moss;
+//           of silver and violet glass at its heart, its seal alight; play areas are marked out by votive candles;
 //           great candles under glass, gnarled trees, stumps and violet wisps round them (arenaSet.ts); gold sparks
 //           rising (Stage).
 //   selesnya: the Selesnya enclave, built and lit in Blender (arenas/selesnya): a flagstone plaza in a mossy forest
@@ -235,8 +235,8 @@ const PRELUDE = /* glsl */ `
  * The ritual circle: dark swept earth round a carved medallion, at night. Blender gives its colours evenly lit and its relief
  * (which way each point leans, how high it stands, and the moon falling through bare branches onto it); every other light
  * is worked out here for each point, off the relief itself: the seal and the gems, low over the stone so its carving
- * rakes; the candles, their light stopped by whatever stands up between; the glow of the hedge (hedge.ts). Two sets of maps: the
- * whole floor, and the medallion close up. Each play area is marked by a line of gold dust.
+ * rakes; the candles, their light stopped by whatever stands up between; the votive candles round the play areas (votives.ts). Two sets of maps: the
+ * whole floor, and the medallion close up.
  * uRift[i] (x, z, radius, how hot) is the fire opening under a lost player's mat (demon.ts); uMatLost[i] the fire running out from it over
  * the mat, which leaves charred ground under drifts of pale ash.
  */
@@ -247,7 +247,7 @@ const RITUAL_MAIN = /* glsl */ `
   uniform sampler2D uDais; uniform float uHasDais;
   uniform sampler2D uDaisRelief; uniform float uHasDaisRelief;
   uniform sampler2D uDaisGlow; uniform float uHasDaisGlow;
-  uniform sampler2D uHedge; uniform vec4 uHedgeAt;
+  uniform sampler2D uVotive; uniform vec4 uVotiveAt; uniform float uVotiveAge; uniform float uVotiveOut;
   uniform vec4 uRift[4];
   ${BURN_GLSL}
   const vec3 VIOLET = vec3(0.36, 0.1, 1.0);
@@ -414,31 +414,16 @@ const RITUAL_MAIN = /* glsl */ `
       vec3 on = wisp ? VIOLET * 9.0 : CANDLE * 34.0;
       col += (albedo * dull * lay(l, 0.1) + gleam(l, F0)) * on * fl * sh / (q + (wisp ? 1.2 : 3.0)) * smoothstep(19.0, 9.0, far);
     }
-    // the hedge: its shade close under it, and its gold on the earth beside it
-    vec2 hu = (p - uHedgeAt.xy) / max(uHedgeAt.zw, vec2(1.0));
-    vec2 hg = texture2D(uHedge, hu).rg;
-    if (hg.x < 7.5 && uHedgeAt.z > 1.0) {
-      vec2 e = vec2(1.0 / 232.0, 1.0 / 208.0);
-      vec2 g = vec2(texture2D(uHedge, hu + vec2(e.x, 0.0)).r - texture2D(uHedge, hu - vec2(e.x, 0.0)).r, texture2D(uHedge, hu + vec2(0.0, e.y)).r - texture2D(uHedge, hu - vec2(0.0, e.y)).r);
-      vec3 l = normalize(vec3(-normalize(g + 1e-5) * max(hg.x, 0.05), 0.55).xzy);
-      float alight = 0.35 + 0.65 * smoothstep(0.4, 0.72, noise(p * 0.42 + vec2(t * 0.06, 0.0)));
-      float stand = smoothstep(0.05, 0.4, hg.y);
-      col *= 1.0 - 0.72 * smoothstep(1.0, 0.25, hg.x) * stand;
-      col += (albedo * dull * lay(l, 0.2) + gleam(l, F0) * 0.6) * vec3(1.0, 0.46, 0.09) * 2.3 * alight * stand * exp(-hg.x * 0.62) * smoothstep(0.2, 0.9, hg.x) * (1.0 - ashen);
+    // the votive candles round the play areas: all their light, and which way it comes
+    if (uVotiveAt.z > 1.0) {
+      vec4 vo = texture2D(uVotive, clamp((p - uVotiveAt.xy) / uVotiveAt.zw, 0.0, 1.0));
+      if (vo.x > 0.002) {
+        vec3 l = vec3(vo.y, 0.0, vo.z) / vo.x;
+        l = normalize(vec3(l.x, sqrt(max(1.0 - dot(l, l), 0.08)), l.z));
+        float lit = smoothstep(0.4, 1.3, uVotiveAge - abs(p.x) / 9.0) * (1.0 - smoothstep(0.0, 0.4, uVotiveOut)) * (0.8 + 0.4 * noise(p * 0.6 + vec2(t * 1.9, -t * 1.3)));
+        col += (albedo * dull * lay(l, 0.12) + gleam(l, F0) * 0.8) * CANDLE * vo.x * 3.4 * lit * (1.0 - ashen);
+      }
     }
-    // each play area marked by a line of gold dust, poured by hand
-    if (abs(sBest) < 0.8) {
-      float line = abs(sBest - (noise(p * 0.6 + fi * 9.0) - 0.5) * 0.24);
-      float w = 0.045 + 0.05 * noise(p * 1.9 + 4.0);
-      float grain = hash(floor(p * 21.0)) * 0.6 + noise(p * 13.0) * 0.6;
-      float dust = smoothstep(w, w * 0.4, line) * (0.45 + 0.8 * grain) + step(0.93, hash(floor(p * 16.0) + 3.0)) * smoothstep(0.42, 0.05, line) * 0.7;
-      vec2 mq = p - (uMats[owner].xy + uMats[owner].zw) * 0.5, mh = (uMats[owner].zw - uMats[owner].xy) * 0.5;
-      vec3 hue = mix(vec3(1.0, 0.55, 0.14), identity(owner, fract(perimeter(mq, mh)), vec3(1.0, 0.55, 0.14)), 0.45);
-      float run = 0.55 + 0.45 * sin(perimeter(mq, mh) * 50.0 - t * 0.5);
-      col += hue * dust * (0.16 + 0.3 * run) * (1.0 - ashen);
-      col += albedo * hue * exp(-line * 5.0) * 0.8 * (1.0 - ashen);
-    }
-
     // the panes and gems: deep glass with light moving in it
     if (glass > 0.001) {
       float swirl = noise(c * 1.4 + vec2(t * 0.25, -t * 0.2)) * 0.65 + noise(c * 3.1 - vec2(t * 0.2, t * 0.13)) * 0.35;

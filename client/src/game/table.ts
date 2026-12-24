@@ -14,7 +14,8 @@ import { GhostSkulls } from '../scene/ghostSkull';
 import { Frame, Magic, type Hue } from '../scene/magic';
 import { ManaFlow, type ManaTarget } from '../scene/manaFlow';
 import { SPOT_POS, SPOT_SCALE, Spotlight } from '../scene/spotlight';
-import { Demons, type Offering } from '../scene/demon';
+import { Cultists } from '../scene/cultists';
+import { BEATEN, COMES, Demons, type Offering } from '../scene/demon';
 import { VineDefeat, type VineTarget } from '../scene/vines';
 import { envInfo } from '../scene/environments';
 import { onSettings, settings } from '../settings';
@@ -139,6 +140,7 @@ export class Table {
   private readonly manaFlow: ManaFlow;
   private readonly spotlight: Spotlight;
   private readonly demons: Demons;
+  private readonly cultists: Cultists;
   /** the enclave's defeat: vines dragging the lost board under */
   private readonly vines: VineDefeat;
   /** the fortress's: legionnaires spearing the lost board before it burns */
@@ -210,6 +212,7 @@ export class Table {
     this.magic = new Magic(stage);
     this.manaFlow = new ManaFlow(stage, this.magic, () => this.timeScale);
     this.demons = new Demons(stage, this.magic);
+    this.cultists = new Cultists(stage);
     this.vines = new VineDefeat(stage);
     this.arrows = new Arrows(stage);
     this.aimArrows = new Arrows(stage);
@@ -249,6 +252,7 @@ export class Table {
     this.stackDocked = false;
     this.spotlit.clear();
     this.demons.clear();
+    this.cultists.clear();
     this.vines.clear();
     for (const l of this.legions) l.clear();
     this.stage.clearMatLost();
@@ -537,6 +541,7 @@ export class Table {
 
     tasks.push(this.playEvents(msg.events, snapshots).finally(releaseDeaths));
     if (prev) this.resolutions(prev, state, msg.events, snapshots);
+    this.cultists.singing = !state.gameOver;
     this.refreshHighlights();
     this.refreshArrows();
     this.refreshSpeedMarks(state);
@@ -601,6 +606,7 @@ export class Table {
       if (env === 'selesnya') return [this.vines.lowerGrave(fromMats[i], seconds * 0.7)];
       return [];
     });
+    this.cultists.dismiss();
     // nothing on the table mid-tween: from here every frame puts each card where its seat has got to
     for (const obj of this.cards.values()) {
       if (obj.root.parent !== this.stage.scene || this.flying.has(obj.id)) continue;
@@ -1273,6 +1279,7 @@ export class Table {
     }
     const mid = new THREE.Vector3((mat.x + mat.z) / 2, 0, (mat.y + mat.w) / 2);
     const game = this.games;
+    this.cultists.exult(COMES, BEATEN, mid);
     const played = this.demons.play(i, mat, offerings, this.panOf(mid)).then((whole) => {
       // (cut short by a change of arena: their mat is lost there all the same)
       if (!whole && this.games === game) void this.stage.setMatLost(i, 0);

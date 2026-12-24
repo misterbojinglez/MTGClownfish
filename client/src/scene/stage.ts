@@ -18,7 +18,7 @@ export const CAMERA_FOV = 34;
 const CAMERA_POS = new THREE.Vector3(0, 47.5, 18);
 const CAMERA_TARGET = new THREE.Vector3(0, 0, 0.71);
 const DESIGN_ASPECT = 16 / 9;
-/** Each colour of Magic as light (linear RGB): the blossoms in a mat's hedge in the ritual circle. */
+/** Each colour of Magic as light (linear RGB), for the ground shaders' identity() (environments.ts). */
 const MANA_LIGHT: Record<string, [number, number, number]> = {
   W: [1.0, 0.76, 0.36],
   U: [0.08, 0.36, 1.0],
@@ -49,7 +49,7 @@ export const HOME_VIEW: CameraView = {
 
 /**
  * The ritual circle's: lower, looking across the clearing instead of down on it, so the medallion lies as an ellipse, the
- * hedge and the trees stand up, and the demon is seen rising rather than from above.
+ * candles and the trees stand up, and the demon is seen rising rather than from above.
  */
 const LOW_VIEW: CameraView = { target: new THREE.Vector3(0, 0, 0.35), yaw: 0, dist: 52.5, pitch: 1.0 };
 
@@ -398,7 +398,7 @@ export class Stage {
   }
 
   /**
-   * Each mat's commander's colour identity, for the blossoms in its hedge in the ritual circle (WUBRG letters, tableMats order):
+   * Each mat's commander's colour identity, for the ground shaders' identity() (WUBRG letters, tableMats order):
    * one colour flows alone, several drift around the mat as a gradient. No identity keeps molten orange.
    */
   setMatColors(identities: (string | undefined)[]): void {
@@ -991,11 +991,11 @@ export class Stage {
         uCanopy: { value: null as THREE.Texture | null },
         uHasCanopy: { value: 0 },
         // the sigil engraved round the eye there (CARVE_GLSL)
-        // the ritual circle's medallion close up, and the ground's distance from its hedge (hedge.ts) over uHedgeAt (x, z, width, depth)
+        // the ritual circle's medallion close up, and its votive candles' light (votives.ts) over uVotiveAt (x, z, width, depth): seconds since they were lit, and how far gone out
         uDais: { value: null as THREE.Texture | null }, uHasDais: { value: 0 },
         uDaisRelief: { value: null as THREE.Texture | null }, uHasDaisRelief: { value: 0 },
         uDaisGlow: { value: null as THREE.Texture | null }, uHasDaisGlow: { value: 0 },
-        uHedge: { value: null as THREE.Texture | null }, uHedgeAt: { value: new THREE.Vector4() },
+        uVotive: { value: null as THREE.Texture | null }, uVotiveAt: { value: new THREE.Vector4(0, 0, 0, 0) }, uVotiveAge: { value: 0 }, uVotiveOut: { value: 0 },
         uCarve: { value: null as THREE.Texture | null },
         uHasCarve: { value: 0 },
         uMirror: { value: null as THREE.Texture | null },

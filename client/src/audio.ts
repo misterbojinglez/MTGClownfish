@@ -124,6 +124,8 @@ class AudioEngine {
   private noiseBuf!: AudioBuffer;
   private last = new Map<string, number>();
   private ambientOn = false;
+  /** the cultists' verse under way */
+  private chanting: GainNode | null = null;
   muted = DEFAULTS.muted;
   /** sound effects on/off (independent of music) */
   fx = DEFAULTS.fx;
@@ -935,6 +937,69 @@ class AudioEngine {
     const t = this.begin('souls', 0.3);
     if (t == null) return;
     [392, 466, 554, 698].forEach((f, i) => this.tone(f * (0.99 + Math.random() * 0.02), t + i * 0.24, 1.7, 0.016, { attack: 0.55, glide: f * 1.5, vibrato: 0.02, pan: pan + (i % 2 ? 0.3 : -0.3), wet: 0.85 }));
+  }
+
+  /**
+   * A verse of the cultists' chant: two low voices, a man each side of the seal, droning an old mode under their breath; `loud`: crying out
+   * as a demon comes. Returns how long until the next.
+   */
+  chant(loud = false): number {
+    const long = loud ? 7.4 : 11.5;
+    const t = this.begin('chant', 0.2);
+    if (t == null) return 2;
+    this.stopChant(0.3);
+    const ctx = this.ctx!;
+    const verse = ctx.createGain();
+    verse.gain.value = loud ? 0.13 : 0.05;
+    this.chanting = verse;
+    this.out(verse, 0, 0.9);
+    // (steps of the Phrygian mode above a low D, and how long each is held)
+    const tunes: [number, number][][] = [[[0, 2.1], [0, 0.8], [1, 1.2], [0, 1.9], [-2, 1.1], [0, 3.2]], [[0, 1.5], [3, 1.4], [1, 1.1], [0, 1.6], [1, 0.8], [0, 3.4]], [[0, 2.4], [-2, 1.2], [-4, 1.6], [-2, 1.0], [0, 3.6]]];
+    const tune: [number, number][] = loud ? [[0, 0.9], [5, 1.2], [7, 3.9]] : tunes[Math.floor(Math.random() * tunes.length)];
+    // each vowel's two formants: oh, oo, ah
+    const vowels = [[430, 820], [330, 700], [680, 1100]];
+    for (const [who, base, late] of [[-0.35, 73.4, 0], [0.35, 110, 0.13]] as const) {
+      const mouth = [0, 1].map(() => Object.assign(ctx.createBiquadFilter(), { type: 'bandpass' as const }));
+      const chest = Object.assign(ctx.createBiquadFilter(), { type: 'lowpass' as const });
+      chest.frequency.value = 260;
+      const breath = ctx.createGain(), pan = ctx.createStereoPanner();
+      pan.pan.value = who;
+      mouth.forEach((f, i) => { f.Q.value = 5 + i * 2; f.connect(breath); });
+      chest.connect(breath);
+      breath.connect(pan).connect(verse);
+      breath.gain.setValueAtTime(0.0001, t);
+      const voices = [-7, 6].map((cents) => {
+        const o = ctx.createOscillator();
+        o.type = 'sawtooth';
+        o.detune.value = cents + Math.random() * 4;
+        mouth.forEach((f) => o.connect(f));
+        o.connect(chest);
+        return o;
+      });
+      let at = t + late;
+      tune.forEach(([step, held], i) => {
+        const f = base * Math.pow(2, step / 12), v = loud ? vowels[2] : vowels[(i + (who > 0 ? 1 : 0)) % 3];
+        for (const o of voices) i ? o.frequency.setTargetAtTime(f, at, 0.07) : o.frequency.setValueAtTime(f, at);
+        mouth.forEach((m, j) => (i ? m.frequency.setTargetAtTime(v[j], at, 0.16) : m.frequency.setValueAtTime(v[j], at)));
+        // (each note leaned into, and let go a little)
+        breath.gain.setTargetAtTime(1, at, i ? 0.12 : 0.35);
+        breath.gain.setTargetAtTime(0.55, at + held * 0.6, held * 0.25);
+        at += held;
+      });
+      breath.gain.setTargetAtTime(0, at - 0.5, 0.3);
+      for (const o of voices) { o.start(t); o.stop(at + 1.5); }
+    }
+    return long;
+  }
+
+  /** The chant dies away. */
+  stopChant(seconds = 0.5): void {
+    const g = this.chanting;
+    this.chanting = null;
+    if (!g || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    g.gain.setTargetAtTime(0, now, seconds / 3);
+    window.setTimeout(() => g.disconnect(), seconds * 2000 + 500);
   }
 
   /** A bell a long way off, once: morning. */

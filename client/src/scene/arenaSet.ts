@@ -6,7 +6,7 @@ import { settings } from '../settings';
 import { Clouds, type CloudOptions } from './clouds';
 import { Mist, type MistOptions } from './mist';
 import { NOISE_GLSL } from './environments';
-import { Hedge, onHedge } from './hedge';
+import { Votives } from './votives';
 import { Mirror, MIRROR_LAYER } from './mirror';
 import { DIMIR_GROUND } from './environments';
 
@@ -85,8 +85,8 @@ export interface ArenaConfig {
   leafColors?: string[];
   /** mist lit by the floor's lightmap and its magic, ray-marched (mist.ts) */
   mist?: MistOptions;
-  /** a hedge of golden moss round the play areas (hedge.ts) */
-  hedge?: boolean;
+  /** votive candles round the play areas (votives.ts) */
+  votives?: boolean;
   /** still water that mirrors the props (mirror.ts) */
   mirror?: boolean;
   /** the magic in it burns unsteadily and now and then flares: its glowing materials, its lights, the floor (uBolt) */
@@ -449,8 +449,8 @@ export const RITUAL: ArenaConfig = {
   name: 'ritual',
   glb: '/arena/ritual/props.glb',
   kinds: ['Tree', 'Candle', 'Stump', 'Branch', 'Wisp'],
-  // a great candle at each corner, standing where the hedge runs, so it goes from one to the next; gnarled trees close
-  // out from the far corners and beyond each side, their roots reaching in under it; stumps, fallen branches and wisps
+  // a great candle past each corner (the small ones round the play areas are votives.ts); gnarled trees close
+  // out from the far corners and beyond each side, their roots reaching in; stumps, fallen branches and wisps
   // low down between
   placements(mats) {
     if (!mats.length) return [];
@@ -458,7 +458,7 @@ export const RITUAL: ArenaConfig = {
     const out: Placed[] = [];
     for (const [sx, x] of [[-1, b.minX], [1, b.maxX]] as const) {
       for (const [z, near] of [[b.minZ, false], [b.maxZ - 1, true]] as const) {
-        const at = onHedge(mats, x + sx, z);
+        const at = { x: x + sx * (near ? 4.6 : 3.4), z: near ? z + 1.4 : z - 2.2 };
         out.push({ kind: 'Candle', ...at, face: b.centre, light: { y: 4.2, pool: 4.4 } });
         if (near) continue;
         out.push({ kind: 'Tree', x: x + sx * 6.5, z: z - 5, face: b.centre });
@@ -477,7 +477,7 @@ export const RITUAL: ArenaConfig = {
     return out;
   },
   dress: dressClearing,
-  hedge: true,
+  votives: true,
   apertures: [],
   centreY: 2.35,
   propLight: { color: '#ff9a3c', intensity: 38, flicker: 0.5 },
@@ -506,7 +506,7 @@ export class ArenaSet {
   private clouds: Clouds | null = null;
   private mist: Mist | null = null;
   private mirror: Mirror | null = null;
-  private hedge: Hedge | null = null;
+  private votives: Votives | null = null;
   private readonly draw = () => {
     this.mirror?.render();
     if (!this.mist) return;
@@ -676,7 +676,7 @@ export class ArenaSet {
     if (!this.templates) return;
     for (const m of this.shadedMats) m.dispose();
     this.shadedMats.length = 0;
-    for (const c of [...this.group.children]) if (c !== this.clouds?.sheet && c !== this.mist?.group && c !== this.hedge?.group) this.group.remove(c);
+    for (const c of [...this.group.children]) if (c !== this.clouds?.sheet && c !== this.mist?.group && c !== this.votives?.group) this.group.remove(c);
     this.lights.length = 0;
     const spots: THREE.Vector4[] = [];
     // what lights the mist: the shards, and the arches' crowns
@@ -702,9 +702,9 @@ export class ArenaSet {
         spots.push(new THREE.Vector4(p.x, p.z, p.pool, 3));
       }
     }
-    if (this.cfg.hedge) {
-      if (!this.hedge) this.group.add((this.hedge = new Hedge(this.stage)).group);
-      this.hedge.grow(this.mats, this.lights.map((l) => ({ x: l.position.x, z: l.position.z, r: 1.25 })));
+    if (this.cfg.votives) {
+      if (!this.votives) this.group.add((this.votives = new Votives(this.stage)).group);
+      this.votives.grow(this.mats, this.lights.map((l) => ({ x: l.position.x, z: l.position.z, r: 2.4 })));
     }
     this.buildLight();
     if (this.mist) {

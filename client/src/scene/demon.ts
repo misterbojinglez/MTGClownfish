@@ -42,6 +42,10 @@ const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)');
 const OPEN = 0.25, RISE = 0.9, UP = 3.7, EYES = 3.25, UNFOLD = 3.7, COIL = 5.35, FIRE = 5.95, BURNT = 8.7, GAZE = 8.75, SNUFF = 9.95, DAWN = 10.15, WRAP = 10.95, SINK = 11.35, UNDER = 13.0, CLOSE = 12.6, END = 13.9;
 /** how long a card takes to burn away */
 const BURN = 0.95;
+/** (the beats above are as he was first timed; he plays them this much faster) */
+const RATE = 1.3;
+/** when he's seen to come and when he's beaten, in seconds from the start (the cultists: Table.damned) */
+export const COMES = (RISE + 0.5) / RATE, BEATEN = (DAWN + 0.4) / RATE;
 /** the pit's radius (his own units), and how far down he starts (his horns reach about 12 over his hips) */
 const HOLE = 3.1;
 const DEPTH = 14.5;
@@ -617,15 +621,19 @@ export class Demons {
     const rift = (u.uRift.value as THREE.Vector4[])[index], lost = u.uMatLost.value as number[];
     // which way is up the screen on the ground: he leans that way, less than the camera looks down, so he towers
     const view = this.stage.camera.getWorldDirection(new THREE.Vector3());
-    const tilt = THREE.MathUtils.clamp(Math.asin(-view.y) - 0.3, 0.2, 0.95);
+    let tilt = THREE.MathUtils.clamp(Math.asin(-view.y) - 0.3, 0.2, 0.95);
     const away = view.setY(0).normalize();
     const deep = Math.abs(away.x) * (mat.z - mat.x) + Math.abs(away.z) * (mat.w - mat.y);
     const at = new THREE.Vector3((mat.x + mat.z) / 2, 0, (mat.y + mat.w) / 2);
-    // (out toward the watcher, for his height; not so far where a hand of cards would hide him)
-    const near = at.clone().project(this.stage.camera).y < -0.2;
-    at.addScaledVector(away, -deep * (deep > 16 ? 0.16 : near ? 0.12 : 0.4));
-    const axis = away.clone().multiplyScalar(Math.sin(tilt)).setY(Math.cos(tilt));
-    const size = this.sizeAt(at, axis, away, deep > 16);
+    const axis = new THREE.Vector3();
+    let size = 0;
+    // (across the table there's little screen above him: he stands straighter there, so as not to have to be small)
+    for (const least = Math.max(0.1, tilt - 0.4); ; tilt -= 0.08) {
+      axis.copy(away).multiplyScalar(Math.sin(tilt)).setY(Math.cos(tilt));
+      const [s, whole] = this.sizeAt(at, axis, away, deep > 16);
+      size = s;
+      if (whole || tilt - 0.08 < least) break;
+    }
     const hole = HOLE * size;
     f.pivot.position.copy(at);
     f.pivot.rotation.set(-tilt, Math.atan2(-away.x, -away.z), 0);
@@ -647,7 +655,7 @@ export class Demons {
       // (what lies over the pit goes as it opens)
       from: Math.hypot(o.at.x - at.x, o.at.z - at.z) < hole * 1.15 ? OPEN + 0.35 + Math.random() * 0.4 : reached(o.at.x, o.at.z) + r(-0.05, 0.2),
     }));
-    for (const d of due) if (d.from > FIRE) this.ashes.add(d.o, from + d.from + BURN * 0.45);
+    for (const d of due) if (d.from > FIRE) this.ashes.add(d.o, from + (d.from + BURN * 0.45) / RATE);
     souls.set(due.map((d) => ({ at: d.o.at, when: Math.max(d.from, FIRE + 0.2) })), size);
 
     const beats: [number, () => void][] = [
@@ -656,7 +664,7 @@ export class Demons {
       [RISE, () => sfx.demonRise(pan)],
       [UNFOLD, () => sfx.demonWings(pan)],
       [FIRE - 0.15, () => { sfx.demonRoar(pan); this.shake(0.7); }],
-      [FIRE, () => { sfx.inferno(pan, BURNT - FIRE + 1); this.shake(0.4); }],
+      [FIRE, () => { sfx.inferno(pan, (BURNT - FIRE + 1) / RATE); this.shake(0.4); }],
       [FIRE + 1, () => sfx.souls(pan)],
       [SNUFF, () => sfx.sizzle(pan)],
       [DAWN, () => sfx.toll(pan)],
@@ -681,7 +689,7 @@ export class Demons {
       };
       const st = { t: 0 };
       f.tween = gsap.to(st, {
-        t: END, duration: END, ease: 'none',
+        t: END, duration: END / RATE, ease: 'none',
         onUpdate: () => {
           const t = st.t;
           while (beats.length && t >= beats[0][0]) beats.shift()![1]();
@@ -711,19 +719,19 @@ export class Demons {
   }
 
   /** How big he can be, standing at `at`: as big as the view allows, his horns within its top. */
-  private sizeAt(at: THREE.Vector3, axis: THREE.Vector3, away: THREE.Vector3, tall: boolean): number {
+  private sizeAt(at: THREE.Vector3, axis: THREE.Vector3, away: THREE.Vector3, tall: boolean): [number, boolean] {
     const cam = this.stage.camera;
     cam.updateMatrixWorld();
     const across = new THREE.Vector3(-away.z, 0, away.x);
     // (at the sides of a table of four, no bigger than leaves the seat beside it in view)
     const full = cam.position.distanceTo(at) * (tall ? 0.0145 : 0.026);
     let size = full;
-    for (; size > full * 0.6; size *= 0.96) {
-      const horns = at.clone().addScaledVector(axis, 12 * size).project(cam);
+    for (; size > full * 0.45; size *= 0.96) {
+      const horns = at.clone().addScaledVector(axis, 13 * size).project(cam);
       const wing = [-1, 1].map((s) => at.clone().addScaledVector(axis, 9 * size).addScaledVector(across, s * 13 * size).project(cam));
       if (horns.y < 0.98 && wing.every((p) => Math.abs(p.x) < 1.1)) break;
     }
-    return size;
+    return [size, size > full * 0.7];
   }
 
   /** His part: where he is, how he holds himself at t, and what burns round him. */
