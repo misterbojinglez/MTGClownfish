@@ -548,7 +548,7 @@ export class Hud {
     const blingChip = h('button', 'chip menu-settings menu-bling', 'Card Bling');
     // still being built: marked as a beta
     blingChip.append(h('span', 'beta-tag', 'Beta'));
-    blingChip.title = 'Printed cards, or 3D cards with a finish and a matching sleeve (beta)';
+    blingChip.title = 'Printed cards, or 3D cards with a finish, on their backs too (beta)';
     blingChip.onclick = () => this.openCardBling();
     const chips = h('div', 'menu-chips');
     chips.append(blingChip, settingsChip);
@@ -574,7 +574,7 @@ export class Hud {
 
   /**
    * Card Bling: the cards as Scryfall's printed images, or rebuilt in 3D from their data (frame, art with real depth
-   * popping out of it, words), with a finish; each finish has its own sleeve on the cards' backs.
+   * popping out of it, words), with a finish; the finish plays over the cards' backs too.
    */
   openCardBling(): void {
     if (document.querySelector('.modal.bling')) return;
@@ -631,7 +631,7 @@ export class Hud {
       ['card', 'Whole card'],
       ['frame', 'Frame only'],
     ]);
-    const aiSync = choiceRow('cardAi', 'AI players too', 'The computer’s cards wear the look you’ve chosen here, sleeves and all. More 3D cards on the table is more work for the graphics card, and new decks take longer to load. Friends’ cards stay printed.', [
+    const aiSync = choiceRow('cardAi', 'AI players too', 'The computer’s cards wear the look you’ve chosen here, backs and all. More 3D cards on the table is more work for the graphics card, and new decks take longer to load. Friends’ cards stay printed.', [
       ['off', 'Off'],
       ['on', 'On'],
     ]);
@@ -652,7 +652,7 @@ export class Hud {
       grid.append(b);
       return [v, b] as const;
     });
-    rows.append(grid, h('div', 'settings-hint bling-note', 'Each finish has its own sleeve on the cards’ backs. 3D cards work out their art’s depth while a game loads: the first time a deck is played that can take up to half a minute, after that a moment.'));
+    rows.append(grid, h('div', 'settings-hint bling-note', 'The finish shines on the cards’ backs too. 3D cards work out their art’s depth while a game loads: the first time a deck is played that can take up to half a minute, after that a moment.'));
     // the example card beside the choices
     const preview = blingPreview();
     const body = h('div', 'bling-body');

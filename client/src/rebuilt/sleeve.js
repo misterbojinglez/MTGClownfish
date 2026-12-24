@@ -1,18 +1,18 @@
-// Sleeves: the card's back, drawn entirely in a shader (no images), from the shader lab's card builder (sleeve.js
-// there), one to go with each finish (Card Bling), plus the plain dark back:
+// Sleeves: the back of a Card Bling card. It is the same card back as everyone's (scene/textures.ts cardBackTexture),
+// with the card's finish playing over it, each worked out in the shader (first made in the shader lab's card builder):
 //
-//   0 plain    the dark back the builder had
-//   1 ghost    pale blue smoke swirling on dark glass round a faint glow, a frosted rim
-//   2 molten   black-brown, gold flecks glinting as it turns, a molten glow welling up from one corner
-//   3 aurora   a night sky: curtains of aurora in stacked bands, twinkling stars
-//   4 diamond  a cut stone in copper: stepped facets sinking to a deep table, its corners cut, each facet catching
-//              the light by its own angle
+//   0 plain    the card back as it is
+//   1 ghost    pale blue smoke swirling over it, a frosted rim
+//   2 molten   gold flecks glinting as it turns, a molten glow welling up from one corner
+//   3 aurora   curtains of aurora in stacked bands, twinkling stars
+//   4 diamond  under cut glass: stepped facets round a clear middle, each catching the light by its own angle
 //   5 rainbow  a hologram: rainbow light sweeping across a fine grating as the card turns
-//   6 gold     polished gold: a bevelled rim and an engraved lozenge, brushed, mirroring a soft sky
+//   6 gold     gold leaf: the leather gilded, a bright sheen crossing its gilt as the card turns
 //
 // The view and light are in the sleeve's own space (common.js), so tilting the card is what moves them.
 
 import * as THREE from 'three';
+import { cardBackTexture } from '../scene/textures';
 import { CARD_FX_GLSL, CARD_VERT, cardUniforms } from './common.js';
 
 /** the sleeve for each Card Bling finish */
@@ -25,12 +25,12 @@ export function sleeveMaterial(shared, kind) {
     defines: { DISSOLVE: '' },
     uniforms: {
       ...cardUniforms(shared),
-      uKind: { value: kind }, uGlare: { value: 0.6 },
+      uKind: { value: kind }, uGlare: { value: 0.6 }, uBack: { value: cardBackTexture() },
       uCardMM: { value: new THREE.Vector2(63, 88) }, uCornerR: { value: 3 },
     },
     vertexShader: CARD_VERT,
     fragmentShader: /* glsl */ `
-      uniform int uKind; uniform float uTime, uGlare, uCornerR; uniform vec2 uCardMM;
+      uniform sampler2D uBack; uniform int uKind; uniform float uTime, uGlare, uCornerR; uniform vec2 uCardMM;
       varying vec2 vUv; varying vec3 vView, vLight;
       ${CARD_FX_GLSL}
       float s_hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -170,32 +170,19 @@ export function sleeveMaterial(shared, kind) {
         return c;
       }
 
-      // polished gold: the relief (a bevelled rim, a step inside it, an engraved lozenge) as metal
-      vec3 goldSleeve(vec2 p, vec2 hs, vec3 V, vec3 L, vec2 uv) {
-        vec2 a = abs(p);
-        vec2 inset = hs - a;
-        float d = min(inset.x, inset.y);
-        vec2 n2 = inset.x < inset.y ? vec2(sign(p.x), 0.0) : vec2(0.0, sign(p.y));
-        vec2 slope = vec2(0.0);
-        if (d < 1.4) slope = n2 * 0.7;                    // the rim rolling off to the edge
-        else if (d > 3.4 && d < 4.2) slope = -n2 * 0.6;   // the step down inside it
-        // the lozenge: an engraved groove
-        vec2 lq = a / vec2(15.0, 21.0);
-        float l = lq.x + lq.y;
-        float groove = smoothstep(0.035, 0.0, abs(l - 1.0));
-        slope += normalize(sign(p + 1e-5) / vec2(15.0, 21.0)) * sign(l - 1.0) * groove * 0.7;
-        vec3 N = normalize(vec3(slope, 1.0));
-        vec3 R = reflect(-V, N);
-        vec3 F0 = vec3(1.0, 0.76, 0.33);
-        float nv = max(dot(N, V), 0.0);
-        vec3 Fr = F0 + (1.0 - F0) * pow(1.0 - nv, 5.0);
-        vec3 sky = mix(vec3(0.22, 0.15, 0.08), vec3(1.0, 0.95, 0.85), smoothstep(-0.3, 0.9, R.y));
-        float brush = 0.88 + 0.2 * s_noise(vec2(p.x * 0.4, p.y * 9.0));
-        vec3 c = Fr * sky * brush * 0.85 + vec3(1.0, 0.92, 0.75) * pow(max(dot(reflect(-L, N), V), 0.0), 60.0) * 1.2;
-        // inside the lozenge a little darker, as if recessed
-        c *= l < 1.0 ? 0.82 : 1.0;
-        return c;
+      // gold leaf: the back gilded, its bright parts most, with a sheen crossing it as the card turns
+      vec3 goldLeaf(vec3 art, vec2 p, vec2 uv, vec3 V, vec3 L, float T) {
+        float lum = dot(art, vec3(0.3, 0.59, 0.11));
+        float brush = 0.85 + 0.3 * s_noise(vec2(p.x * 0.4, p.y * 9.0));
+        float sweep = dot(uv, vec2(0.75, 0.65)) - (0.72 + V.x * 1.4 + V.y * 1.1);
+        float band = exp(-sweep * sweep * 14.0);
+        vec3 leaf = vec3(1.0, 0.76, 0.33) * (0.12 + 0.95 * lum) * brush;
+        vec3 c = mix(art, leaf, 0.55) + vec3(1.0, 0.85, 0.5) * band * (0.06 + 0.22 * lum);
+        return c + vec3(1.0, 0.85, 0.5) * glitter(uv, V, vec3(0.0, 0.0, 1.0), L, T, 1.1, 0.25);
       }
+
+      // light laid over the back: it fills the dark leather and leaves the bright drawing clear
+      vec3 over(vec3 art, vec3 fx) { return art + clamp(fx, 0.0, 1.0) * (1.0 - clamp(art, 0.0, 1.0)); }
 
       float sdRound(vec2 p, vec2 hs, float r) { vec2 q = abs(p) - (hs - r); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r; }
 
@@ -205,24 +192,25 @@ export function sleeveMaterial(shared, kind) {
         vec2 p = (uv - 0.5) * uCardMM;
         vec3 V = normalize(vView), L = normalize(vLight);
         float T = uTime;
-        float sd = uKind == 4 ? max(sdRound(p, hs, 0.6), ((abs(p.x) + abs(p.y)) - (hs.x + hs.y - 4.0)) * 0.70711) : sdRound(p, hs, uCornerR);
+        float sd = sdRound(p, hs, uCornerR);
         float alpha = smoothstep(0.08, -0.08, sd);
         if (alpha <= 0.0) discard;
-        vec3 c; vec3 rim;
-        if (uKind == 1) { c = ghost(uv, V, T); rim = vec3(0.7, 0.85, 1.0); }
-        else if (uKind == 2) { c = molten(uv, V, L, T); rim = vec3(1.0, 0.75, 0.35); }
-        else if (uKind == 3) { c = aurora(uv, V, T); rim = vec3(0.4, 0.8, 0.85); }
-        else if (uKind == 4) { c = diamond(p, hs, V, L, T, uv); rim = vec3(1.0, 0.7, 0.5); }
-        else if (uKind == 5) { c = rainbow(uv, V, T); rim = vec3(0.8, 0.85, 1.0); }
-        else if (uKind == 6) { c = goldSleeve(p, hs, V, L, uv); rim = vec3(1.0, 0.85, 0.5); }
-        else { c = vec3(0.043, 0.043, 0.058) * (0.9 + 0.2 * s_noise(p * 0.5)); rim = vec3(0.0); }
+        // (the finishes' colours are picked as they're seen, sRGB: the back's too, until the end)
+        vec3 art = pow(texture2D(uBack, uv).rgb, vec3(1.0 / 2.2));
+        vec3 c = art; vec3 rim = vec3(0.0);
+        if (uKind == 1) { c = over(art * 0.85, ghost(uv, V, T) * 0.8); rim = vec3(0.7, 0.85, 1.0); }
+        else if (uKind == 2) { c = over(art * 0.85, molten(uv, V, L, T) * 0.9); rim = vec3(1.0, 0.75, 0.35); }
+        else if (uKind == 3) { c = over(art * 0.8, aurora(uv, V, T) * 1.3); rim = vec3(0.4, 0.8, 0.85); }
+        else if (uKind == 4) { vec3 cut = diamond(p, hs, V, L, T, uv); c = over(art * (0.72 + 0.7 * dot(cut, vec3(0.333))), cut * 0.22); rim = vec3(1.0, 0.7, 0.5); }
+        else if (uKind == 5) { c = over(art * 0.9, rainbow(uv, V, T) * 0.75); rim = vec3(0.8, 0.85, 1.0); }
+        else if (uKind == 6) { c = goldLeaf(art, p, uv, V, L, T); rim = vec3(1.0, 0.85, 0.5); }
         // the sleeve's edge: a frosted or coloured rim; and a broad glare that follows the view
         float edge = smoothstep(0.7, 0.0, -sd);
         c += rim * edge * 0.4;
         vec2 g = vec2(0.5) + V.xy * vec2(2.4, 2.0);
         vec2 gd = (uv - g) * vec2(1.0, 0.72);
-        c += vec3(1.0, 0.97, 0.93) * exp(-dot(gd, gd) * 10.0) * uGlare * 0.25 * (uKind == 0 ? 0.3 : 1.0);
-        // the colours above are picked as they're seen (sRGB): to linear, which the output converts back
+        c += vec3(1.0, 0.97, 0.93) * exp(-dot(gd, gd) * 10.0) * uGlare * 0.25 * (uKind == 0 || uKind == 6 ? 0.3 : 1.0);
+        // to linear, which the output converts back
         c = pow(max(c, 0.0), vec3(2.2));
         cardFx(c, alpha, uv);
         gl_FragColor = vec4(c, alpha);

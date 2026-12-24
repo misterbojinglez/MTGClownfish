@@ -15,7 +15,7 @@ export type StackHold = '0' | '1' | '2' | '3';
 export type OnOff = 'on' | 'off';
 /** Card Bling: Scryfall's printed images, or the cards rebuilt in 3D from their data (rebuilt/) */
 export type CardStyle = 'print' | '3d';
-/** the rebuilt cards' finish (and the sleeve that goes with it) */
+/** the rebuilt cards' finish (which plays over their backs too) */
 export type CardFinish = 'none' | 'rainbow' | 'gold' | 'ghost' | 'aurora' | 'diamond' | 'molten';
 /** the 3D cards' frame: bordered (the printed frame, the art popping out of its window); borderless (the art under the
  *  whole card, the bars and text box as frosted glass); full art (no frame at all, pale words on the picture) */
