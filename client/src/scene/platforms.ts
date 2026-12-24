@@ -107,7 +107,10 @@ export class Platforms {
     this.group.visible = on;
     this.key = '';
     if (on) void this.load();
-    else this.stage.setFloorHoles([]);
+    else {
+      this.stage.setFloorHoles([]);
+      sfx.stopTorrent();
+    }
   }
 
   private load(): Promise<void> {

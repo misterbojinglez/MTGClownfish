@@ -55,12 +55,13 @@ const PUNCH_LEVEL = 0.5;
 /**
  * The Selesnya enclave's bramble moment (credited on the start screen's Credits; trimmed, 44.1 kHz, about -14.5 LUFS like
  * the punches): the brambles' rope-like stretch as they tighten and tug, earth crumbling as the headstones break
- * through, and the crows' caws.
+ * through, and the crows' caws. Blood spattering on the table after a blow (two, cut so the hit is at the very start), and
+ * the Dimir hideout's trapdoor: its door, and the water rushing down the shaft.
  */
-const SAMPLES = { rope: '/sfx/rope-tighten.mp3', dirt: '/sfx/dirt-crumble.mp3', crow: '/sfx/crow.mp3' } as const;
+const SAMPLES = { rope: '/sfx/rope-tighten.mp3', dirt: '/sfx/dirt-crumble.mp3', crow: '/sfx/crow.mp3', splat1: '/sfx/splat-1.mp3', splat2: '/sfx/splat-2.mp3', trapdoor: '/sfx/trapdoor.mp3', water: '/sfx/water-rush.mp3' } as const;
 type Sample = keyof typeof SAMPLES;
 /** per-recording gain, evening out their loudness against the punches */
-const SAMPLE_LEVEL: Record<Sample, number> = { rope: 0.55, dirt: 0.5, crow: 0.32 };
+const SAMPLE_LEVEL: Record<Sample, number> = { rope: 0.55, dirt: 0.5, crow: 0.32, splat1: 0.46, splat2: 0.37, trapdoor: 0.6, water: 0.4 };
 /** the end-of-game theme, played as the Victory / Defeat screen opens (alexzavesa, Pixabay; credited on the start
  *  screen's Credits). Loudness-matched to the game tracks (-12.3 LUFS), so it plays at the same MUSIC_LEVEL. */
 const ENDING = '/music/ending.mp3';
@@ -147,6 +148,9 @@ class AudioEngine {
   private punches: (AudioBuffer | undefined)[] = [];
   private samples: Partial<Record<Sample, AudioBuffer>> = {};
   private lastPunch = -1;
+  private lastSplat = 0;
+  /** the water going down a trapdoor's shaft, while it can be heard */
+  private pour: GainNode | null = null;
 
   constructor() {
     try {
@@ -751,10 +755,10 @@ class AudioEngine {
    * Plays part of a recording at time t: from `offset` for `length` seconds (the rest, by default), faded out over
    * its last stretch, at `rate` and `level` times its usual gain. False when it hasn't loaded (play the fallback).
    */
-  private sample(name: Sample, t: number, pan: number, o: { offset?: number; length?: number; rate?: number; level?: number; wet?: number } = {}): boolean {
+  private sample(name: Sample, t: number, pan: number, o: { offset?: number; length?: number; rate?: number; level?: number; wet?: number } = {}): GainNode | null {
     const buf = this.samples[name];
     const ctx = this.ctx;
-    if (!buf || !ctx) return false;
+    if (!buf || !ctx) return null;
     const src = ctx.createBufferSource();
     src.buffer = buf;
     const rate = o.rate ?? 1;
@@ -771,7 +775,7 @@ class AudioEngine {
     src.connect(g);
     this.out(g, pan, o.wet ?? 0.15);
     src.start(t, offset, length * rate);
-    return true;
+    return g;
   }
 
   /**
@@ -828,23 +832,57 @@ class AudioEngine {
     for (let i = 0; i < 4; i++) this.noise(t + 0.05 + i * 0.09, 0.12, 0.12, { filter: 'bandpass', from: 1400 + i * 500, q: 1.2, pan, wet: 0.3 });
   }
 
-  /** A trapdoor's latch gives: an iron clank, then the groan of its hinges as the leaves swing down. */
+  /** Blood coming down on the table after a blow: a wet spatter, the two takes by turns, heavier with the blow. */
+  splatter(amount: number, pan = 0): void {
+    const t = this.begin('splatter', 0.06);
+    if (t == null) return;
+    this.lastSplat = 1 - this.lastSplat;
+    const o = { rate: (0.94 + Math.random() * 0.12) * (amount >= 6 ? 0.92 : 1), level: 0.6 + 0.4 * Math.min(1, amount / 8), wet: 0.1 };
+    if (this.sample(this.lastSplat ? 'splat1' : 'splat2', t, pan, o)) return;
+    this.noise(t, 0.14, 0.12 * o.level, { filter: 'lowpass', from: 2400, to: 400, pan, wet: 0.1 });
+  }
+
+  /** A trapdoor opens: the recorded door. Until it's loaded, an iron clank, then the groan of its hinges as the leaves swing down. */
   trapdoor(pan = 0): void {
     const t = this.begin('trapdoor', 0.5);
-    if (t == null) return;
+    if (t == null || this.sample('trapdoor', t, pan, { wet: 0.3 })) return;
     [310, 467, 722].forEach((f, i) => this.tone(f, t + i * 0.012, 0.5, 0.07, { type: 'square', glide: f * 0.93, pan, wet: 0.5 }));
     this.noise(t, 0.09, 0.3, { filter: 'bandpass', from: 2200, q: 1.4, pan, wet: 0.4 });
     this.tone(92, t + 0.06, 1.0, 0.13, { type: 'sawtooth', glide: 47, attack: 0.1, vibrato: 0.06, pan, wet: 0.45 });
     this.sample('rope', t + 0.08, pan, { length: 1.0, rate: 0.7, level: 0.8, wet: 0.35 });
   }
 
-  /** Water going over the edge into a deep shaft: a rush that swells to a roar and settles away, booming far below. */
+  /**
+   * Water going over the edge into a deep shaft: a rush that swells up, holds while the water finds its fall, then dies
+   * away little by little over the next eight seconds, though the water runs on (it would only grate).
+   */
   torrent(pan = 0): void {
     const t = this.begin('torrent', 0.5);
     if (t == null) return;
+    this.stopTorrent();
+    const g = this.sample('water', t, pan, { wet: 0.2 });
+    if (g) {
+      const full = SAMPLE_LEVEL.water;
+      g.gain.cancelScheduledValues(0);
+      g.gain.setValueAtTime(0, t);
+      for (const [at, level] of [[0.9, 1], [5, 1], [8, 0.42], [10.8, 0.12], [13, 0]]) g.gain.linearRampToValueAtTime(full * level, t + at);
+      this.pour = g;
+      return;
+    }
     this.noise(t, 5.2, 0.2, { filter: 'lowpass', from: 500, to: 1500, attack: 1.5, pan, wet: 0.4 });
     this.noise(t + 0.2, 4.6, 0.07, { filter: 'bandpass', from: 1700, to: 2900, q: 0.6, attack: 1.2, pan, wet: 0.5 });
     this.tone(41, t + 1.2, 3.2, 0.2, { attack: 0.7, vibrato: 0.1, pan, wet: 0.5 });
+  }
+
+  /** The shaft is gone (a new game, leaving the table, another arena): its water dies down at once, without a click. */
+  stopTorrent(): void {
+    const g = this.pour;
+    this.pour = null;
+    if (!g || !this.ctx) return;
+    const now = this.ctx.currentTime, level = g.gain.value;
+    g.gain.cancelScheduledValues(now);
+    g.gain.setValueAtTime(level, now);
+    g.gain.linearRampToValueAtTime(0, now + 0.6);
   }
 
   /** Magma crusting over: a long hiss of steam, thinning out. */

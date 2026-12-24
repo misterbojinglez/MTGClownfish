@@ -245,6 +245,7 @@ export class Table {
     this.collapse.clear();
     this.vines.clear();
     this.stage.clearMatLost();
+    sfx.stopTorrent();
     this.commandAura.clear();
     this.ghosts.clear();
     this.sunk.clear();
@@ -1930,7 +1931,7 @@ export class Table {
         break;
       }
     }
-    this.blood.fling(start, drops);
+    this.blood.fling(start, drops, () => sfx.splatter(amount, this.panOf(start)));
   }
 
   /** A card transforms (or flips): it turns edge-on, shows its other face, and flares in its colours. */

@@ -2239,7 +2239,17 @@ button {
 .modal.credits .modal-panel {
   box-sizing: border-box;
   width: min(460px, calc(100vw - 32px));
+}
+
+/* only the list scrolls: the title and Close stay in view */
+.modal-panel > .credits-list {
+  flex: 0 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  /* it fades out at the foot, so it's plain there's more; the padding lets the last credit clear the fade */
+  padding-bottom: 48px;
+  mask-image: linear-gradient(to top, transparent, #000 56px);
 }
 
 .credits-list {

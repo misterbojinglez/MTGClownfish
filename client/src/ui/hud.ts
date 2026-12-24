@@ -705,6 +705,8 @@ export class Hud {
     panel.setAttribute('aria-label', 'Credits');
     panel.append(h('div', 'modal-title', 'Credits'));
     const list = h('div', 'credits-list');
+    // (it scrolls in a small window: with the arrow keys too)
+    list.tabIndex = 0;
     const group = (head: string, name: string, note: string) => {
       const g = h('div', 'credits-group');
       g.append(h('div', 'credits-head', head), h('div', 'credits-name', name), h('div', 'credits-note', note));
@@ -717,8 +719,9 @@ export class Hud {
     group('Music of the Shoals', 'ebunny · davix2006', '“Pirate Adventure (Acoustic)”, “Epic Pirate Story” and “Hail Pirate Map”, licensed from Pixabay');
     group('Music of the Selesnya Enclave', 'geoffharvey · harumachimusic', '“Little Paradise” and “Pastorale (Idyllic Irish Harp)”, licensed from Pixabay');
     group('End-of-game theme', 'alexzavesa', '“Inspiring Epic Logo”, licensed from Pixabay');
-    group('Sound effects', 'universfield · olivia_parker', 'Punch and impact sounds, licensed from Pixabay');
+    group('Sound effects', 'universfield · olivia_parker', 'Punches, impacts and blood splatter (“Wet Splat Impact” and “Blood Splatter”), licensed from Pixabay');
     group('Sounds of the brambles', 'floraphonic · soumages · kave_msri', 'Rope stretching, dry earth crumbling and crows calling, licensed from Pixabay');
+    group('Sounds of the Dimir Hideout', 'dragon-studio · freesound_community', '“Heavy River Flow” and “Door Slam”, licensed from Pixabay');
     panel.append(list);
     const buttons = h('div', 'modal-buttons');
     const done = h('button', 'main-btn wide', 'Close');

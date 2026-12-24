@@ -58,6 +58,8 @@ export class Blood {
   private readonly meshes: THREE.Mesh[];
   private cursor = 0;
   private warm = false;
+  /** who to tell when each volley comes down (this clock) */
+  private readonly landings: { at: number; landed: () => void }[] = [];
   /** until when (this clock) drops fly or splats spread, and until when anything shows */
   private movingUntil = 0;
   private liveUntil = 0;
@@ -226,8 +228,11 @@ export class Blood {
     stage.onBusy(() => this.clock.value < this.movingUntil);
   }
 
-  /** Throw a drop from `from` to each of these places on the table; each with the size of splat it leaves. */
-  fling(from: THREE.Vector3, at: { x: number; z: number; size: number }[]): void {
+  /**
+   * Throw a drop from `from` to each of these places on the table; each with the size of splat it leaves. `landed` is
+   * called as the first of the big ones comes down (not at all when no blood is shown).
+   */
+  fling(from: THREE.Vector3, at: { x: number; z: number; size: number }[], landed?: () => void): void {
     if (settings.particles === 'off' || !at.length) return;
     const now = this.clock.value;
     const water = this.stage.environment() === 'shoals';
@@ -235,6 +240,8 @@ export class Blood {
     const life = water ? WATER_LIFE : LIFE;
     const { aFrom, aVel } = this.drops.data;
     const { aPlace, aWhen } = this.splats.data;
+    const big = 0.6 * Math.max(...at.map((to) => to.size));
+    let first = Infinity;
     at.forEach((to, k) => {
       if (settings.particles === 'reduced' && k % 2) return;
       const i = this.cursor;
@@ -251,10 +258,13 @@ export class Blood {
       }
       aPlace.setXYZW(i, to.x, to.z, Math.atan2(dx, dz), to.size);
       aWhen.setXYZW(i, now + wait + t, life * r(0.8, 1), r(0, 90), r(1.05, 1.5));
+      if (to.size >= big) first = Math.min(first, now + wait + t);
       // (a cloud in water moves for as long as it's there)
       this.movingUntil = Math.max(this.movingUntil, now + wait + t + (water ? life : 0.25));
       this.liveUntil = Math.max(this.liveUntil, now + wait + t + life);
     });
+    // (Particles: reduced can thin out every big one)
+    if (landed) this.landings.push({ at: Number.isFinite(first) ? first : now + 0.4, landed });
     for (const a of [aFrom, aVel, aPlace, aWhen]) a.needsUpdate = true;
     for (const m of this.meshes) m.visible = true;
   }
@@ -266,12 +276,14 @@ export class Blood {
       a.needsUpdate = true;
     }
     this.clock.value = this.movingUntil = this.liveUntil = 0;
+    this.landings.length = 0;
   }
 
   private tick(dt: number): void {
     const [splats, drops] = this.meshes;
     if (!this.warm || !splats.visible) return;
     this.clock.value += dt;
+    for (let i = this.landings.length - 1; i >= 0; i--) if (this.clock.value >= this.landings[i].at) this.landings.splice(i, 1)[0].landed();
     drops.visible = this.clock.value < this.movingUntil;
     if (this.clock.value < this.liveUntil) return;
     splats.visible = false;
