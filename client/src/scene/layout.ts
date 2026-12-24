@@ -207,6 +207,11 @@ export const STACK_FAN = {
   dockShift: 14,
 };
 
+/** The stack's cards on the Classic board are a little smaller: as tall as the panel they stand in front of, not yours below it. */
+export function stackScale(): number {
+  return seating.grid ? 1.45 : STACK_FAN.scale;
+}
+
 /** Whether a stack item gets a card of its own in the fan (an ability, a trigger) rather than its source card. */
 export function isAbilityItem(item: StackItem): boolean {
   return item.ability || item.trigger;
@@ -224,7 +229,7 @@ export function stackFanLayout(stack: StackItem[], docked = false, frame?: Stack
   const items = stack.filter((it) => isAbilityItem(it) || it.source != null);
   const shown = Math.min(items.length, STACK_FAN.maxShown);
   const delta = shown > 1 ? Math.min(STACK_FAN.maxDelta, STACK_FAN.total / (shown - 1)) : 0;
-  const { scale } = STACK_FAN;
+  const scale = stackScale();
   const h = CARD_H * scale;
   const anchor = STACK_FAN.anchor.clone();
   if (frame) anchor.set(frame.right - (CARD_W * scale) / 2, frame.top - h / 2, anchor.z);
@@ -460,6 +465,20 @@ export function panelHeaders(state: GameState, localId: number): Map<number, [TH
     out.set(player.id, [new THREE.Vector3(h.x, 0, h.z), new THREE.Vector3(h.x, 0, h.z + h.h), new THREE.Vector3(h.x + h.w, 0, h.z + h.h)]);
   }
   return out;
+}
+
+/**
+ * The Classic board: the room in your panel for what you're asked, clear of your cards. Beside the buttons, in the strip
+ * along its bottom (`side`: from the right of your piles, down to the panel's edge), or in a duel in the column of your
+ * piles, above them. Null while cards you may play from exile lie in the strip.
+ */
+export function promptRoom(state: GameState, localId: number): { from: THREE.Vector3; side: boolean } | null {
+  const seat = seatsFor(state, localId).find((s) => s.local);
+  if (!seat?.panel || seating.morph) return null;
+  const { rect, slots } = seat.panel;
+  const side = slots[2].z > seat.panel.lower.z;
+  if (side && exileStripAnchor(state, localId)) return null;
+  return { from: new THREE.Vector3(side ? slots[2].x + slots[2].w : slots[0].x, 0, rect.z + rect.h), side };
 }
 
 /** The middle of each seat's mat on the table (tableMats order), wherever the seat stands this moment. */

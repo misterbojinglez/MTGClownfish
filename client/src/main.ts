@@ -11,7 +11,7 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import { Bridge } from './net';
 import type { CardState, GameState, RequestMsg, ServerMsg, UpdateMsg } from './protocol';
-import { exileStripAnchor, HAND, hitCounterRow, hitCounters, stackKey, panelHeaders, seating } from './scene/layout';
+import { exileStripAnchor, HAND, hitCounterRow, hitCounters, stackKey, panelHeaders, promptRoom, seating } from './scene/layout';
 import { CARD_H } from './scene/cardMesh';
 import { Stage } from './scene/stage';
 import { Table } from './game/table';
@@ -1205,6 +1205,9 @@ stage.onTick(() => {
   const asked = table.targetablePlayers(), defender = table.currentDefender();
   hud.updatePlayers(table.shownState() ?? s, table.localId, screen, asked, defender, panelBars(s));
   stage.board.ask(defender != null ? [...asked, defender] : asked);
+  hud.cutBars(seating.grid ? table.raisedCards() : []);
+  const room = seating.grid && director.mode.kind === 'table' ? promptRoom(s, table.localId) : null;
+  hud.placePrompt(room && { ...table.toScreen(room.from), side: room.side });
   hud.placeYou(table.localId, handTopFromBottom());
   table.followStackRoom();
   hud.setStackFanShown(table.stackFanShown());

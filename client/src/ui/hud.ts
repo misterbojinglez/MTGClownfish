@@ -216,10 +216,14 @@ function onlineMark(): SVGSVGElement {
   );
 }
 
+const SVG = 'http://www.w3.org/2000/svg';
+
 export class Hud {
   private readonly root = document.getElementById('hud')!;
   private readonly promptBox = h('div', 'prompt');
   private readonly promptText = h('div', 'prompt-text');
+  /** what's being asked: its source and the words, above the buttons (beside them on the Classic board) */
+  private readonly promptSay = h('div', 'prompt-say');
   private readonly promptSource = h('div', 'prompt-source');
   private readonly stackPanel = h('div', 'stack-panel');
   /** the whole list was open in the panel when last drawn (the Table moves the fan aside for it) */
@@ -313,7 +317,8 @@ export class Hud {
     this.alwaysRow.append(this.alwaysNo, this.alwaysYes);
     this.alwaysRow.style.display = 'none';
     column.append(pass, undo, life, floating, all, this.alwaysRow, pair);
-    this.promptBox.append(this.promptSource, this.promptText, column);
+    this.promptSay.append(this.promptSource, this.promptText);
+    this.promptBox.append(this.promptSay, column);
     const phaseWrap = h('div', 'phase-wrap');
     phaseWrap.append(this.turnLabel, this.phaseBar);
     for (const key of PHASE_GROUPS) {
@@ -1208,6 +1213,8 @@ export class Hud {
       const lines = new Set(due.map((m) => `${state?.cards[m.card]?.name ?? 'A creature'} must attack${m.at ? ' ' + m.at : ''}`));
       if (lines.size) msg = `${lines.size > 4 ? `${due.length} creatures must attack` : [...lines].join('\n')}\n${msg}`;
     }
+    // (the Classic board has only a strip for it: no blank lines)
+    if (this.barred) msg = msg.replace(/\n\s*\n/g, '\n');
     setText(this.promptText, msg);
     // (nothing asked, just where the game is, which the Classic board leaves to its phase bar and lit panel)
     this.promptText.classList.toggle('idle', /^Priority: /.test(msg));
@@ -1543,6 +1550,8 @@ export class Hud {
     const first = 64;
     const p = this.promptBox.getBoundingClientRect();
     const last = p.height > 0 ? p.top - GAP : window.innerHeight - 260;
+    // (the Classic board's bars run the width of it and lie on the table: the stack stands in front, at the top, off yours)
+    if (this.barred) return Math.max(0, Math.min(first, last - height));
     const badges = [...this.plates.values()]
       .filter((plate) => !plate.classList.contains('you-panel') && !plate.classList.contains('gone'))
       .map((plate) => plate.getBoundingClientRect())
@@ -1563,6 +1572,80 @@ export class Hud {
       }
     }
     return best;
+  }
+
+  /** Where what's asked goes on the Classic board (CSS pixels; layout's promptRoom), or null: above the buttons as usual. */
+  placePrompt(room: { x: number; y: number; side: boolean } | null): void {
+    const { style } = this.promptSay;
+    const box = this.promptBox.getBoundingClientRect();
+    // beside the buttons only if there's width enough to read it in
+    const buttons = room?.side ? this.promptBox.querySelector('.action-column')!.getBoundingClientRect() : null;
+    const wide = room ? (buttons ? buttons.left - 10 : box.right) - room.x - 10 : 0;
+    const side = !!buttons && wide >= 180;
+    const key = room ? `${side}|${Math.round(wide)}|${side ? `${Math.round(box.right - buttons!.left + 10)}|${Math.round(box.bottom - room.y + 6)}` : ''}` : '';
+    if (key === this.promptPlace) return;
+    this.promptPlace = key;
+    this.promptSay.classList.toggle('side', side);
+    style.setProperty('--say', room && wide >= 180 ? `${Math.min(420, Math.round(wide))}px` : '330px');
+    style.right = side ? `${Math.round(box.right - buttons!.left + 10)}px` : '';
+    style.bottom = side ? `${Math.round(box.bottom - room!.y + 6)}px` : '';
+  }
+  private promptPlace = '';
+
+  /** The bars' masks: what of each is hidden behind cards held up in front of the table. */
+  private readonly masks = document.createElementNS(SVG, 'svg');
+  private pointer = { x: -1, y: -1 };
+
+  /** Cut the cards held up in front of the table (Table.raisedCards) out of what lies on it on the Classic board: the players' bars, the question. */
+  cutBars(cards: string[]): void {
+    if (!this.barred && !this.masks.childElementCount) return;
+    if (!this.masks.isConnected) {
+      this.masks.setAttribute('class', 'bar-masks');
+      this.root.append(this.masks);
+      window.addEventListener('pointermove', (e) => (this.pointer = { x: e.clientX, y: e.clientY }), { capture: true, passive: true });
+    }
+    const shapes = cards.map((d) => {
+      const n = d.match(/-?[\d.]+/g)!.map(Number);
+      const xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2 === 1);
+      return { d, x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+    });
+    // what's asked, beside the buttons, and the label over cards playable from exile lie among the cards too
+    const lying = [...this.plates].map(([pid, el]) => ({ id: `${pid}`, el: el as HTMLElement, x: parseFloat(el.style.left), y: parseFloat(el.style.top), w: parseFloat(el.style.width), t: parseFloat(el.style.getPropertyValue('--bar')) }));
+    for (const [id, el] of [['say', this.promptSay], ['exile', this.root.querySelector<HTMLElement>('.exile-label')]] as const) {
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      lying.push({ id, el, x: r.left, y: r.top, w: r.width, t: r.height });
+    }
+    for (const { id: name, el: plate, x, y, w, t } of lying) {
+      const over = shapes.filter((s) => s.x0 < x + w && s.x1 > x && s.y0 < y + t && s.y1 > y);
+      const id = `bar-mask-${name}`;
+      let mask = this.masks.querySelector<SVGMaskElement>(`#${id}`);
+      if (!over.length) {
+        if (mask) {
+          mask.remove();
+          plate.style.mask = '';
+          plate.style.pointerEvents = '';
+        }
+        continue;
+      }
+      if (!mask) {
+        mask = document.createElementNS(SVG, 'mask');
+        mask.id = id;
+        for (const [k, v] of Object.entries({ maskUnits: 'userSpaceOnUse', x: '-4000', y: '-4000', width: '12000', height: '12000' })) mask.setAttribute(k, v);
+        const all = document.createElementNS(SVG, 'rect');
+        for (const [k, v] of Object.entries({ x: '-4000', y: '-4000', width: '12000', height: '12000', fill: '#fff' })) all.setAttribute(k, v);
+        mask.append(all, document.createElementNS(SVG, 'path'));
+        this.masks.append(mask);
+        plate.style.mask = `url(#${id})`;
+      }
+      const path = mask.lastElementChild as SVGPathElement;
+      const d = over.map((s) => s.d).join('');
+      if (path.getAttribute('d') !== d) path.setAttribute('d', d);
+      path.setAttribute('transform', `translate(${-x} ${-y})`);
+      // and a click there is the card's, not the bar's
+      const { x: px, y: py } = this.pointer;
+      plate.style.pointerEvents = over.some((s) => px > s.x0 && px < s.x1 && py > s.y0 && py < s.y1) ? 'none' : '';
+    }
   }
 
   /** Told when the prompt at the bottom right changes size. */

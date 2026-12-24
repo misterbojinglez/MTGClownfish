@@ -3,7 +3,7 @@ import gsap from 'gsap';
 import type { CardState, GameEvent, GameState, Prompt, Ref, Selection, StackItem, UpdateMsg, ZoneName } from '../protocol';
 import { CARD_H, CARD_W, CardObject, warmDissolves, type Highlight } from '../scene/cardMesh';
 import { AbilityCard, abilityItemOf } from '../scene/abilityCard';
-import { attachmentHasBadge, avatarAnchor, computeLayout, isAbilityItem, STACK_FAN, stackFanLayout, type StackFrame, DUEL_CIRCLE, libraryAnchor, libraryHeight, libraryScale, matCentres, matIdentities, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, seating, tableMats, type Placement, stackKey } from '../scene/layout';
+import { attachmentHasBadge, avatarAnchor, computeLayout, isAbilityItem, STACK_FAN, stackFanLayout, stackScale, type StackFrame, DUEL_CIRCLE, libraryAnchor, libraryHeight, libraryScale, matCentres, matIdentities, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, seating, tableMats, type Placement, stackKey } from '../scene/layout';
 import { Arrows, colorFor, floatText, Fx, type LinkMark } from '../scene/fx';
 import { CommandAura } from '../scene/commandAura';
 import { tickStatus, type StatusContext } from '../scene/cardStatus';
@@ -78,6 +78,7 @@ function strikeTiming(power: number): { strike: number; ret: number } {
  */
 const STACK_EDGE_PX = 24;
 const STACK_TOP = 0.205;
+const CORNER = new THREE.Vector3();
 
 interface Snapshot {
   zone: ZoneName | null;
@@ -794,8 +795,8 @@ export class Table {
     const halfW = halfH * cam.aspect;
     const w = window.innerWidth, h = window.innerHeight;
     const right = (1 - (2 * STACK_EDGE_PX) / w) * halfW;
-    const cardW = ((CARD_W * STACK_FAN.scale) / (2 * halfW)) * w;
-    const cardH = ((CARD_H * STACK_FAN.scale) / (2 * halfH)) * h;
+    const cardW = ((CARD_W * stackScale()) / (2 * halfW)) * w;
+    const cardH = ((CARD_H * stackScale()) / (2 * halfH)) * h;
     const usual = STACK_TOP * h;
     const topPx = this.stackTop?.(w - STACK_EDGE_PX - cardW, cardH, usual) ?? usual;
     return { right, top: (1 - (2 * topPx) / h) * halfH };
@@ -2347,6 +2348,28 @@ export class Table {
   toScreen(world: THREE.Vector3): { x: number; y: number } {
     const v = world.clone().project(this.stage.camera);
     return { x: (v.x * 0.5 + 0.5) * window.innerWidth, y: (-v.y * 0.5 + 0.5) * window.innerHeight };
+  }
+
+  /**
+   * The outlines on screen (CSS pixels, as SVG paths) of every card held up in front of the table: on the stack, in your
+   * hand, your commander, on its way somewhere. The Classic board's bars lie on the table, so the HUD cuts these out of them.
+   */
+  raisedCards(): string[] {
+    const out: string[] = [];
+    const outline = (root: THREE.Object3D) => {
+      root.updateWorldMatrix(true, false);
+      const at = (x: number, y: number) => {
+        const s = this.toScreen(CORNER.set((x * CARD_W) / 2, (y * CARD_H) / 2, 0).applyMatrix4(root.matrixWorld));
+        return `${s.x.toFixed(1)} ${s.y.toFixed(1)}`;
+      };
+      const rx = 0.1, ry = 0.072; // the corners' rounding, as a share of half the card
+      out.push(`M${at(rx - 1, 1)}L${at(1 - rx, 1)}Q${at(1, 1)} ${at(1, 1 - ry)}L${at(1, ry - 1)}Q${at(1, -1)} ${at(1 - rx, -1)}L${at(rx - 1, -1)}Q${at(-1, -1)} ${at(-1, ry - 1)}L${at(-1, 1 - ry)}Q${at(-1, 1)} ${at(rx - 1, 1)}Z`);
+    };
+    for (const c of this.cards.values()) {
+      if (c.root.visible && (c.root.parent === this.stage.cameraRig || this.flying.has(c.id))) outline(c.root);
+    }
+    if (!this.stackDocked) for (const a of this.abilityCards.values()) if (a.root.visible) outline(a.root);
+    return out;
   }
 
   private floatAtPlayer(pid: number, text: string, kind: 'damage' | 'heal', big = false): void {
