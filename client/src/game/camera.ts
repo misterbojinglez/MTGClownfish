@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { GameEvent, GameState, Ref, Selection } from '../protocol';
-import { HOME_VIEW, type CameraView, type Stage } from '../scene/stage';
+import { homeView, lowered, type CameraView, type Stage } from '../scene/stage';
 import { computeLayout, DUEL_CIRCLE, exileStripAnchor, matIdentities, seatFrames, TABLE_CIRCLE, tableMats, type SeatFrame } from '../scene/layout';
 import { CARD_H } from '../scene/cardMesh';
 
@@ -24,7 +24,7 @@ const REGION_SEATS = { x0: -0.9, x1: 0.9, y0: -0.45, y1: 0.84 };
 const REGION_LOCAL = { x0: -0.92, x1: 0.92, y0: -0.6, y1: 0.8 };
 
 /** The duel framing eased back toward you, leaving room for the band of cards playable from exile below your mat. */
-const BAND_VIEW: CameraView = { ...HOME_VIEW, target: HOME_VIEW.target.clone().add(new THREE.Vector3(0, 0, 3.4)), dist: HOME_VIEW.dist * 1.1 };
+const bandView = (home: CameraView): CameraView => ({ ...home, target: home.target.clone().add(new THREE.Vector3(0, 0, 3.4)), dist: home.dist * 1.1 });
 
 export class CameraDirector {
   auto = true;
@@ -62,6 +62,17 @@ export class CameraDirector {
       /* default on */
     }
     window.addEventListener('resize', () => this.multiplayer && this.go(this.mode, 0));
+    // (each arena is seen from its own height)
+    stage.onEnvironment = () => {
+      if (!this.reseating) this.stage.setView(this.multiplayer ? this.viewFor(this.mode) : this.duelView(), 0);
+    };
+    stage.onEnvironment();
+  }
+
+  /** A duel's framing here and now. */
+  private duelView(): CameraView {
+    const home = homeView(this.stage.environment());
+    return this.bandShown ? bandView(home) : home;
   }
 
   get multiplayer(): boolean {
@@ -83,7 +94,7 @@ export class CameraDirector {
     this.activePlayer = null;
     this.mode = { kind: 'table' };
     this.bandShown = false;
-    this.stage.setView(HOME_VIEW, 0);
+    this.stage.setView(this.duelView(), 0);
     this.stage.setMatColors([]);
     this.onChange?.();
   }
@@ -104,7 +115,7 @@ export class CameraDirector {
         if (mats.length === 2) this.stage.setTableLayout(mats, DUEL_CIRCLE);
         this.mode = { kind: 'table' };
         this.lastKey = 'table';
-        this.stage.setView(this.bandShown ? BAND_VIEW : HOME_VIEW, 0);
+        this.stage.setView(this.duelView(), 0);
       }
       this.onChange?.();
     }
@@ -115,7 +126,7 @@ export class CameraDirector {
     const band = exileStripAnchor(state, localId) != null;
     if (band !== this.bandShown) {
       this.bandShown = band;
-      if (!this.multiplayer) this.stage.setView(band ? BAND_VIEW : HOME_VIEW, 0.6);
+      if (!this.multiplayer) this.stage.setView(this.duelView(), 0.6);
       else if (this.mode.kind === 'seats' && this.mode.players.length === 1 && this.mode.players[0] === localId) this.stage.setView(this.viewFor(this.mode), 0.6);
     }
     if (!this.multiplayer) return;
@@ -291,7 +302,7 @@ export class CameraDirector {
     this.manual = false;
     this.actionKey = '';
     this.promptKey = '';
-    const end = this.bandShown ? BAND_VIEW : HOME_VIEW;
+    const end = this.duelView();
     if (lead) window.setTimeout(() => this.reseating && this.stage.setView(end, seconds), lead * 1000);
     else this.stage.setView(end, seconds);
     return lead;
@@ -394,6 +405,7 @@ export class CameraDirector {
    * search the distance, then slide the target to centre them, and repeat.
    */
   private fit(points: THREE.Vector3[], yaw: number, pitch: number, region: typeof REGION_TABLE): CameraView {
+    pitch -= lowered(this.stage.environment());
     const center = points.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / points.length);
     const view: CameraView = { target: center.clone(), yaw, dist: 60, pitch };
     const rw = region.x1 - region.x0;

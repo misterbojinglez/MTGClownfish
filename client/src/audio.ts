@@ -922,6 +922,29 @@ class AudioEngine {
     this.noise(t, 0.35, 0.2, { filter: 'lowpass', from: 900, to: 160, pan, wet: 0.35 });
   }
 
+  /** Great wings opening: leather creaking taut, then the air they push. */
+  demonWings(pan = 0): void {
+    const t = this.begin('demonWings', 0.3);
+    if (t == null) return;
+    for (let i = 0; i < 9; i++) this.noise(t + 0.1 + i * 0.11 + Math.random() * 0.05, 0.09, 0.035 + 0.02 * Math.random(), { filter: 'bandpass', from: 380 + i * 40, to: 240, q: 5, pan, wet: 0.3 });
+    this.noise(t + 0.5, 1.3, 0.2, { filter: 'lowpass', from: 140, to: 460, attack: 0.7, pan, wet: 0.35 });
+  }
+
+  /** The ghosts of what burnt, drawn away: thin voices sliding up, none of them quite in tune with the next. */
+  souls(pan = 0): void {
+    const t = this.begin('souls', 0.3);
+    if (t == null) return;
+    [392, 466, 554, 698].forEach((f, i) => this.tone(f * (0.99 + Math.random() * 0.02), t + i * 0.24, 1.7, 0.016, { attack: 0.55, glide: f * 1.5, vibrato: 0.02, pan: pan + (i % 2 ? 0.3 : -0.3), wet: 0.85 }));
+  }
+
+  /** A bell a long way off, once: morning. */
+  toll(pan = 0): void {
+    const t = this.begin('toll', 0.3);
+    if (t == null) return;
+    // (a bell's own partials: the hum below the note, the minor third in it)
+    for (const [ratio, gain, long] of [[0.5, 0.09, 4.5], [1, 0.12, 3.6], [1.19, 0.07, 2.8], [1.5, 0.045, 2.2], [2, 0.06, 1.9], [2.74, 0.025, 1.1], [3.76, 0.014, 0.7]]) this.tone(233 * ratio, t, long, gain, { pan, wet: 0.75 });
+  }
+
   /** Fire poured over the whole mat: it catches with a thump, roars, and crackles for as long as it burns. */
   inferno(pan = 0, seconds = 3): void {
     const t = this.begin('inferno', 0.3);

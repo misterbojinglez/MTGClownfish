@@ -5,6 +5,8 @@ import type { Stage } from './stage';
 import { settings } from '../settings';
 import { Clouds, type CloudOptions } from './clouds';
 import { Mist, type MistOptions } from './mist';
+import { NOISE_GLSL } from './environments';
+import { Hedge, onHedge } from './hedge';
 import { Mirror, MIRROR_LAYER } from './mirror';
 import { DIMIR_GROUND } from './environments';
 
@@ -83,6 +85,8 @@ export interface ArenaConfig {
   leafColors?: string[];
   /** mist lit by the floor's lightmap and its magic, ray-marched (mist.ts) */
   mist?: MistOptions;
+  /** a hedge of golden moss round the play areas (hedge.ts) */
+  hedge?: boolean;
   /** still water that mirrors the props (mirror.ts) */
   mirror?: boolean;
   /** the magic in it burns unsteadily and now and then flares: its glowing materials, its lights, the floor (uBolt) */
@@ -365,7 +369,12 @@ function dressClearing(props: Map<string, THREE.Object3D>): void {
   for (const [kind, by] of [['Tree', 1.9], ['Stump', 2.2], ['Branch', 2.2], ['Candle', 1.2]] as const) {
     props.get(kind)?.traverse((o) => {
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
-      if (m?.isMeshStandardMaterial && m.emissive.getHex() === 0) m.color.multiplyScalar(by);
+      if (!m?.isMeshStandardMaterial) return;
+      if (m.emissive.getHex() !== 0) m.emissiveIntensity = 0.4;
+      else {
+        m.color.multiplyScalar(by);
+        if (kind !== 'Candle') bark(m);
+      }
     });
   }
   const halo = new THREE.Sprite(new THREE.ShaderMaterial({
@@ -404,38 +413,77 @@ function dressClearing(props: Map<string, THREE.Object3D>): void {
   candle.add(glass);
 }
 
+/** Bark, worked out for each point: ridges and splits running along whatever it is, deep enough to catch a low light. */
+function bark(m: THREE.MeshStandardMaterial): void {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBark; varying vec3 vBarkN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvBark = position; vBarkN = normal;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vBark; varying vec3 vBarkN;
+      ${NOISE_GLSL}
+      // (its grain: up a trunk, out along a root)
+      float barkAt(vec3 q) {
+        float a = atan(q.z, q.x), r = length(q.xz);
+        float up = smoothstep(1.2, 3.0, q.y);
+        vec2 g = mix(vec2(a * 9.0, r * 1.1), vec2(a * 7.0 + q.y * 0.35, q.y * 0.9), up);
+        g.x += (noise(q.xz * 1.3 + q.y) - 0.5) * 2.0;
+        float ridge = 1.0 - abs(noise(g) * 2.0 - 1.0);
+        return ridge * 0.65 + (1.0 - abs(noise(g * vec2(2.7, 2.1) + 7.0) * 2.0 - 1.0)) * 0.3 + noise(q.xz * 9.0 + q.y * 7.0) * 0.12;
+      }`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      float bk = barkAt(vBark);
+      {
+        // the height's own slope across the screen, laid against the surface (as three's bump maps are)
+        vec3 sx = dFdx(-vViewPosition), sy = dFdy(-vViewPosition);
+        vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+        float det = dot(sx, r1);
+        vec3 grad = sign(det) * (dFdx(bk) * r1 + dFdy(bk) * r2) * 0.2;
+        normal = normalize(abs(det) * normal - grad);
+      }`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.35 + 0.95 * smoothstep(0.15, 0.85, barkAt(vBark));');
+  };
+  m.customProgramCacheKey = () => 'ritual-bark';
+}
+
 export const RITUAL: ArenaConfig = {
   name: 'ritual',
   glb: '/arena/ritual/props.glb',
   kinds: ['Tree', 'Candle', 'Stump', 'Branch', 'Wisp'],
-  // a great candle close by each of the mats' four corners; a gnarled tree out from each far corner and one beyond each
-  // side, their roots reaching in; stumps, fallen branches and wisps low down between
+  // a great candle at each corner, standing where the hedge runs, so it goes from one to the next; gnarled trees close
+  // out from the far corners and beyond each side, their roots reaching in under it; stumps, fallen branches and wisps
+  // low down between
   placements(mats) {
     if (!mats.length) return [];
     const b = matBox(mats);
     const out: Placed[] = [];
     for (const [sx, x] of [[-1, b.minX], [1, b.maxX]] as const) {
-      for (const [z, near] of [[b.minZ + 1.5, false], [b.maxZ - 1.5, true]] as const) {
-        out.push({ kind: 'Candle', x: x + sx * 3, z, face: b.centre, light: { y: 3.6, pool: 4.4 } });
+      for (const [z, near] of [[b.minZ, false], [b.maxZ - 1, true]] as const) {
+        const at = onHedge(mats, x + sx, z);
+        out.push({ kind: 'Candle', ...at, face: b.centre, light: { y: 4.2, pool: 4.4 } });
         if (near) continue;
-        out.push({ kind: 'Tree', x: x + sx * 9.5, z: z - 5, face: b.centre });
-        out.push({ kind: 'Stump', x: x - sx * 6, z: z - 5.5, face: b.centre });
+        out.push({ kind: 'Tree', x: x + sx * 6.5, z: z - 5, face: b.centre });
+        out.push({ kind: 'Tree', x: x - sx * 11, z: z - 9.5, face: b.centre });
+        out.push({ kind: 'Stump', x: x - sx * 5, z: z - 5, face: b.centre });
       }
-      out.push({ kind: 'Tree', x: x + sx * 13, z: b.centre.z + 3, face: b.centre });
-      out.push({ kind: 'Stump', x: x + sx * 4.6, z: b.centre.z + 1, face: b.centre });
-      out.push({ kind: 'Branch', x: x + sx * 3.6, z: b.centre.z - 4, face: { x: x + sx * 20, z: b.centre.z - 14 } });
-      out.push({ kind: 'Branch', x: x + sx * 6, z: b.centre.z + 5.5, face: b.centre });
-      out.push({ kind: 'Wisp', x: x + sx * 2.4, z: b.centre.z - 1.6, pool: 3 });
-      out.push({ kind: 'Wisp', x: x + sx * 5.2, z: b.centre.z + 4, pool: 2.6 });
-      out.push({ kind: 'Wisp', x: x + sx * 4.4, z: b.minZ - 3.2 });
+      out.push({ kind: 'Tree', x: x + sx * 10.5, z: b.centre.z + 3, face: b.centre });
+      out.push({ kind: 'Tree', x: x + sx * 19, z: b.centre.z - 12, face: b.centre });
+      out.push({ kind: 'Stump', x: x + sx * 5.6, z: b.centre.z + 1, face: b.centre });
+      out.push({ kind: 'Branch', x: x + sx * 4.6, z: b.centre.z - 5, face: { x: x + sx * 20, z: b.centre.z - 14 } });
+      out.push({ kind: 'Branch', x: x + sx * 7, z: b.centre.z + 6.5, face: b.centre });
+      out.push({ kind: 'Wisp', x: x + sx * 4.4, z: b.centre.z - 1.6, pool: 3 });
+      out.push({ kind: 'Wisp', x: x + sx * 6.2, z: b.centre.z + 4, pool: 2.6 });
+      out.push({ kind: 'Wisp', x: x + sx * 4.4, z: b.minZ - 3.8 });
     }
     return out;
   },
   dress: dressClearing,
+  hedge: true,
   apertures: [],
   centreY: 2.35,
-  propLight: { color: '#ffae4a', intensity: 42, flicker: 0.5 },
+  propLight: { color: '#ff9a3c', intensity: 38, flicker: 0.5 },
   beamStrength: 0,
+  // (moonlight in the mist from where the key light and the floor's own moon stand: clearing.py)
+  mist: { sun: new THREE.Vector3(-0.58, 0.64, -0.5), top: 13, density: 0.06, over: 0.3, light: '#8fa2ff', glow: '#7a2cff', lamp: '#4a1c06' },
   motes: 0,
   leaves: 0,
 };
@@ -458,6 +506,7 @@ export class ArenaSet {
   private clouds: Clouds | null = null;
   private mist: Mist | null = null;
   private mirror: Mirror | null = null;
+  private hedge: Hedge | null = null;
   private readonly draw = () => {
     this.mirror?.render();
     if (!this.mist) return;
@@ -627,7 +676,7 @@ export class ArenaSet {
     if (!this.templates) return;
     for (const m of this.shadedMats) m.dispose();
     this.shadedMats.length = 0;
-    for (const c of [...this.group.children]) if (c !== this.clouds?.sheet && c !== this.mist?.group) this.group.remove(c);
+    for (const c of [...this.group.children]) if (c !== this.clouds?.sheet && c !== this.mist?.group && c !== this.hedge?.group) this.group.remove(c);
     this.lights.length = 0;
     const spots: THREE.Vector4[] = [];
     // what lights the mist: the shards, and the arches' crowns
@@ -653,8 +702,13 @@ export class ArenaSet {
         spots.push(new THREE.Vector4(p.x, p.z, p.pool, 3));
       }
     }
+    if (this.cfg.hedge) {
+      if (!this.hedge) this.group.add((this.hedge = new Hedge(this.stage)).group);
+      this.hedge.grow(this.mats, this.lights.map((l) => ({ x: l.position.x, z: l.position.z, r: 1.25 })));
+    }
     this.buildLight();
     if (this.mist) {
+      if (this.cfg.mist!.lamp) for (const c of this.mist.lampCols.value) c.set(this.cfg.mist!.lamp);
       this.mist.lampCount.value = Math.min(8, glow.length);
       glow.slice(0, 8).forEach((g, i) => this.mist!.lamps.value[i].copy(g));
     }

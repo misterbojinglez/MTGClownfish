@@ -41,11 +41,58 @@ def star(x, y):
     return inside, v
 
 
-def build(width=4096):
+# the medallion's own close-up maps: a square this wide about its middle
+DAIS_W = 34.0
+
+
+def grid(width, dais=False):
+    """The points a map covers, bottom row first: the whole floor, or the square about the medallion."""
+    w, h = (DAIS_W, DAIS_W) if dais else (FLOOR_W, FLOOR_H)
+    W, H = width, int(width * h / w)
+    xs = ((np.arange(W, dtype=np.float32) + 0.5) / W - 0.5) * w + (CX if dais else 0)
+    ys = ((np.arange(H, dtype=np.float32) + 0.5) / H - 0.5) * h + (CY if dais else 0)
+    return xs, ys
+
+
+def moonlight(x, y):
+    """How much of the moon gets down to each point (0..1): it stands in pools where the wood opens, and the bare crowns
+    of the trees round the clearing lie across them. The mist hangs its shafts on this (mist.ts)."""
+    lx, ly = x - CX, y - CY
+    v = np.zeros_like(x)
+    rag = fbm(x * 0.16, y * 0.16, 201, 5) - 0.5
+    for px, py, rx, ry, k, turn in ((-2, 1.5, 17, 13, 1.0, 0.5), (22, 8, 6, 4, 0.8, 0.6), (-24, -7, 6.5, 4, 0.85, 0.4), (15, -12, 7, 4, 0.7, 0.7),
+                                    (-22, 15, 5, 7, 0.75, 0.5), (4, 23, 9, 5, 0.8, 0.4), (36, -8, 6, 9, 0.7, 0.5), (-40, 4, 6, 9, 0.75, 0.5),
+                                    (34, 24, 8, 6, 0.6, 0.6), (-8, -26, 9, 5, 0.6, 0.4), (-38, -26, 8, 6, 0.55, 0.5), (26, -32, 8, 5, 0.55, 0.6), (-30, 34, 9, 6, 0.6, 0.4)):
+        dx, dy, c, q = lx - px, ly - py, math.cos(turn), math.sin(turn)
+        d = np.hypot((dx * c + dy * q) / rx, (dy * c - dx * q) / ry) + rag * 1.3
+        v = np.maximum(v, k * smooth(1.15, 0.6, d))
+    near, far = Strokes(x, y), Strokes(x, y)
+    rng = random.Random(23)
+
+    def limb(S, px, py, head, w, n, depth):
+        pts = [(px, py)]
+        for i in range(n):
+            head += rng.uniform(-0.28, 0.28)
+            px += math.cos(head) * 0.95
+            py += math.sin(head) * 0.95
+            pts.append((px, py))
+            if depth < 3 and i > 1 and rng.random() < 0.3:
+                limb(S, px, py, head + rng.choice((-1, 1)) * rng.uniform(0.45, 1.0), w * (1 - i / n) * 0.6 + 0.02, max(3, int(n * 0.6)), depth + 1)
+        S.line(pts, w, w * 0.25, 1.0, soft=0.2 + w * 0.6)
+    for i in range(9):
+        a = i / 9 * math.tau + rng.uniform(-0.15, 0.15)
+        at = (CX + math.cos(a) * rng.uniform(26, 40), CY + math.sin(a) * rng.uniform(20, 32))
+        # (all their shade falls the way the moon throws it: away from the far left)
+        head = math.atan2(CY - at[1], CX - at[0]) * 0.7 + rng.uniform(-0.4, 0.4) if i % 3 else a + math.pi + rng.uniform(-0.4, 0.4)
+        limb(near if i % 2 else far, at[0], at[1], head, rng.uniform(0.7, 1.3), 24, 0)
+    px = 1 / float(x[0, 1] - x[0, 0])
+    shade = np.maximum(near.v, 0.8 * blur(far.v, max(1.0, 0.22 * px)))
+    return np.clip(v * (1 - 0.88 * np.clip(shade, 0, 1)), 0, 1).astype(np.float32)
+
+
+def build(width=4096, dais=False):
     """{'height', 'albedo' (rgb), 'silver', 'magic'}, bottom row first (as Blender keeps images)."""
-    W, H = width, int(width * FLOOR_H / FLOOR_W)
-    xs = ((np.arange(W, dtype=np.float32) + 0.5) / W - 0.5) * FLOOR_W
-    ys = ((np.arange(H, dtype=np.float32) + 0.5) / H - 0.5) * FLOOR_H
+    xs, ys = grid(width, dais)
     x, y = np.meshgrid(xs, ys)
     rough = fbm(x * 1.1, y * 1.1, 21, 6)
     fine = fbm(x * 5.0, y * 5.0, 31, 4)
@@ -93,7 +140,7 @@ def build(width=4096):
                     break
             if len(pts) < 4:
                 continue
-            w = rng.uniform(0.7, 1.3)
+            w = rng.uniform(0.32, 0.7)
             S.line(pts, w, 0.05, 1.0, soft=w * 0.55)
             for _ in range(2):
                 if len(pts) < 9:
@@ -107,7 +154,7 @@ def build(width=4096):
                     q[1] += math.sin(hd) * 0.6
                 S.line(side, w * 0.5 * (1 - j / len(pts)) + 0.1, 0.03, 0.8, soft=w * 0.35)
     root = S.v
-    earth = earth + 0.62 * np.sqrt(np.clip(root, 0, 1)) * smooth(0, 0.2, root)
+    earth = earth + 0.4 * np.sqrt(np.clip(root, 0, 1)) * smooth(0, 0.2, root) * (0.35 + 0.65 * smooth(0.35, 0.6, lie))
 
     # ---- the dais
     chip = (rough - 0.5) * 0.09 + (fine - 0.5) * 0.035
@@ -226,7 +273,7 @@ def build(width=4096):
     col = dirt * (1 - dais)[..., None] + col * dais[..., None]
 
     magic = np.clip(np.maximum(np.maximum(seal, gem * 0.9), pane * on * (1 - loop) * 0.35), 0, 1)
-    px = W / FLOOR_W
+    px = 1 / float(xs[1] - xs[0])
     spill = np.clip(blur(magic, 0.5 * px) * 0.6 + blur(magic, 1.6 * px) * 0.9, 0, 1)
     return {'height': height.astype(np.float32), 'albedo': np.clip(col, 0, 1).astype(np.float32),
             'silver': np.clip(silver * dais, 0, 1).astype(np.float32), 'magic': magic.astype(np.float32), 'spill': spill.astype(np.float32)}

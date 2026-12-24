@@ -218,8 +218,10 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   has a stone platform under each seat that opens as a trapdoor when its player loses (`scene/platforms.ts`),
   a height map its floor shader floods with water, `scene/mirror.ts` (the props mirrored in it) and
   `scene/mist.ts` (ray-marched mist lit by the lightmap); both draw in `Stage.beforeDraw`, once the camera is placed. The ritual circle: a carved
-  medallion in a clearing at night, its silver, gems and the glowing seal at its heart done in the shader (`RITUAL_MAIN`), a hedge of golden
-  moss round each mat. Meadow: earth clearings at the mat edges
+  medallion in a clearing at night, lit live by its floor shader (`RITUAL_MAIN`) from a relief map (slope, height and moonlight in one
+  picture, with a finer set for the medallion): moon through branches, the seal and gems raking the carving, candles with soft shadows. The hedge round
+  the mats is real strands (`scene/hedge.ts`), and it has the hideout's mist. Its camera sits lower than the other arenas' (`homeView`,
+  `lowered` in `stage.ts`; `CameraRig` reframes through `Stage.onEnvironment`). Meadow: earth clearings at the mat edges
   (a strip of meadow parts duel mats, ~1.3 apart), clover and flower fringe in commander colours, wind-swept grass
   (`WIND_GLSL` gusts shared with the 3D blades in `meadowGrass.ts`), cloud shadows. Shoals: sandbars with lapping
   foam, turquoise-to-blue depth, caustics, sun glints. Mat outlines go through `matShape` (rounded, wandering only
@@ -246,12 +248,13 @@ docs/      this file, arena-reference.md (camera/layout measurements from Arena)
   hopping to fresh spots (`Perch.ok`: on the heap, clear of the headstones), cocking their heads. The grave stays until the next game; for a loss before you joined
   (`grave(mat, false)`) it's heaped over the mat's middle, since the board it took is unknown.
   The shoals' defeat is still a stand-in (under the tide, cards dissolve).
-  Defeat in the ritual circle (`scene/demon.ts`, from `Table.damned`, nine seconds): the ground opens round a pit of
-  fire (`uRift`: x, z, radius, heat), a demon rises out of it, spreads his wings and roars, and fire runs out over the
-  mat (`uMatLost`; `reached()` is the shader's front in JS, so each card burns as it gets there); he wraps himself in
-  his wings and sinks, and the mat stays charred with a heap of ash where each card lay. He's one skinned mesh with no
-  baked animation: limbs are aimed at directions from a few poses. He leans 56 degrees back, or the overhead camera
-  would see only the top of his head. The floor writes no depth, so `underground()` cuts off what is still in the pit.
+  Defeat in the ritual circle (`scene/demon.ts`, from `Table.damned`, fourteen seconds): the ground opens round a pit of
+  fire (`uRift`: x, z, radius, heat) and a demon rises wrapped in his wings, unfolds them, flings up his arms and fire runs out
+  over the mat (`uMatLost`; `reached()` is the shader's front in JS, so each card burns as it gets there); a bell and a pale light drive him back
+  down, and the mat stays charred with a heap of ash where each card lay. He's one skinned mesh with no baked animation: `KEYS` aims his limbs at
+  directions, each limb reading the clock a little after the one it hangs from. He leans back a little less than the camera looks down.
+  The flames are a volume (`scene/blaze.ts`, ray-marched small like the mist, stopped at his depth); it also draws his shadow and the pale
+  light. The floor writes no depth, so `underground()` cuts off what is still in the pit.
   Up to three at once; the heaps blow away when the table closes up into a duel.
   Each open-air table has life of its own, placed on open ground the camera sees (`envLife.ts`: clear of the mats
   and of every card, since piles sit just outside the mats; placed 1 s after a layout so the camera has settled).

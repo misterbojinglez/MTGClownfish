@@ -8,7 +8,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createPalmPass, PALM_DURATION, PALM_IMPACT } from './counterPalm';
 import { onSettings, settings } from '../settings';
 import { uiZoom } from '../uiScale';
-import { blenderFloor, DIMIR_GROUND, envInfo, floorFragment, type EnvId } from './environments';
+import { blenderFloor, DIMIR_GROUND, envInfo, floorFragment, RITUAL_FLOOR, type EnvId } from './environments';
 import { ShoalsLife } from './shoalsLife';
 import { Platforms } from './platforms';
 import { ArenaSet, BOROS, DIMIR, ORZHOV, RITUAL, SELESNYA } from './arenaSet';
@@ -46,6 +46,20 @@ export const HOME_VIEW: CameraView = {
   dist: CAMERA_POS.distanceTo(CAMERA_TARGET),
   pitch: Math.atan2(CAMERA_POS.y - CAMERA_TARGET.y, CAMERA_POS.z - CAMERA_TARGET.z),
 };
+
+/**
+ * The ritual circle's: lower, looking across the clearing instead of down on it, so the medallion lies as an ellipse, the
+ * hedge and the trees stand up, and the demon is seen rising rather than from above.
+ */
+const LOW_VIEW: CameraView = { target: new THREE.Vector3(0, 0, 0.35), yaw: 0, dist: 52.5, pitch: 1.0 };
+
+/** How a duel is framed in an arena, and how much lower than usual the camera sits there in bigger games. */
+export function homeView(env: EnvId | null): CameraView {
+  return env === 'ritual' ? LOW_VIEW : HOME_VIEW;
+}
+export function lowered(env: EnvId | null): number {
+  return env === 'ritual' ? 0.17 : 0;
+}
 
 export function cameraPosition(v: CameraView, out = new THREE.Vector3()): THREE.Vector3 {
   const flat = Math.cos(v.pitch) * v.dist;
@@ -336,6 +350,11 @@ export class Stage {
   /** Glide the camera to a view (seconds; 0 = cut). Yaw takes the short way round. */
   setView(v: CameraView, duration = 0.9): void {
     this.viewTween?.kill();
+    // (behind the menus: the drift goes on from here)
+    if (this.attractFrom) {
+      this.attractFrom = { ...v, target: v.target.clone() };
+      return;
+    }
     const from = this.view;
     let yaw = v.yaw;
     while (yaw - from.yaw > Math.PI) yaw -= Math.PI * 2;
@@ -451,7 +470,7 @@ export class Stage {
       this.useLightmap(bf.light);
     }
     this.useGoldMask(bf?.gold ?? null);
-    this.useFlood(bf?.height ?? null, bf?.canopy ?? null, bf?.carve ?? null);
+    this.useMaps(bf);
     this.useDetail(bf?.detail ?? null, bf?.detailSize ?? 12);
     this.placeFloor();
     // daylight for the open-air tables: a brighter, neutral sky over the cards, the ground's colour beneath
@@ -487,8 +506,12 @@ export class Stage {
       this.hemiLight.intensity = 0.75;
     }
     this.renderer.shadowMap.needsUpdate = true;
+    this.onEnvironment?.();
     this.wake();
   }
+
+  /** Called when the arena changes: the camera sees each from its own height (camera.ts). */
+  onEnvironment: (() => void) | null = null;
 
   /** The floor shader's uniforms, for what lives on it (ShoalsLife, the Blender arenas' sets). */
   get lifeUniforms(): Record<string, THREE.IUniform> {
@@ -633,20 +656,21 @@ export class Stage {
     });
   }
 
-  /** A flooded floor's height map and engraving (linear), and the picture its water mirrors overhead, each loaded once; null: none. */
-  private wantFlood = '';
-  private useFlood(height: string | null, canopy: string | null, carve: string | null): void {
+  /**
+   * The rest of a Blender arena's maps, each loaded once: how high its floor stands, what its water mirrors, what's
+   * engraved in it (Dimir); its relief and the medallion's own (the ritual circle).
+   */
+  private wantMaps = '';
+  private useMaps(bf: ReturnType<typeof blenderFloor>): void {
     const u = this.tableMaterial.uniforms;
-    this.wantFlood = height ?? '';
-    u.uHasHeight.value = 0;
-    u.uHasCanopy.value = 0;
-    u.uHasCarve.value = 0;
-    for (const [src, map, has] of [[height, u.uHeight, u.uHasHeight], [canopy, u.uCanopy, u.uHasCanopy], [carve, u.uCarve, u.uHasCarve]] as const) {
+    this.wantMaps = bf?.src ?? '';
+    for (const [name, src] of [['Height', bf?.height], ['Canopy', bf?.canopy], ['Carve', bf?.carve], ['Dais', bf?.dais], ['DaisRelief', bf?.daisRelief], ['DaisGlow', bf?.daisGlow]] as const) {
+      u[`uHas${name}`].value = 0;
       if (!src) continue;
       const put = (tex: THREE.Texture) => {
-        if (this.wantFlood !== height) return;
-        map.value = tex;
-        has.value = 1;
+        if (this.wantMaps !== bf!.src) return;
+        u[`u${name}`].value = tex;
+        u[`uHas${name}`].value = 1;
         this.wake();
       };
       const have = this.lightTextures.get(src);
@@ -655,7 +679,10 @@ export class Stage {
         continue;
       }
       new THREE.TextureLoader().load(src, (tex) => {
-        if (src === canopy) tex.colorSpace = THREE.SRGBColorSpace;
+        if (name === 'Canopy' || name === 'Dais') tex.colorSpace = THREE.SRGBColorSpace;
+        if (name.startsWith('Dais') || src === RITUAL_FLOOR.height) tex.anisotropy = 8;
+        // (grey: one byte a pixel on the graphics card, not four)
+        if (src.includes('relief')) tex.format = THREE.RedFormat;
         this.lightTextures.set(src, tex);
         put(tex);
       });
@@ -964,6 +991,11 @@ export class Stage {
         uCanopy: { value: null as THREE.Texture | null },
         uHasCanopy: { value: 0 },
         // the sigil engraved round the eye there (CARVE_GLSL)
+        // the ritual circle's medallion close up, and the ground's distance from its hedge (hedge.ts) over uHedgeAt (x, z, width, depth)
+        uDais: { value: null as THREE.Texture | null }, uHasDais: { value: 0 },
+        uDaisRelief: { value: null as THREE.Texture | null }, uHasDaisRelief: { value: 0 },
+        uDaisGlow: { value: null as THREE.Texture | null }, uHasDaisGlow: { value: 0 },
+        uHedge: { value: null as THREE.Texture | null }, uHedgeAt: { value: new THREE.Vector4() },
         uCarve: { value: null as THREE.Texture | null },
         uHasCarve: { value: 0 },
         uMirror: { value: null as THREE.Texture | null },

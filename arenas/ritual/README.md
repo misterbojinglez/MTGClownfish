@@ -7,18 +7,20 @@ Shared helpers: `arenas/kit.py` and `arenas/propkit.py`.
 
 | File | What it is |
 |---|---|
-| `maps.py` | the floor worked out with numpy: height, colour, and the masks for what the game draws itself: red, the violet glass of the star and the gems; green, silver |
-| `clearing.py` | the light (`SUN_FROM`, the moon over the far left) |
+| `maps.py` | the floor worked out with numpy: height, colour, the moonlight through the branches, and the masks for what the game draws itself: red, the violet glass of the star and the gems; green, silver. Once for the whole clearing, and once finer for the medallion (`dais`) |
+| `clearing.py` | the light: an even sky for the colour, and the moon over the far left (`SUN_FROM`) |
 | `props.py` | dead tree, candle on its stump, stump, fallen branch, wisp |
-| `render.py` | `floor`, `maps` (`glow`), `light` (the lightmap) |
+| `render.py` | `floor`, `relief`, `maps` (`glow`), each also with `dais`; `light` (the lightmap the mist is lit by). `--preview` is quick and rough |
 | `props_blend.py`, `web.json` | the props for blender-to-web's export, and its contract. `cull` is `none`: the section cull cut holes in the tree |
-| `demon.py` | the demon who comes for a losing player: body, wings, bones |
+| `demon.py` | the demon who comes for a losing player: body, wings, fingers, bones |
 
 ```sh
 B=/Applications/Blender.app/Contents/MacOS/Blender
 cd arenas/ritual
-$B -b --factory-startup -P render.py -- floor     # out/floor.png -> client/public/arena/ritual/floor.webp
-$B -b --factory-startup -P render.py -- maps      # out/glow.png -> glow.webp; again whenever maps.py changes, with floor
+for m in floor relief maps; do      # out/floor.png, relief.png, glow.png, and the same with _dais
+  $B -b --factory-startup -P render.py -- $m
+  $B -b --factory-startup -P render.py -- $m dais
+done                                # -> client/public/arena/ritual/*.webp with cwebp (relief: -q 76 -m 6, relief_dais: -q 80 -m 6)
 $B -b --factory-startup -P render.py -- light     # out/light.png -> light.webp
 $B -b --factory-startup -P props_blend.py         # out/props.blend
 mkdir -p web && cp web.json web/
@@ -27,21 +29,26 @@ $B -b <repo>/arenas/ritual/out/props.blend --factory-startup -P build_web_glb.py
 python3 finish.py <repo>/arenas/ritual/web/web.json --source <repo>/arenas/ritual/out/props.blend   # look at web_out/compare_*.jpg
 # web/web_out/props.glb -> client/public/arena/ritual/props.glb
 
-$B -b --factory-startup -P demon.py               # (from arenas/ritual again) out/demon.glb, compressed with meshopt -> client/public/arena/ritual/demon.glb
+$B -b --factory-startup -P demon.py               # (from arenas/ritual again) out/demon.glb
+node ~/.claude/skills/blender-to-web/scripts/gltf_tools.mjs compress out/demon.glb ../../client/public/arena/ritual/demon.glb
 $B -b --factory-startup -P demon.py -- look       # out/demon_front.png, out/demon_head.png
 ```
 
-The chooser's picture (`client/public/env/ritual.jpg`, 480 x 270) is the game itself, seen from lower down with no cards on the table and the hedge
-drawn as one ring round the medallion.
+`relief.png` is four grey pictures in one: how the ground slopes east (top left) and north (top right), its height (bottom left) and the
+moon on it (bottom right); `relief()` in the floor shader reads it back.
+
+The chooser's picture (`client/public/env/ritual.jpg`, 480 x 270) is the game itself, seen from lower down with no cards on the table.
 
 The game side:
 
 - `RITUAL` in `client/src/scene/arenaSet.ts`: where the props stand; `dressClearing()` brings up the dark-baked wood and adds the
   candles' glass and the wisps' halos.
-- `RITUAL_MAIN` in `client/src/scene/environments.ts`: night over the floor, the silver, glass and seal, the hedge round each mat (with
-  blossoms in its commander's colours), the pit the demon comes from, and burnt ground.
+- `RITUAL_MAIN` in `client/src/scene/environments.ts`: the ground lit live (moon, seal, gems, candles, wisps, hedge), the silver, glass and
+  seal, the pit the demon comes from, and burnt ground.
+- `client/src/scene/hedge.ts`: the hedge of golden moss, grown round whatever mats there are, with blossoms in the commanders' colours.
 - `client/src/scene/demon.ts`: the demon's coming, start to finish. `REST` there is how he's built in `demon.py`: change both.
+- `client/src/scene/blaze.ts`: the fire, his shadow, and the light that drives him off.
 
-If the light moves in `clearing.py`, render `floor` and `light` again and change `silver()` and the key light
+If the light moves in `clearing.py`, render all of it again and change `Lm` in `RITUAL_MAIN`, the mist's `sun` in `RITUAL` and the key light
 (`Stage.setEnvironment`) to match. Coordinates as the other arenas: Blender is Z-up, the game Y-up; game (x, y, z) is
 Blender (x, -z, y). The medallion's centre is game (0, 0, -2.35).

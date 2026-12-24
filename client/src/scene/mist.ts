@@ -24,12 +24,14 @@ export interface MistOptions {
   over: number;
   light: string;
   glow: string;
+  /** its lamps' colour, when it isn't the magic's */
+  lamp?: string;
 }
 
 const NOISE = 32;
 
 /** Tileable smooth 3D noise, one byte a cell: the wisps. */
-function noiseVolume(): THREE.Data3DTexture {
+export function noiseVolume(): THREE.Data3DTexture {
   const data = new Uint8Array(NOISE ** 3);
   const lattice = (p: number, s: number) => {
     const v = new Float32Array(p ** 3).map((_, i) => {
@@ -62,7 +64,7 @@ function noiseVolume(): THREE.Data3DTexture {
   return t;
 }
 
-const FULLSCREEN = /* glsl */ `varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
+export const FULLSCREEN = /* glsl */ `varying vec2 vUv; void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
 export class Mist {
   /** the mist laid over the picture: add it to the arena's group */
@@ -70,6 +72,8 @@ export class Mist {
   /** glowing props that light it: x, y, z, and how far their light carries */
   readonly lamps = { value: Array.from({ length: 8 }, () => new THREE.Vector4()) };
   readonly lampCount = { value: 0 };
+  /** each lamp's own colour, and how strongly it lights the mist (at first, the magic's) */
+  readonly lampCols: { value: THREE.Color[] };
   private readonly target = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.Camera();
@@ -81,6 +85,7 @@ export class Mist {
   constructor(private readonly stage: Stage, o: MistOptions, ground = 0) {
     const u = stage.lifeUniforms;
     const sun = o.sun.clone().normalize();
+    this.lampCols = { value: Array.from({ length: 8 }, () => new THREE.Color(o.glow).multiplyScalar(0.85)) };
     this.march = new THREE.ShaderMaterial({
       depthTest: false,
       depthWrite: false,
@@ -89,7 +94,7 @@ export class Mist {
         // the floor's own, shared, so the mist can't fall out of step with it
         uTime: u.uTime, uMats: u.uMats, uMatCount: u.uMatCount, uMatLost: u.uMatLost, uCircle: u.uCircle, uFloorRect: u.uFloorRect,
         uFloorLight: u.uFloorLight, uHasLight: u.uHasLight, uGold: u.uGold, uHasGold: u.uHasGold, uBolt: u.uBolt,
-        uInverse: this.inverse, uEye: this.eye, uLamps: this.lamps, uLampCount: this.lampCount,
+        uInverse: this.inverse, uEye: this.eye, uLamps: this.lamps, uLampCols: this.lampCols, uLampCount: this.lampCount,
         uNoise: { value: noiseVolume() }, uSun: { value: sun }, uTop: { value: o.top }, uDensity: { value: o.density },
         uLight: { value: new THREE.Color(o.light) }, uGlow: { value: new THREE.Color(o.glow) }, uGround: { value: ground },
       },
@@ -98,7 +103,7 @@ export class Mist {
         precision highp sampler3D;
         uniform float uTime; uniform vec4 uMats[4]; uniform int uMatCount; uniform float uMatLost[4]; uniform vec3 uCircle; uniform vec4 uFloorRect;
         uniform sampler2D uFloorLight; uniform float uHasLight; uniform sampler2D uGold; uniform float uHasGold; uniform float uBolt;
-        uniform mat4 uInverse; uniform vec3 uEye; uniform vec4 uLamps[8]; uniform int uLampCount;
+        uniform mat4 uInverse; uniform vec3 uEye; uniform vec4 uLamps[8]; uniform vec3 uLampCols[8]; uniform int uLampCount;
         uniform sampler3D uNoise; uniform vec3 uSun; uniform float uTop; uniform float uDensity; uniform vec3 uLight; uniform vec3 uGlow; uniform float uGround;
         varying vec2 vUv;
         vec2 floorUv(vec2 p) { return vec2(0.5 + (p.x - uFloorRect.x) / uFloorRect.z, 0.5226 - (p.y - uFloorRect.y) / uFloorRect.w); }
@@ -156,7 +161,7 @@ export class Mist {
             for (int l = 0; l < 8; l++) {
               if (l >= uLampCount) break;
               vec3 r = (x - uLamps[l].xyz) / uLamps[l].w;
-              lit += uGlow * exp(-dot(r, r) * 2.2) * 0.85 * uBolt;
+              lit += uLampCols[l] * exp(-dot(r, r) * 2.2) * uBolt;
             }
             float a = 1.0 - exp(-d * dt);
             sum += lit * a * seen;
