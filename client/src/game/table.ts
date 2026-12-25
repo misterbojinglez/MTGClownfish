@@ -2218,6 +2218,8 @@ export class Table {
 
   /** Where a player's badge is on screen (set by the HUD's owner); arrows at a player end there. */
   badgeAt: ((id: number) => { x: number; y: number } | null) | null = null;
+  /** Where a card on a player's board, or that player's life, shows when their board is out of sight but in a picture (OffscreenBoards). */
+  inPicture: ((playerId: number | null, world: THREE.Vector3 | null) => { x: number; y: number } | null) | null = null;
   /** The whole of a player's badge on screen, notes and all (set by the HUD's owner). */
   plateRect: ((id: number) => DOMRect | null) | null = null;
 
@@ -2377,6 +2379,8 @@ export class Table {
   private floatAtPlayer(pid: number, text: string, kind: 'damage' | 'heal', big = false): void {
     // from the badge, wherever the HUD has put it (else from the seat)
     const w = this.playerWorld(pid);
+    const pictured = this.inPicture?.(pid, null);
+    if (pictured) return floatText(pictured.x - 34, pictured.y + 34, text, kind);
     const s = this.badgeAt?.(pid) ?? (w ? this.toScreen(w) : null);
     if (!s) return;
     floatText(s.x, s.y - 40, text, kind, big);
@@ -2385,8 +2389,9 @@ export class Table {
   private floatAtCard(id: number, text: string, big = false): void {
     const w = this.cardWorld(id);
     if (!w) return;
-    const s = this.toScreen(w);
-    floatText(s.x, s.y, text, 'damage', big);
+    const pictured = this.inPicture?.(this.cards.get(id)!.state.controller, w);
+    const s = pictured ?? this.toScreen(w);
+    floatText(s.x, s.y, text, 'damage', big && !pictured);
   }
 
   private banner(text: string): void {

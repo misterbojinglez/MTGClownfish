@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pointScale } from './insets';
 import gsap from 'gsap';
 import type { Stage } from './stage';
 import { particleAllowed } from '../settings';
@@ -384,16 +385,16 @@ class SpriteParticles {
       transparent: true,
       depthWrite: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-      uniforms: { uAtlas: { value: atlas }, uBoost: { value: additive ? 1.8 : 1.0 }, uScale: { value: 800 } },
+      uniforms: { uAtlas: { value: atlas }, uBoost: { value: additive ? 1.8 : 1.0 }, uScale: { value: 800 }, uInset: pointScale },
       vertexShader: /* glsl */ `
-        uniform float uScale;
+        uniform float uScale, uInset;
         attribute float size; attribute float alpha; attribute float rot; attribute float frame; attribute vec3 color;
         varying vec3 vColor; varying float vAlpha; varying float vRot; varying float vFrame;
         void main() {
           vColor = color; vAlpha = alpha; vRot = rot; vFrame = frame;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           // size is a diameter in table units
-          gl_PointSize = size * uScale / -mv.z;
+          gl_PointSize = size * uScale * uInset / -mv.z;
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `

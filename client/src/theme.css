@@ -3372,3 +3372,55 @@ img.sym[alt='{P}'] {
 .grid-board .prompt-text.idle {
   display: none;
 }
+
+/* a board out of the camera's sight, pictured in its corner while something happens on it (game/offscreen.ts): the
+   picture itself is on the canvas below, this is its rim, whose it is, and their life */
+#hud > .board-inset {
+  position: absolute;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: 3px 10px 0;
+  color: #fff;
+  font-family: var(--display);
+  font-variant-numeric: lining-nums tabular-nums;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--seat, var(--silver)), 0 10px 34px rgba(0, 0, 0, 0.75);
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+}
+#hud > .board-inset.show {
+  pointer-events: auto;
+}
+.board-inset.show:hover {
+  box-shadow: 0 0 0 3px var(--gilt-hi), 0 10px 34px rgba(0, 0, 0, 0.75);
+}
+.inset-name,
+.inset-life {
+  line-height: 20px;
+  text-shadow: 0 1px 4px #000, 0 0 8px #000;
+}
+.inset-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.inset-life {
+  font-size: 19px;
+  font-weight: 800;
+}
+.inset-life.hurt {
+  animation: hurt 0.6s;
+}
+.inset-life.heal {
+  animation: heal 0.6s;
+}
+body:not(.in-game) .board-inset {
+  display: none;
+}

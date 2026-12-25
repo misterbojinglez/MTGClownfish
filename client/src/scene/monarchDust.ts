@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pointScale } from './insets';
 import type { Stage } from './stage';
 
 /**
@@ -26,9 +27,9 @@ export class MonarchDust {
       this.seeds[i * 4 + 3] = 0.25 + Math.random() * 0.5;
     }
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uColor: { value: new THREE.Color('#ffd76a') } },
-      vertexShader: `attribute float alpha; varying float vA;
-        void main() { vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = 9.0 * (40.0 / -mv.z); gl_Position = projectionMatrix * mv; }`,
+      uniforms: { uColor: { value: new THREE.Color('#ffd76a') }, uInset: pointScale },
+      vertexShader: `uniform float uInset; attribute float alpha; varying float vA;
+        void main() { vA = alpha; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = 9.0 * uInset * (40.0 / -mv.z); gl_Position = projectionMatrix * mv; }`,
       fragmentShader: `uniform vec3 uColor; varying float vA;
         void main() { float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.0, d); gl_FragColor = vec4(uColor * (1.0 + a), a * vA); }`,
       transparent: true,

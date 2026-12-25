@@ -13,6 +13,7 @@ import { ShoalsLife } from './shoalsLife';
 import { Platforms } from './platforms';
 import { ClassicBoard } from './classicBoard';
 import { seating } from './layout';
+import { Insets } from './insets';
 import { ArenaSet, BOROS, DIMIR, ORZHOV, RITUAL, SELESNYA } from './arenaSet';
 
 // Camera framing measured from Arena's battlefield scenes (docs/arena-reference.md).
@@ -113,6 +114,8 @@ export class Stage {
   private hitAmt = 0;
   private spotAmt = 0;
   private readonly tickers = new Set<(dt: number, t: number) => void>();
+  /** pictures of other parts of the table, over the scene (game/offscreen.ts) */
+  readonly insets = new Insets(this);
   /** drawn once the camera is placed, before the scene (Mist, Mirror) */
   readonly beforeDraw = new Set<() => void>();
   private readonly timer = new THREE.Timer();
@@ -948,6 +951,7 @@ export class Stage {
     // what's drawn from this frame's camera before the scene is: the hideout's mist, and its water's mirror
     for (const fn of this.beforeDraw) fn();
     this.composer.render(dt);
+    this.insets.draw(this.composerRatio);
     this.renderOverlay();
   }
 

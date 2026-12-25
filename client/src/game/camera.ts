@@ -291,6 +291,11 @@ export class CameraDirector {
     this.choose({ kind: 'table' });
   }
 
+  /** The Classic board, on Auto: whether the camera has closed in on others and left this player's panel out of sight. */
+  offScreen(pid: number): boolean {
+    return seating.grid && this.auto && this.multiplayer && !this.reseating && this.mode.kind === 'seats' && !this.mode.players.includes(pid);
+  }
+
   isShowing(pid: number | 'table'): boolean {
     if (pid === 'table') return this.mode.kind === 'table';
     return this.mode.kind === 'seats' && this.mode.players.length === 1 && this.mode.players[0] === pid;

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { pointScale } from './insets';
 import gsap from 'gsap';
 import type { Stage } from './stage';
 import { particleAllowed } from '../settings';
@@ -42,13 +43,15 @@ export class Particles {
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
+      uniforms: { uInset: pointScale },
       vertexShader: /* glsl */ `
+        uniform float uInset;
         attribute float size; attribute float alpha; attribute vec3 color;
         varying vec3 vColor; varying float vAlpha;
         void main() {
           vColor = color; vAlpha = alpha;
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = size * 260.0 / -mv.z;
+          gl_PointSize = size * 260.0 * uInset / -mv.z;
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `

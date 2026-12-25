@@ -17,6 +17,7 @@ import { Stage } from './scene/stage';
 import { Table } from './game/table';
 import { Input, type AimTarget } from './game/input';
 import { CameraDirector } from './game/camera';
+import { happenings, OffscreenBoards } from './game/offscreen';
 import { CONVOKE_INPUT, Hud } from './ui/hud';
 import type { BarPlace } from './ui/hud';
 import { TableTalk } from './ui/talk';
@@ -54,6 +55,9 @@ hud.onStackHover = (itemId) => table.focusStack(itemId);
 hud.onStackDrawn = () => table.refreshTethers();
 hud.onStackList = (open) => table.setStackListOpen(open);
 const director = new CameraDirector(stage);
+// what happens on a board the camera has left out of sight shows in a picture of it
+const offscreen = new OffscreenBoards(stage, director, document.getElementById('hud')!);
+table.inPicture = (pid, world) => (pid == null ? null : world ? offscreen.toScreen(pid, world) : offscreen.lifeAt(pid));
 table.onOpponentCast = (card, who) => hud.revealCast(card, `${who} casts ${card.name}`, 2200);
 table.onPlayerHit = (pid, amount) => hud.hitPlate(pid, amount);
 // ?bridge=7778 points the client at another bridge instance (used for automated testing)
@@ -399,6 +403,7 @@ async function handle(msg: ServerMsg): Promise<void> {
       document.body.classList.add('in-game');
       table.reset();
       director.reset();
+      offscreen.reset();
       hud.setStack(null, -1);
       hud.resetPlayers();
       table.localId = msg.you[0];
@@ -591,7 +596,12 @@ async function applyUpdate(msg: UpdateMsg): Promise<void> {
   maybeAutoPay(msg);
   // (known before the table makes their cards: Card Bling can dress the AI players' too)
   for (const p of msg.state.players) if (p.ai) (BLING_OWNER.ai as Set<number>).add(p.id);
-  const animating = table.apply(msg);
+  const happening = happenings(table.state, msg.state);
+  const lead = offscreen.begin(happening);
+  if (lead > 0) await new Promise((r) => setTimeout(r, (lead * 1000) / table.timeScale));
+  // (left the game meanwhile)
+  if (!inGame) return;
+  const animating = table.apply(msg).finally(() => offscreen.end(happening));
   // the camera turns toward what's about to happen while it animates
   director.update(table.state!, table.localId, msg.events, msg.selection, table.targetablePlayers());
   explainCombat(msg);
@@ -670,6 +680,7 @@ function leaveTable(keepQueue = false): void {
   if (!keepQueue) queue.length = 0;
   table.reset();
   director.reset();
+  offscreen.reset();
   hud.resetPlayers();
   hud.setStack(null, -1);
   hud.closeOverlay();
@@ -1215,7 +1226,8 @@ stage.onTick(() => {
   const asked = table.targetablePlayers(), defender = table.currentDefender();
   hud.updatePlayers(table.shownState() ?? s, table.localId, screen, asked, defender, panelBars(s));
   stage.board.ask(defender != null ? [...asked, defender] : asked);
-  hud.cutBars(seating.grid ? table.raisedCards() : []);
+  offscreen.frame(table.shownState() ?? s, { hand: window.innerHeight - handTopFromBottom(), prompt: hud.promptTop() });
+  hud.cutBars(seating.grid ? [...table.raisedCards(), ...offscreen.outlines()] : []);
   const room = seating.grid && director.mode.kind === 'table' ? promptRoom(s, table.localId) : null;
   hud.placePrompt(room && { ...table.toScreen(room.from), side: room.side });
   hud.placeYou(table.localId, handTopFromBottom());

@@ -1648,6 +1648,11 @@ export class Hud {
     }
   }
 
+  /** The top of the prompt and buttons at the bottom right (CSS pixels). */
+  promptTop(): number {
+    return this.promptBox.getBoundingClientRect().top;
+  }
+
   /** Told when the prompt at the bottom right changes size. */
   onPromptSize: (() => void) | null = null;
 
