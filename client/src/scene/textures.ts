@@ -223,6 +223,48 @@ function keepLookup(k: string, raw: any): void {
   void lookups().then((c) => c?.put(lookupUrl(k), new Response(JSON.stringify(slim), { headers: { 'Content-Type': 'application/json' } }))).catch(() => {});
 }
 
+/** An illustration kept on this machine. */
+export interface KeptArt {
+  name: string;
+  artist: string;
+  load: () => Promise<Blob>;
+}
+
+/** where the service worker keeps images (public/card-cache-sw.js) */
+const KEPT_IMAGES = 'card-art-v1';
+
+/**
+ * Every card looked up on this machine, each to be opened for its illustration (null: it has none worth showing alone,
+ * or the picture itself isn't kept). `fetching`: a picture that isn't kept is fetched instead.
+ */
+export async function keptArt(fetching = false): Promise<(() => Promise<KeptArt | null>)[]> {
+  const [store, images] = [await lookups(), typeof caches === 'undefined' ? null : await caches.open(KEPT_IMAGES).catch(() => null)];
+  if (!store || !images) return [];
+  const have = new Set((await images.keys()).map((r) => r.url).filter((u) => u.includes('/art_crop/')));
+  if (!have.size && !fetching) return [];
+  // (the same card can have been looked up by name and by printing: once is enough)
+  const seen = new Map<string, Request>();
+  for (const r of await store.keys()) {
+    const name = decodeURIComponent(r.url.split('/__card-lookup/')[1] ?? '').split('|')[0];
+    if (name) seen.set(name, r);
+  }
+  return [...seen].map(([name, req]) => async () => {
+    const card = await store.match(req).then((r) => r?.json()).catch(() => null);
+    if (!card || /token|emblem|art_series|saga|class|case|planar|scheme|vanguard|split|flip|aftermath/.test(card.layout ?? '')) return null;
+    if (/memorabilia|funny|token/.test(card.set_type ?? '') || card.image_status === 'placeholder' || card.image_status === 'missing') return null;
+    // (printings from before 2015 are scans of paper: their print's dots show at a window's size)
+    if (card.frame !== '2015' && card.frame !== 'future') return null;
+    const face = card.card_faces?.find((f: any) => f.name === name && f.image_uris) ?? card.card_faces?.find((f: any) => f.image_uris) ?? card;
+    const url: string | undefined = face.image_uris?.art_crop;
+    if (!url || (!fetching && !have.has(url))) return null;
+    return {
+      name: face.printed_name ?? face.name ?? name,
+      artist: face.artist ?? card.artist ?? '',
+      load: async () => ((await images.match(url)) ?? (await fetch(url, { mode: 'cors', credentials: 'omit' }))).blob(),
+    };
+  });
+}
+
 /**
  * Keeps every card in these decks on this machine ahead of play: its lookup, and its images (the service worker keeps
  * them as they're fetched). Quietly, a few at a time, in the background; a card kept already costs nothing.

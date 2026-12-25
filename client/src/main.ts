@@ -21,6 +21,7 @@ import { CONVOKE_INPUT, Hud } from './ui/hud';
 import type { BarPlace } from './ui/hud';
 import { TableTalk } from './ui/talk';
 import { stepAmbient } from './ui/ambient';
+import { MenuArt } from './ui/menuArt';
 import { manaWheel } from './ui/manaWheel';
 import { countPicker } from './ui/countPicker';
 import { sfx } from './audio';
@@ -679,9 +680,13 @@ function backToLobbyOrMenu(): void {
   else showMenu();
 }
 
+const menuArt = new MenuArt(document.getElementById('hud')!);
+menuArt.onCover = (covered) => stage.setCovered(covered);
+
 function showMenu(): void {
   if (onRelay) return showJoin(null);
-  // the chosen battlefield drifts slowly behind the menus (and the setup screen, where it can be changed)
+  // the chosen battlefield drifts slowly behind the setup screen (where it can be changed), and behind the start screen
+  // when there's no card art kept to put there
   stage.setAttract(true);
   hud.menu(
     async (format, players, title) => {
@@ -691,6 +696,7 @@ function showMenu(): void {
     },
     () => onlineChooser(document.getElementById('hud')!, relayHttp, (format, players) => void hostOnline(format, players)),
   );
+  menuArt.show();
 }
 
 /** Host an online game: your name, then the bridge opens a lobby on the relay and the code comes back. */

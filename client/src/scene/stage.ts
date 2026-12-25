@@ -158,6 +158,13 @@ export class Stage {
   /** frame-rate governor: when the next frame is due (ms), and until when the table counts as moving */
   private nextFrameAt = 0;
   private wakeUntil = 0;
+  /** something opaque lies over the whole table (the start screen's art): two frames a second keep it ready to be seen */
+  private covered = false;
+  setCovered(on: boolean): void {
+    if (this.covered && !on) this.nextFrameAt = 0;
+    this.covered = on;
+    this.wake();
+  }
   /** idle frames since shadows were last drawn */
   private idleShadowFrames = 0;
   /** other systems that are mid-animation (particles still alive...) */
@@ -286,6 +293,7 @@ export class Stage {
 
   /** Milliseconds between frames under the frame-rate setting; 0 = every display refresh. */
   private frameInterval(moving: boolean): number {
+    if (this.covered) return 500;
     switch (settings.frameRate) {
       case 'max':
         return 0;
