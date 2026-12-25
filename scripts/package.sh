@@ -11,14 +11,16 @@
 #
 # Temurin JDKs are downloaded once into dist/.jdk (checksums verified), Electron once into its own cache. This
 # must run on an Apple Silicon Mac: its JDK's jlink builds all three runtimes (jlink can target other platforms
-# from their jmods, same version), and the Macs' apps are signed (ad hoc) with its codesign.
+# from their jmods, same version), and the Macs' apps are signed there (sign-mac.sh: with your Developer ID, and
+# notarized, when the keychain has them; else ad hoc).
+# CLOWNFISH_DIST builds somewhere other than dist/.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DIST="$ROOT/dist"
+DIST="${CLOWNFISH_DIST:-$ROOT/dist}"
 JAR="$ROOT/bridge/target/forge-bridge-0.1.0.jar"
 RES="$ROOT/engine/forge/forge-gui/res"
 PAYLOAD="$DIST/.payload"
-JDKS="$DIST/.jdk"
+JDKS="$ROOT/dist/.jdk"
 
 # one exact Temurin build for every platform (jlink needs matching versions)
 JDK_RELEASE="jdk-17.0.21+9"
@@ -124,6 +126,7 @@ MAC_HOW='To start:
   2. The first time, macOS says it can'"'"'t check the app for malicious software. Click Done, then open
      System Settings > Privacy & Security, scroll down and click "Open Anyway" next to MTGClownfish
      (on older macOS: right-click the app > Open > Open). After that it opens normally.'
+MAC_HOW_NOTARIZED='To start: drag MTGClownfish.app into your Applications folder, then open it from there.'
 WIN_HOW='To start:
   1. Unzip the whole folder somewhere (your Documents, say), not just the .exe.
   2. Open the folder and double-click MTGClownfish.exe.
@@ -153,6 +156,9 @@ for t in "${TARGETS[@]}"; do
   rsync -a "$PAYLOAD/" "$game/"
   "$JLINK" --module-path "$home/jmods" --add-modules "$MODULES" \
     --strip-debug --no-man-pages --no-header-files --compress=2 --output "$game/runtime"
+  # Apple checks the libraries inside the jar too. These only speed up networking and compression the game doesn't
+  # use (Java does without them), so they go rather than being signed
+  if [ "$os" = mac ]; then zip -qd "$game/forge-bridge.jar" 'META-INF/native/*.jnilib' 'net/jpountz/util/darwin/*'; fi
   # jlink leaves some files read-only, which gets in the way of unzipping over an old copy or deleting it
   chmod -R u+w "$game/runtime"
   # its legal/ notices are symlinks between modules, which the packager would copy as links into this machine's
@@ -174,11 +180,14 @@ for t in "${TARGETS[@]}"; do
   case "$os" in
     mac)
       mv "$built/MTGClownfish.app" "$out/"
-      # every binary on a Mac needs a valid signature (Apple Silicon won't run one without), and changing the
-      # app's resources broke Electron's: sign the whole app again, ad hoc
-      codesign --force --deep --sign - "$out/MTGClownfish.app"
-      codesign --verify --deep --strict "$out/MTGClownfish.app"
-      readme "$out" "$MAC_HOW"
+      # Electron's boilerplate says the app may want these; it never asks for them
+      for k in NSAudioCapture NSBluetoothAlways NSBluetoothPeripheral NSCamera NSMicrophone; do
+        plutil -remove "${k}UsageDescription" "$out/MTGClownfish.app/Contents/Info.plist" 2>/dev/null || true
+      done
+      # changing the app's resources broke Electron's signature, and a Mac won't run it without one
+      signed=$("$ROOT/scripts/sign-mac.sh" "$out/MTGClownfish.app" | tail -1)
+      echo "signature: $signed"
+      if [ "$signed" = notarized ]; then readme "$out" "$MAC_HOW_NOTARIZED"; else readme "$out" "$MAC_HOW"; fi
       # ditto keeps the app's framework symlinks and permissions intact
       (cd "$DIST" && ditto -c -k --keepParent "MTGClownfish-$name" "MTGClownfish-$name.zip")
       ;;
