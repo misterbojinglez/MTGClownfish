@@ -44,11 +44,12 @@ export interface EnvInfo {
   fade: string;
 }
 
+/** In the chooser's order: the default (settings.ts) first, and Classic always last. */
 export const ENVIRONMENTS: EnvInfo[] = [
+  { id: 'orzhov', name: 'Orzhov Basilica', blurb: 'Marble, gold and stained glass', thumb: '/env/orzhov.jpg', sky: '#08070a', fade: '#ff8a3a' },
   { id: 'ritual', name: 'Ritual Circle', blurb: 'Violet magic, golden moss and candlelight', thumb: '/env/ritual.jpg', sky: '#05040a', fade: '#ff7a2a' },
   { id: 'selesnya', name: 'Selesnya Enclave', blurb: 'Roots, moss and sunlight', thumb: '/env/selesnya.jpg', sky: '#141c0c', fade: '#b8e070' },
   { id: 'shoals', name: 'Shoals', blurb: 'Sandbars in a shallow sea', thumb: '/env/shoals.jpg', sky: '#0b3d63', fade: '#8fe6ff' },
-  { id: 'orzhov', name: 'Orzhov Basilica', blurb: 'Marble, gold and stained glass', thumb: '/env/orzhov.jpg', sky: '#08070a', fade: '#ff8a3a' },
   { id: 'boros', name: 'Boros Fortress', blurb: 'Sandstone, steel and sunfire', thumb: '/env/boros.jpg', sky: '#140d08', fade: '#ff7a2a' },
   { id: 'dimir', name: 'Dimir Hideout', blurb: 'Black water, mist and blue lightning', thumb: '/env/dimir.jpg', sky: '#05080d', fade: '#4a78ff' },
   { id: 'classic', name: 'Classic', blurb: 'Every board facing you, side by side on dark glass', thumb: '/env/classic.jpg', sky: '#030407', fade: '#9fd8ff' },

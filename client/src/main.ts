@@ -1195,9 +1195,10 @@ stage.onTick((dt) => stepAmbient(dt));
 function panelBars(s: NonNullable<typeof table.state>): Map<number, BarPlace> | null {
   if (!seating.grid) return null;
   const out = new Map<number, BarPlace>();
+  const { mode } = director;
   for (const [pid, corners] of panelHeaders(s, table.localId)) {
     const [top, left, right] = corners.map((c) => table.toScreen(c));
-    out.set(pid, { x: left.x, y: top.y, w: right.x - left.x, h: left.y - top.y, accent: stage.board.accentOf(pid) });
+    out.set(pid, { x: left.x, y: top.y, w: right.x - left.x, h: left.y - top.y, accent: stage.board.accentOf(pid), aside: mode.kind === 'seats' && !mode.players.includes(pid) });
   }
   return out;
 }
@@ -1306,7 +1307,7 @@ function refreshViewBar(): void {
   // each name with its deck's Commander bracket, e.g. "Quill (B3)"
   const names = new Map(table.state.players.map((p) => [p.id, p.bracket ? `${p.name} (${p.bracket.label})` : p.name]));
   const showing = director.isShowing('table') ? 'table' : director.seats.find((f) => director.isShowing(f.playerId))?.playerId ?? null;
-  hud.viewBar({ seats: director.seats.map((f) => ({ id: f.playerId, name: names.get(f.playerId) ?? '?', local: f.local })), showing, auto: seating.grid ? null : director.auto }, viewHandlers);
+  hud.viewBar({ seats: director.seats.map((f) => ({ id: f.playerId, name: names.get(f.playerId) ?? '?', local: f.local })), showing, auto: director.auto }, viewHandlers);
 }
 const viewHandlers = {
   table: () => director.showTable(),

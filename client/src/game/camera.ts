@@ -165,9 +165,9 @@ export class CameraDirector {
       else if (this.mode.kind === 'seats' && this.mode.players.length === 1 && this.mode.players[0] === localId) this.stage.setView(this.viewFor(this.mode), 0.6);
     }
     if (!this.multiplayer) return;
-    if (seating.grid) return this.watchGrid(state, events, selection, targetable);
     // an opponent's board framed on its own grows or shrinks: keep it filling the view
-    if (this.mode.kind === 'seats' && this.mode.players.length === 1 && this.mode.players[0] !== localId) {
+    // (the Classic board frames the whole panel, however many cards are on it)
+    if (!seating.grid && this.mode.kind === 'seats' && this.mode.players.length === 1 && this.mode.players[0] !== localId) {
       const n = state.players.find((p) => p.id === (this.mode as { players: number[] }).players[0])?.zones.Battlefield.length ?? -1;
       if (this.framedCount >= 0 && n !== this.framedCount) this.stage.setView(this.viewFor(this.mode), 0.6);
     }
@@ -225,19 +225,6 @@ export class CameraDirector {
 
     // 3. otherwise: the player whose turn it is (your own turn shows the whole table)
     if (turnBegan || hadPrompt || this.lastKey === '') this.frameTurn();
-  }
-
-  /**
-   * The Classic board shows everyone at once, so the camera stays put. Only a panel you've zoomed in on gives way: when
-   * the next turn begins, or something happens (or is asked of you) on a panel out of view.
-   */
-  private watchGrid(state: GameState, events: GameEvent[], selection: Selection, targetable: Set<number>): void {
-    if (this.mode.kind === 'table') return;
-    const { players } = this.mode;
-    const busy = [...this.actionSeats(state), ...this.seatsNeeded(state, selection, targetable)];
-    if (!events.some((e) => e.event === 'TurnBegan') && busy.every((pid) => players.includes(pid))) return;
-    this.manual = false;
-    this.go({ kind: 'table' });
   }
 
   /**
@@ -311,12 +298,13 @@ export class CameraDirector {
 
   private frameTurn(): void {
     const pid = this.activePlayer;
-    if (seating.grid || pid == null || pid === this.localId) this.go({ kind: 'table' });
+    if (pid == null || pid === this.localId) this.go({ kind: 'table' });
     else this.go({ kind: 'seats', players: [pid] });
   }
 
   private frameSeats(players: number[]): void {
-    if (players.length >= this.frames.length) this.go({ kind: 'table' });
+    // (two of the Classic board's panels take as much room as all of them: nothing to gain by leaving the rest out)
+    if (players.length >= this.frames.length || (seating.grid && players.length > 1)) this.go({ kind: 'table' });
     else this.go({ kind: 'seats', players });
   }
 

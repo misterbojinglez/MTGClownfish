@@ -66,7 +66,7 @@ export interface ViewBarState {
   seats: { id: number; name: string; local: boolean }[];
   /** 'table', a player id, or null for a framing of several seats */
   showing: number | 'table' | null;
-  auto: boolean | null;
+  auto: boolean;
 }
 
 /** Where a player's bar lies on the Classic board (CSS pixels), and the colour of their panel. */
@@ -76,6 +76,8 @@ export interface BarPlace {
   w: number;
   h: number;
   accent: string | null;
+  /** the camera is on someone else's panel: this one is cut off at the edge, or under your hand and the buttons */
+  aside: boolean;
 }
 
 export interface ViewBarHandlers {
@@ -1896,8 +1898,6 @@ export class Hud {
     };
     btn('Table', state.showing === 'table', 'See the whole table (0)', on.table);
     state.seats.forEach((seat, i) => btn(seat.local ? 'You' : seat.name, state.showing === seat.id, `Look at ${seat.local ? 'your side' : seat.name} (${i + 1})`, () => on.seat(seat.id)));
-    // (the Classic board keeps everyone in view: nothing to follow)
-    if (state.auto == null) return;
     const auto = btn('Auto', state.auto, 'Camera follows the game: whose turn it is, combat, what you need to pick (C)', () => on.auto(!state.auto));
     auto.classList.add('auto');
   }
@@ -1957,6 +1957,7 @@ export class Hud {
       plate.classList.toggle('gone', p.lost && p.id !== localId && !screen.has(p.id));
       plate.classList.toggle('targetable', targetable.has(p.id) && defender !== p.id);
       plate.classList.toggle('defending', defender === p.id);
+      plate.classList.toggle('aside', !!bar?.aside && !targetable.has(p.id) && defender !== p.id);
       // your badge comes forward while attackers are coming at you
       if (p.id === localId) plate.classList.toggle('attacked', (state.combat ?? []).some((a) => a.defender?.player === p.id));
       const lifeEl = plate.querySelector<HTMLDivElement>('.life')!;

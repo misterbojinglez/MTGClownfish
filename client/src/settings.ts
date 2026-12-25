@@ -63,11 +63,11 @@ export interface Settings {
 
 export type AutoDecisionScope = 'game' | 'session' | 'always';
 
-export const DEFAULT_SETTINGS: Settings = { environment: 'ritual', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on', autoDecisions: 'on', autoDecisionScope: 'session', uiSize: '100', cardStyle: 'print', cardFinish: 'rainbow', cardFrame: 'bordered', cardFinishOn: 'card', cardAi: 'off' };
+export const DEFAULT_SETTINGS: Settings = { environment: 'orzhov', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on', autoDecisions: 'on', autoDecisionScope: 'session', uiSize: '100', cardStyle: 'print', cardFinish: 'rainbow', cardFrame: 'bordered', cardFinishOn: 'card', cardAi: 'off' };
 
 const STORE_KEY = 'mtgclownfish.settings';
 const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
-  environment: ['ritual', 'selesnya', 'shoals', 'orzhov', 'boros', 'dimir', 'classic'],
+  environment: ['orzhov', 'ritual', 'selesnya', 'shoals', 'boros', 'dimir', 'classic'],
   frameRate: ['auto', '30', '60', 'max'],
   particles: ['full', 'reduced', 'off'],
   floorDetail: ['high', 'low'],
