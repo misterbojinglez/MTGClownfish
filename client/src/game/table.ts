@@ -787,9 +787,11 @@ export class Table {
 
   /**
    * Where the stack's top card goes for this window, in the camera's units at its depth: against the right edge
-   * (STACK_EDGE_PX), STACK_TOP from the top, unless a badge or the prompt below would be covered.
+   * (STACK_EDGE_PX), STACK_TOP from the top, unless a badge or the prompt below would be covered. On the Classic
+   * board it stands in the middle of the screen.
    */
   private stackFrame(): StackFrame {
+    if (seating.grid) return { right: (CARD_W * stackScale()) / 2, top: (CARD_H * stackScale()) / 2 };
     const cam = this.stage.camera;
     const halfH = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * -STACK_FAN.anchor.z;
     const halfW = halfH * cam.aspect;

@@ -209,7 +209,7 @@ export const STACK_FAN = {
   dockShift: 14,
 };
 
-/** The stack's cards on the Classic board are a little smaller: as tall as the panel they stand in front of, not yours below it. */
+/** The stack's cards on the Classic board are a little smaller: it stands in the middle, over the boards. */
 export function stackScale(): number {
   return seating.grid ? 1.45 : STACK_FAN.scale;
 }
@@ -235,7 +235,8 @@ export function stackFanLayout(stack: StackItem[], docked = false, frame?: Stack
   const h = CARD_H * scale;
   const anchor = STACK_FAN.anchor.clone();
   if (frame) anchor.set(frame.right - (CARD_W * scale) / 2, frame.top - h / 2, anchor.z);
-  const shift = docked ? STACK_FAN.dockShift : 0;
+  // (moved aside, it ends up equally far off the edge wherever it stood: on the Classic board that's the middle)
+  const shift = docked ? STACK_FAN.dockShift + (seating.grid ? STACK_FAN.anchor.x : 0) : 0;
   // every older card turns the same way, so they all lie in parallel planes: each sits a little further back along
   // that facing, so none cuts through another
   const facing = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), STACK_FAN.turn);

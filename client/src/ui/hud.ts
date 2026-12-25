@@ -1550,8 +1550,6 @@ export class Hud {
     const first = 64;
     const p = this.promptBox.getBoundingClientRect();
     const last = p.height > 0 ? p.top - GAP : window.innerHeight - 260;
-    // (the Classic board's bars run the width of it and lie on the table: the stack stands in front, at the top, off yours)
-    if (this.barred) return Math.max(0, Math.min(first, last - height));
     const badges = [...this.plates.values()]
       .filter((plate) => !plate.classList.contains('you-panel') && !plate.classList.contains('gone'))
       .map((plate) => plate.getBoundingClientRect())
