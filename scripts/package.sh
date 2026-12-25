@@ -96,6 +96,7 @@ VERSION=$(node -p "require('$ROOT/desktop/package.json').version")
 
 readme() {
   local dir=$1 how=$2
+  cp "$ROOT/LICENSE.txt" "$ROOT/LICENSE-EXCEPTION.txt" "$dir/"
   cat > "$dir/README.txt" <<TXT
 MTGClownfish $VERSION: play Magic against Forge AI opponents (1v1 or 4-player Commander), or online with friends
 
@@ -110,6 +111,9 @@ Card images come from Scryfall, so you need an internet connection.
 Each game is recorded: Help > Open Game Logs. Please send the latest one along when reporting a bug
 (and Help > Open Engine Log if the game stopped or wouldn't start).
 
+MTGClownfish is free software under the GNU General Public License, version 3 (see LICENSE.txt), with no warranty.
+LICENSE-EXCEPTION.txt adds permission to share it combined with GSAP, its animation library.
+Its source code: https://github.com/misterbojinglez/MTGClownfish
 The rules engine is Forge (GPL-3.0, https://github.com/Card-Forge/forge).
 Java runtime: Eclipse Temurin (GPL-2.0 with Classpath Exception, https://adoptium.net). App shell: Electron (MIT).
 TXT

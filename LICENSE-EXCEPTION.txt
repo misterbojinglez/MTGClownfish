@@ -1,0 +1,18 @@
+Additional permission for GSAP
+
+MTGClownfish is licensed under the GNU General Public License, version 3 (see
+LICENSE.txt), with the following additional permission under section 7 of that
+license:
+
+  If you modify MTGClownfish, or any covered work, by linking or combining it
+  with GSAP, the GreenSock Animation Platform (or a modified version of that
+  library), containing parts covered by the terms of GreenSock's standard "no
+  charge" license (https://gsap.com/standard-license), the licensors of
+  MTGClownfish grant you additional permission to convey the resulting work.
+  Corresponding Source for a non-source form of such a combination need not
+  include the source code for the parts of GSAP used.
+
+This permission is given by the copyright holders of MTGClownfish for their own
+code only. It does not change the terms of GSAP itself, which you must follow
+when you use it, nor those of Forge or anything else MTGClownfish includes. You
+may remove this permission from your own copies, as section 7 allows.
