@@ -3,12 +3,13 @@ import type { CardState } from '../protocol';
 import { settings } from '../settings';
 
 /**
- * The start screen's background: two paintings from the cards kept on this machine, one either side, running into each
+ * The background of the menus, from the start screen through setting up a game or waiting in a lobby: two paintings from the cards kept on this machine, one either side, running into each
  * other behind the menu. They drift, and every few seconds one of them melts into another that goes with the one beside
  * it. An art crop is only some 600 pixels wide, so each is first repainted larger in strokes (a Kuwahara filter, once,
  * a strip a frame): at the size of a window it reads as paint instead of blur.
  *
- * It has a small WebGL context of its own, there only while the start screen is; it goes by itself when that does.
+ * Behind the fuller screens it is dimmer, and out of focus across the middle. It has a small WebGL context of its own,
+ * there only from show() to hide().
  */
 
 /** how long a painting stands before one of the two changes, and how long the change takes (s) */
@@ -70,7 +71,7 @@ uniform sampler2D uA0, uB0, uA1, uB1;
 /** for each painting: its size in window heights, and how far its middle is moved */
 uniform vec4 uPlaceA[2], uPlaceB[2];
 uniform vec2 uMelt, uCentre, uGainA, uGainB, uPointer;
-uniform float uAspect, uTime, uFlow;
+uniform float uAspect, uTime, uFlow, uDeep;
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
@@ -102,6 +103,8 @@ void main() {
   // the middle, behind the menu: out of focus and dim
   vec2 c = (uv - vec2(0.5, 0.47)) * vec2(1.0, 0.86);
   float hush = 1.0 - smoothstep(0.1, 0.36, length(c * vec2(1.0, 0.62)));
+  // (a fuller screen: the whole column it stands in)
+  hush = mix(hush, 1.0 - smoothstep(0.2, 0.46, abs(uv.x - 0.5)), uDeep);
   float lod = hush * 3.6;
   vec3 l = side(uA0, uB0, uPlaceA[0], uPlaceB[0], uGainA.x, uGainB.x, q - vec2(uCentre.x * uAspect, 0.0) - uPointer * 0.010, uMelt.x, lod, 3.1);
   vec3 r = side(uA1, uB1, uPlaceA[1], uPlaceB[1], uGainA.y, uGainB.y, q - vec2(uCentre.y * uAspect, 0.0) - uPointer * 0.016, uMelt.y, lod, 11.9);
@@ -116,7 +119,7 @@ void main() {
   col = mix(col, col * col * (3.0 - 2.0 * col), 0.45);
   col *= mix(vec3(0.86, 0.95, 1.12), vec3(1.06, 1.0, 0.91), smoothstep(0.1, 0.7, y));
   col *= 0.86 + 0.24 * fbm(q * 0.9 + vec2(uTime * 0.035, -uTime * 0.02));
-  col *= 0.8 * (1.0 - 0.7 * hush);
+  col *= mix(0.8, 0.62, uDeep) * (1.0 - 0.7 * hush);
   vec2 e = abs(uv - 0.5) * 2.0;
   col *= 1.0 - 0.55 * smoothstep(0.55, 1.25, length(e * vec2(0.86, 0.9)));
   col *= 1.0 - 0.62 * smoothstep(0.24, 0.0, uv.y);
@@ -178,21 +181,26 @@ export class MenuArt {
     before.before(this.root);
   }
 
-  /** Behind the start screen, from now until that's gone. */
+  /** Fades away, for the battlefield: a game is starting. */
+  hide(): void {
+    this.view?.leave();
+  }
+
+  /** Behind the menus, from now until hide(). */
   show(): void {
-    if (this.view && !this.view.over) return;
+    if (this.view && !this.view.over && !this.view.leaving) return;
     this.view?.free();
     this.root.replaceChildren();
     this.root.classList.add('show');
-    document.body.classList.remove('no-menu-art');
+    document.body.classList.add('menu-art-on');
     const view = new Gallery(this.root, (seen) => {
       if (this.view === view) this.onCover(seen);
     });
     this.view = view;
-    void view.run().catch((e) => (console.warn('[menu art]', e), false)).then((shown) => {
+    void view.run().catch((e) => (console.warn('[menu art]', e), false)).then(() => {
       if (this.view !== view) return;
-      // nothing to show (or no way to): the battlefield behind the menu, as before
-      if (!shown) document.body.classList.add('no-menu-art');
+      // (nothing to show, or no way to: the battlefield behind the menus)
+      document.body.classList.remove('menu-art-on');
       this.onCover(false);
       this.root.classList.remove('show');
       view.over = true;
@@ -209,6 +217,9 @@ export class MenuArt {
 
 class Gallery {
   over = false;
+  leaving = false;
+  /** 0 behind the start screen, 1 behind the fuller ones */
+  private deep = 0;
   private readonly canvas = document.createElement('canvas');
   private readonly credits = [0, 1].map((i) => Object.assign(document.createElement('div'), { className: `menu-art-credit ${i ? 'right' : 'left'}` }));
   private gl: WebGL2RenderingContext | null = null;
@@ -225,11 +236,15 @@ class Gallery {
 
   constructor(private readonly root: HTMLElement, private readonly seen: (covers: boolean) => void) {}
 
-  private get present(): boolean {
-    return !this.freed && !!document.querySelector('.overlay.start:not(.leaving)');
+  leave(): void {
+    this.leaving = true;
   }
 
-  /** Shows the paintings until the start screen goes. False if there was nothing to show. */
+  private get present(): boolean {
+    return !this.freed && !this.leaving;
+  }
+
+  /** Shows the paintings until told to leave. False if there was nothing to show. */
   async run(): Promise<boolean> {
     if (!this.start()) return false;
     let source = await pictures();
@@ -284,6 +299,9 @@ class Gallery {
       const { pointer: p } = this;
       p.x += (p.toX - p.x) * (1 - Math.exp(-dt * 2.2));
       p.y += (p.toY - p.y) * (1 - Math.exp(-dt * 2.2));
+      const start = !!document.querySelector('.overlay.start:not(.leaving)');
+      this.deep += ((start ? 0 : 1) - this.deep) * (1 - Math.exp(-dt * 4));
+      this.root.classList.toggle('deep', !start);
       // the next one is painted while the two stand
       if (!next && !painting && t > changeAt - 3 && pool.length) {
         painting = true;
@@ -432,6 +450,7 @@ class Gallery {
     gl.uniform2f(u('uCentre'), CENTRE[0], CENTRE[1]);
     gl.uniform2f(u('uPointer'), still() ? 0 : this.pointer.x, still() ? 0 : this.pointer.y);
     gl.uniform1f(u('uAspect'), aspect);
+    gl.uniform1f(u('uDeep'), this.deep);
     gl.uniform1f(u('uTime'), still() ? 0 : t);
     gl.uniform1f(u('uFlow'), still() ? 0 : 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

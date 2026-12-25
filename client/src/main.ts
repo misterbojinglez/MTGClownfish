@@ -370,6 +370,7 @@ async function handle(msg: ServerMsg): Promise<void> {
       break;
     case 'starting':
       stage.setAttract(false);
+      menuArt.hide();
       hud.loading(`Shuffling up…\n${msg.decks.join('  vs  ')}`);
       // the rebuilt cards' art: prepared from now, while Forge sets the table
       // the art's depth and clean plates, for Card Bling's 3D cards (printed cards need none of it); the decks that
@@ -390,6 +391,7 @@ async function handle(msg: ServerMsg): Promise<void> {
       skipHold = null;
       if (import.meta.env.DEV) (window as unknown as { __lastHold: unknown }).__lastHold = { ms: Math.round(performance.now() - holdFrom), status: warmUpStatus() };
       stage.setAttract(false);
+      menuArt.hide();
       inGame = true;
       restarting = false;
       resolving = null;
@@ -676,6 +678,7 @@ function leaveTable(keepQueue = false): void {
 
 /** After a game: an online table goes back to its lobby; otherwise the main menu. */
 function backToLobbyOrMenu(): void {
+  menuArt.show();
   if (lobby.current) lobby.show();
   else showMenu();
 }
@@ -685,8 +688,8 @@ menuArt.onCover = (covered) => stage.setCovered(covered);
 
 function showMenu(): void {
   if (onRelay) return showJoin(null);
-  // the chosen battlefield drifts slowly behind the setup screen (where it can be changed), and behind the start screen
-  // when there's no card art kept to put there
+  menuArt.show();
+  // the chosen battlefield drifts slowly behind the menus when there's no card art kept to put there
   stage.setAttract(true);
   hud.menu(
     async (format, players, title) => {
@@ -696,7 +699,6 @@ function showMenu(): void {
     },
     () => onlineChooser(document.getElementById('hud')!, relayHttp, (format, players) => void hostOnline(format, players)),
   );
-  menuArt.show();
 }
 
 /** Host an online game: your name, then the bridge opens a lobby on the relay and the code comes back. */
@@ -710,6 +712,7 @@ async function hostOnline(format: 'constructed' | 'commander', players: number):
 
 /** The relay's page: join a friend's game by code (?join=CODE fills it in). */
 function showJoin(message: string | null): void {
+  menuArt.show();
   const prefill = new URLSearchParams(location.search).get('join') ?? '';
   joinScreen(document.getElementById('hud')!, prefill, message, (code) => {
     hud.loading('Joining…');

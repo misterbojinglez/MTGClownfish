@@ -1745,7 +1745,7 @@ body:not(.in-game) .plate {
   border-color: var(--gilt);
 }
 
-/* ---- the start screen's background: card art, drawn by ui/menuArt.ts, over the table and under the menu ---- */
+/* ---- the menus' background: card art, drawn by ui/menuArt.ts, over the table and under the menu ---- */
 .menu-art {
   position: fixed;
   inset: 0;
@@ -1807,8 +1807,21 @@ body:not(.in-game) .plate {
   text-align: right;
 }
 
-/* the art brings its own dark; without any, the menu's veil over the battlefield */
-body:not(.no-menu-art) .overlay.start {
+/* beside the fuller screens' column; no room for them in a narrow window */
+.menu-art.deep .menu-art-credit {
+  max-width: calc((100vw - 860px) / 2 - 48px);
+}
+
+@media (max-width: 1240px) {
+  .menu-art.deep .menu-art-credit {
+    opacity: 0;
+  }
+}
+
+/* the art brings its own dark; without any, the menus' veil over the battlefield */
+body.menu-art-on .overlay.start,
+body.menu-art-on .overlay.join,
+body.menu-art-on .overlay.setup {
   background: none;
   backdrop-filter: none;
 }
