@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { CardState, GameState, PlayerState, StackItem } from '../protocol';
-import { gridPanels, lowerSplit, panelBetween, slotCentre, type Panel, type Rect } from './grid';
+import { gridPanels, lowerSplit, panelBetween, slotCentre, upended, type Panel, type Rect } from './grid';
 import { CARD_H, CARD_W } from './cardMesh';
 import { MUTATE_PEEK } from './cardStatus';
 
@@ -60,6 +60,8 @@ export function attachmentHasBadge(c: CardState | undefined): boolean {
 }
 /** how far attachments may poke out above their host on the Classic board, in table units */
 const PANEL_PEEK = 2.4;
+/** the same where the rows are the other way up (grid.ts): there's a row or the piles just above, which would hide them */
+const UPENDED_PEEK = 1.5;
 function attachPeek(c: CardState | undefined): number {
   return attachmentHasBadge(c) ? ATTACH_PEEK_BADGE : ATTACH_PEEK;
 }
@@ -635,6 +637,7 @@ export function computeLayout(
     const regions: Regions = seat.regions;
     // ---- battlefield ----
     const groups = rowsOf(cards, p, attachments);
+    const far = !!seat.panel && upended(seat.panel);
     if (seat.panel) {
       const split = lowerSplit(seat.panel, seat.local, rowWidth(groups.lands, regions.lands), rowWidth(groups.other, regions.other));
       regions.lands.rect = split.lands;
@@ -663,8 +666,8 @@ export function computeLayout(
           const depth = (CARD_W + CARD_H - col.width) * scale; // a card's extent up the table (tapped: its width)
           const step = Math.min(depth * 0.45, (CARD_H * scale * 2.6) / Math.max(1, n - 1));
           const cx = x + (col.width * scale) / 2;
-          // (the Classic board: into the rest of the same panel, down from its creatures and up from the row below)
-          const way = seat.panel && cat === 'creatures' ? 1 : -1;
+          // (the Classic board: into the rest of the same panel, from its creatures over the other row and back)
+          const way = seat.panel && (cat === 'creatures') !== far ? 1 : -1;
           // toward the middle of the table: up for your side, down for those across (in seat space, -z is forward)
           col.ids.forEach((id, i) => {
             const c = cards[id];
@@ -680,7 +683,7 @@ export function computeLayout(
           const c = cards[id];
           const off = Math.min(i, 3) * 0.32 * scale;
           // attackers step toward the opponent; blockers step out to meet them
-          const attackPush = c.attacking || c.blocking ? (seat.panel ? -0.8 : seat.local ? -1.4 : 1.4) : 0;
+          const attackPush = c.attacking || c.blocking ? (seat.panel ? (far ? 0.5 : -0.8) : seat.local ? -1.4 : 1.4) : 0;
           // attachments tuck under their host and poke out above its top edge in a cascade, each a strip further
           // up and further under than the last, so every name bar reads (up is toward the middle on your side, and
           // into the room behind an opponent's row, so the host stays put and clear of the row below it); cards
@@ -690,7 +693,8 @@ export function computeLayout(
           let peeks = attached.map((aid) => attachPeek(cards[aid]));
           // a panel's header is just above its creatures: many attachments close up rather than run under it
           const tall = peeks.reduce((a, v) => a + v, 0) * scale;
-          if (seat.panel && tall > PANEL_PEEK) peeks = peeks.map((v) => (v * PANEL_PEEK) / tall);
+          const most = far ? UPENDED_PEEK : PANEL_PEEK;
+          if (seat.panel && tall > most) peeks = peeks.map((v) => (v * most) / tall);
           const below = (c.mutatedUnder?.length ?? 0) * MUTATE_PEEK * scale;
           const local = new THREE.Vector3(x + (col.width * scale) / 2 + off, 0.02 + i * 0.012, zMid + attackPush - off * 0.35 - below / 2);
           const world = seatToWorld(seat, local);

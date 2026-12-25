@@ -1,7 +1,8 @@
 /**
  * The Classic board's panels: where each player's rectangle lies on the table, and what goes where inside it. Every
  * panel faces you, two by two (you at the bottom right), instead of seats round a table: two players one above the
- * other, three with yours across the bottom. All in world units (x right, z toward you), so a panel's rows, piles and
+ * other, three with yours across the bottom. Those above the middle of the table have their rows the other way up, so
+ * creatures face each other across it. All in world units (x right, z toward you), so a panel's rows, piles and
  * hand need no turning. layout.ts puts the cards in them; classicBoard.ts draws them.
  */
 
@@ -34,6 +35,8 @@ export const SLOT_CAPTION = 0.68;
 /** The space between lands and the rest. */
 export const SPLIT_GAP = 0.7;
 
+/** what's left under the header of a panel the other way up, before its hand and piles */
+const STRIP_TOP = 0.3;
 const GAP = 0.9;
 const PAD = 0.8;
 const HEADER = 2.5;
@@ -44,16 +47,30 @@ const QUAD = { w: 50, d: 22.5, strip: 3.55 };
 /** one above the other: the hand and piles stand in a column at the right, so the rows (and the cards) are larger */
 const DUEL = { w: 85, d: 19.4, column: 13 };
 
-/** The header and the two rows of a panel, their right ends `right` in from its edge. */
-function rows(rect: Rect, right: number): Pick<Panel, 'rect' | 'header' | 'creatures' | 'lower'> {
-  const x = rect.x + PAD, w = rect.w - PAD - right;
-  const creatures = { x, z: rect.z + HEADER + 0.35, w, h: CREATURES };
-  return { rect, header: { x: rect.x, z: rect.z, w: rect.w, h: HEADER }, creatures, lower: { x, z: creatures.z + CREATURES + 0.7, w, h: LOWER } };
+/** Whether a panel is the other way up: its creatures along its bottom edge, the rest above them. */
+export function upended(panel: Panel): boolean {
+  return panel.creatures.z > panel.lower.z;
 }
 
-function quadPanel(rect: Rect, local: boolean): Panel {
-  const base = rows(rect, PAD);
-  const z = base.lower.z + LOWER + 0.25;
+/**
+ * The header and the two rows of a panel, their right ends `right` in from its edge. For one above the middle of the
+ * table (`far`) the creatures come last, and `above` is left over the rows for its hand and piles.
+ */
+function rows(rect: Rect, right: number, far: boolean, above = 0): Pick<Panel, 'rect' | 'header' | 'creatures' | 'lower'> {
+  const x = rect.x + PAD, w = rect.w - PAD - right;
+  const header = { x: rect.x, z: rect.z, w: rect.w, h: HEADER };
+  if (far) {
+    const lower = { x, z: rect.z + HEADER + (above ? STRIP_TOP + above + 0.55 : 0.35), w, h: LOWER };
+    // (the strip and the row's name under it take a little of the creatures' height)
+    return { rect, header, lower, creatures: { x, z: lower.z + LOWER + 0.65, w, h: above ? CREATURES - 0.35 : CREATURES } };
+  }
+  const creatures = { x, z: rect.z + HEADER + 0.35, w, h: CREATURES };
+  return { rect, header, creatures, lower: { x, z: creatures.z + CREATURES + 0.7, w, h: LOWER } };
+}
+
+function quadPanel(rect: Rect, local: boolean, far = false): Panel {
+  const base = rows(rect, PAD, far, QUAD.strip);
+  const z = far ? rect.z + HEADER + STRIP_TOP : base.lower.z + LOWER + 0.25;
   const pitch = 3.65, w = 3.4;
   // an opponent's piles are at the right, their hand at the left; yours at the left, clear of the buttons
   // (and in a full-width panel, of the aura rising from your commander at the corner)
@@ -69,9 +86,9 @@ function quadPanel(rect: Rect, local: boolean): Panel {
 }
 
 function duelPanel(rect: Rect, local: boolean): Panel {
-  const base = rows(rect, PAD + DUEL.column + 0.7);
+  const base = rows(rect, PAD + DUEL.column + 0.7, !local);
   const x0 = rect.x + rect.w - PAD - DUEL.column;
-  const z0 = base.creatures.z;
+  const z0 = Math.min(base.creatures.z, base.lower.z);
   // yours: three in a row, what's asked of you showing below; an opponent's: four in a square, their hand below
   const w = local ? DUEL.column / 3 - 0.25 : DUEL.column / 2 - 0.25;
   const h = local ? 4.9 : 5;
@@ -97,8 +114,8 @@ export function gridPanels(n: number): Panel[] {
     return [duelPanel(at(x, GAP / 2, DUEL.w, DUEL.d), true), duelPanel(at(x, -GAP / 2 - DUEL.d, DUEL.w, DUEL.d), false)].slice(0, Math.max(1, n));
   }
   const left = -QUAD.w - GAP / 2, right = GAP / 2, top = -QUAD.d - GAP / 2, bottom = GAP / 2;
-  const topLeft = quadPanel(at(left, top, QUAD.w, QUAD.d), false);
-  const topRight = quadPanel(at(right, top, QUAD.w, QUAD.d), false);
+  const topLeft = quadPanel(at(left, top, QUAD.w, QUAD.d), false, true);
+  const topRight = quadPanel(at(right, top, QUAD.w, QUAD.d), false, true);
   if (n === 3) return [quadPanel(at(left, bottom, QUAD.w * 2 + GAP, QUAD.d), true), topLeft, topRight];
   return [quadPanel(at(right, bottom, QUAD.w, QUAD.d), true), quadPanel(at(left, bottom, QUAD.w, QUAD.d), false), topLeft, topRight];
 }
