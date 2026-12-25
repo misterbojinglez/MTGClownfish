@@ -250,7 +250,10 @@ export async function keptArt(fetching = false): Promise<(() => Promise<KeptArt 
   }
   return [...seen].map(([name, req]) => async () => {
     const card = await store.match(req).then((r) => r?.json()).catch(() => null);
-    if (!card || /token|emblem|art_series|saga|class|case|planar|scheme|vanguard|split|flip|aftermath/.test(card.layout ?? '')) return null;
+    if (!card || !/^(normal|transform|modal_dfc|meld|adventure|mutate|prototype)$/.test(card.layout ?? '')) return null;
+    // (the crop is cut where an ordinary frame has its picture: on these, some of the frame or the name is in it)
+    if (card.flavor_name || card.full_art || card.border_color === 'borderless') return null;
+    if ((card.frame_effects ?? []).some((e: string) => /showcase|inverted|extendedart|etched/.test(e))) return null;
     if (/memorabilia|funny|token/.test(card.set_type ?? '') || card.image_status === 'placeholder' || card.image_status === 'missing') return null;
     // (printings from before 2015 are scans of paper: their print's dots show at a window's size)
     if (card.frame !== '2015' && card.frame !== 'future') return null;

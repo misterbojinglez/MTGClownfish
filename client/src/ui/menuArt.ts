@@ -14,6 +14,10 @@ import { settings } from '../settings';
 /** how long a painting stands before one of the two changes, and how long the change takes (s) */
 const HOLD = 7.5;
 const MELT = 4.2;
+/** the scroll to the left, both sides as one: window heights a second, for how long (s; then it eases to rest), and where it starts */
+const SCROLL = 0.014;
+const SCROLL_FOR = 27;
+const SCROLL_FROM = 0.19;
 /** a repainted art's width, and the strips it's painted in */
 const PAINT_W = 1536;
 const STRIPS = 10;
@@ -131,8 +135,6 @@ interface Painting {
   hue: [number, number];
   light: number;
   born: number;
-  /** which way it drifts */
-  drift: [number, number];
 }
 
 interface Sketch { art: KeptArt; image: ImageBitmap; gain: number; hue: [number, number]; light: number }
@@ -388,8 +390,7 @@ class Gallery {
     gl.bindTexture(gl.TEXTURE_2D, out);
     gl.generateMipmap(gl.TEXTURE_2D);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-    const turn = Math.random() * Math.PI * 2;
-    return { art: s.art, texture: out, aspect, gain: s.gain, hue: s.hue, light: s.light, born: now(), drift: [Math.cos(turn), Math.sin(turn)] };
+    return { art: s.art, texture: out, aspect, gain: s.gain, hue: s.hue, light: s.light, born: now() };
   }
 
   private draw(sides: [Painting, Painting], next: Painting | null, turn: number, melt: number, t: number): void {
@@ -408,13 +409,14 @@ class Gallery {
       if (!this.at.has(name)) this.at.set(name, gl.getUniformLocation(this.showing, name));
       return this.at.get(name)!;
     };
-    // filling its side, past the seam's furthest wandering, and coming slowly closer
+    // filling its side, past the seam's furthest wandering, scrolling left and coming slowly closer
     const place = (p: Painting): number[] => {
-      const age = still() ? 0 : t - p.born, far = Math.max(CENTRE[0], 0.68 - CENTRE[0]) * aspect;
-      const size = Math.max(1.05, (far * 2) / p.aspect) * (1.03 + 0.09 * (1 - Math.exp(-age / 22)));
-      const slide = 0.02 * (1 - Math.exp(-age / 16));
+      const age = still() ? 0 : t - p.born, far = Math.max(CENTRE[0], 0.68 - CENTRE[0]) * aspect + 0.05;
+      const size = Math.max(1.05, (far * 2) / p.aspect) * (1.03 + 0.05 * (1 - Math.exp(-age / 22)));
+      const over = Math.max(0, age - SCROLL_FOR);
+      const slide = still() ? 0 : SCROLL_FROM - SCROLL * (Math.min(age, SCROLL_FOR) + 6 * (1 - Math.exp(-over / 6)));
       // (hung from its top edge: heads are near it)
-      return [p.aspect * size, size, p.drift[0] * slide, -(size - 1) * 0.46];
+      return [p.aspect * size, size, slide, -(size - 1) * 0.46];
     };
     const b = [0, 1].map((i) => (next && i === turn ? next : sides[i]));
     [sides[0], b[0], sides[1], b[1]].forEach((p, i) => {
