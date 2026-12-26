@@ -65,10 +65,12 @@ const bridgePort = new URLSearchParams(location.search).get('bridge') ?? '7777';
 /**
  * Served by the relay (a friend opened an invite): there's no rules engine on this computer, so the page joins
  * the host's game through the relay. Anywhere else (the dev server, the bridge's own server) it's the full app.
+ * scripts/play-phone.sh serves the full app to a phone on the same network: the dev server passes it to the bridge.
  */
-const onRelay = new URLSearchParams(location.search).has("relay") || !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname);
+const overLan = import.meta.env.DEV && !!import.meta.env.VITE_LAN_BRIDGE;
+const onRelay = !overLan && (new URLSearchParams(location.search).has("relay") || !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname));
 const relaySocket = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
-const bridge = new Bridge(`ws://127.0.0.1:${bridgePort}`);
+const bridge = new Bridge(overLan ? `${relaySocket}/engine` : `ws://127.0.0.1:${bridgePort}`);
 /** the relay's web address (from the bridge's welcome), for "Join a friend's game" */
 let relayHttp: string | null = onRelay ? `${location.protocol}//${location.host}` : null;
 

@@ -1,0 +1,646 @@
+{
+ "Kudo, King Among Bears": {
+  "art": "https://cards.scryfall.io/art_crop/front/5/8/585e4e02-4873-4a65-a9ad-30cf0d5b6f79.jpg?1783911248",
+  "img": "https://cards.scryfall.io/normal/front/5/8/585e4e02-4873-4a65-a9ad-30cf0d5b6f79.jpg?1783911248",
+  "type": "Legendary Creature — Bear",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 2,
+  "colors": "GW"
+ },
+ "Grizzly Bears": {
+  "art": "https://cards.scryfall.io/art_crop/front/4/0/409f9b88-f03e-40b6-9883-68c14c37c0de.jpg?1783943001",
+  "img": "https://cards.scryfall.io/normal/front/4/0/409f9b88-f03e-40b6-9883-68c14c37c0de.jpg?1783943001",
+  "type": "Creature — Bear",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 2,
+  "colors": "G"
+ },
+ "Runeclaw Bear": {
+  "art": "https://cards.scryfall.io/art_crop/front/d/1/d1995238-79cc-4381-9595-71ef11ea1e36.jpg?1783939162",
+  "img": "https://cards.scryfall.io/normal/front/d/1/d1995238-79cc-4381-9595-71ef11ea1e36.jpg?1783939162",
+  "type": "Creature — Bear",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 2,
+  "colors": "G"
+ },
+ "Bear Cub": {
+  "art": "https://cards.scryfall.io/art_crop/front/d/8/d8662ebb-068b-41d2-b504-4b5854e4d4aa.jpg?1783908951",
+  "img": "https://cards.scryfall.io/normal/front/d/8/d8662ebb-068b-41d2-b504-4b5854e4d4aa.jpg?1783908951",
+  "type": "Creature — Bear",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 2,
+  "colors": "G"
+ },
+ "Ayula, Queen Among Bears": {
+  "art": "https://cards.scryfall.io/art_crop/front/c/0/c046dfb0-9ca3-4219-a6b0-d7503bc2fbd0.jpg?1783933100",
+  "img": "https://cards.scryfall.io/normal/front/c/0/c046dfb0-9ca3-4219-a6b0-d7503bc2fbd0.jpg?1783933100",
+  "type": "Legendary Creature — Bear",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 2,
+  "colors": "G"
+ },
+ "Werebear": {
+  "art": "https://cards.scryfall.io/art_crop/front/9/7/973310bb-ab32-46dc-8f59-8a5d3e1c58cc.jpg?1783918435",
+  "img": "https://cards.scryfall.io/normal/front/9/7/973310bb-ab32-46dc-8f59-8a5d3e1c58cc.jpg?1783918435",
+  "type": "Creature — Human Bear Druid",
+  "pt": [
+   1,
+   1
+  ],
+  "mv": 2,
+  "colors": "G"
+ },
+ "Striped Bears": {
+  "art": "https://cards.scryfall.io/art_crop/front/0/b/0bf54365-56ae-485d-b931-784a4cf9d8f2.jpg?1783946717",
+  "img": "https://cards.scryfall.io/normal/front/0/b/0bf54365-56ae-485d-b931-784a4cf9d8f2.jpg?1783946717",
+  "type": "Creature — Bear",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 4,
+  "colors": "G"
+ },
+ "Spectral Bears": {
+  "art": "https://cards.scryfall.io/art_crop/front/e/5/e56143db-0274-4878-9d54-619e7f037a33.jpg?1783942936",
+  "img": "https://cards.scryfall.io/normal/front/e/5/e56143db-0274-4878-9d54-619e7f037a33.jpg?1783942936",
+  "type": "Creature — Bear Spirit",
+  "pt": [
+   3,
+   3
+  ],
+  "mv": 2,
+  "colors": "G"
+ },
+ "Goreclaw, Terror of Qal Sisma": {
+  "art": "https://cards.scryfall.io/art_crop/front/e/e/ee47f23a-3ba9-4615-b170-c89d8ab99d78.jpg?1783915630",
+  "img": "https://cards.scryfall.io/normal/front/e/e/ee47f23a-3ba9-4615-b170-c89d8ab99d78.jpg?1783915630",
+  "type": "Legendary Creature — Bear",
+  "pt": [
+   4,
+   3
+  ],
+  "mv": 4,
+  "colors": "G"
+ },
+ "Mother Bear": {
+  "art": "https://cards.scryfall.io/art_crop/front/e/f/efae4d84-8134-461a-a352-a5bdff7259a7.jpg?1783933094",
+  "img": "https://cards.scryfall.io/normal/front/e/f/efae4d84-8134-461a-a352-a5bdff7259a7.jpg?1783933094",
+  "type": "Creature — Bear",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 2,
+  "colors": "G"
+ },
+ "Eternal Witness": {
+  "art": "https://cards.scryfall.io/art_crop/front/3/9/39704000-65d3-4d39-849e-a3b617376bbc.jpg?1783915632",
+  "img": "https://cards.scryfall.io/normal/front/3/9/39704000-65d3-4d39-849e-a3b617376bbc.jpg?1783915632",
+  "type": "Creature — Human Shaman",
+  "pt": [
+   2,
+   1
+  ],
+  "mv": 3,
+  "colors": "G"
+ },
+ "Llanowar Elves": {
+  "art": "https://cards.scryfall.io/art_crop/front/6/a/6a0b230b-d391-4998-a3f7-7b158a0ec2cd.jpg?1783909057",
+  "img": "https://cards.scryfall.io/normal/front/6/a/6a0b230b-d391-4998-a3f7-7b158a0ec2cd.jpg?1783909057",
+  "type": "Creature — Elf Druid",
+  "pt": [
+   1,
+   1
+  ],
+  "mv": 1,
+  "colors": "G"
+ },
+ "Sylvan Library": {
+  "art": "https://cards.scryfall.io/art_crop/front/6/a/6ada256f-2e55-4c1f-b4d3-d7b10b498956.jpg?1783918436",
+  "img": "https://cards.scryfall.io/normal/front/6/a/6ada256f-2e55-4c1f-b4d3-d7b10b498956.jpg?1783918436",
+  "type": "Enchantment",
+  "pt": null,
+  "mv": 2,
+  "colors": "G"
+ },
+ "Sol Ring": {
+  "art": "https://cards.scryfall.io/art_crop/front/8/e/8ee443cc-e17a-493b-9c93-1f9e141a30e4.jpg?1789644446",
+  "img": "https://cards.scryfall.io/normal/front/8/e/8ee443cc-e17a-493b-9c93-1f9e141a30e4.jpg?1789644446",
+  "type": "Artifact",
+  "pt": null,
+  "mv": 1,
+  "colors": ""
+ },
+ "Arcane Signet": {
+  "art": "https://cards.scryfall.io/art_crop/front/c/6/c6b6117c-faab-4bbb-b851-07bd8061ef03.jpg?1789644435",
+  "img": "https://cards.scryfall.io/normal/front/c/6/c6b6117c-faab-4bbb-b851-07bd8061ef03.jpg?1789644435",
+  "type": "Artifact",
+  "pt": null,
+  "mv": 2,
+  "colors": ""
+ },
+ "Lightning Greaves": {
+  "art": "https://cards.scryfall.io/art_crop/front/0/8/08005be9-fbf4-43e6-a742-b1fb8196c4a5.jpg?1783903738",
+  "img": "https://cards.scryfall.io/normal/front/0/8/08005be9-fbf4-43e6-a742-b1fb8196c4a5.jpg?1783903738",
+  "type": "Artifact — Equipment",
+  "pt": null,
+  "mv": 2,
+  "colors": ""
+ },
+ "Smothering Tithe": {
+  "art": "https://cards.scryfall.io/art_crop/front/8/6/861b5889-0183-4bee-afeb-a4b2aa700a8e.jpg?1797249405",
+  "img": "https://cards.scryfall.io/normal/front/8/6/861b5889-0183-4bee-afeb-a4b2aa700a8e.jpg?1797249405",
+  "type": "Enchantment",
+  "pt": null,
+  "mv": 4,
+  "colors": "W"
+ },
+ "Forest": {
+  "art": "https://cards.scryfall.io/art_crop/front/2/e/2e781bfd-f8cb-4d20-b977-4359f3a21311.jpg?1791578317",
+  "img": "https://cards.scryfall.io/normal/front/2/e/2e781bfd-f8cb-4d20-b977-4359f3a21311.jpg?1791578317",
+  "type": "Basic Land — Forest",
+  "pt": null,
+  "mv": 0,
+  "colors": "L"
+ },
+ "Plains": {
+  "art": "https://cards.scryfall.io/art_crop/front/0/9/09ac862f-0a51-44dd-b86f-9412b8218b13.jpg?1791578423",
+  "img": "https://cards.scryfall.io/normal/front/0/9/09ac862f-0a51-44dd-b86f-9412b8218b13.jpg?1791578423",
+  "type": "Basic Land — Plains",
+  "pt": null,
+  "mv": 0,
+  "colors": "L"
+ },
+ "Command Tower": {
+  "art": "https://cards.scryfall.io/art_crop/front/1/a/1ac6cb62-45da-4e9a-84c6-09e6eacf0664.jpg?1789644465",
+  "img": "https://cards.scryfall.io/normal/front/1/a/1ac6cb62-45da-4e9a-84c6-09e6eacf0664.jpg?1789644465",
+  "type": "Land",
+  "pt": null,
+  "mv": 0,
+  "colors": "L"
+ },
+ "Sunpetal Grove": {
+  "art": "https://cards.scryfall.io/art_crop/front/e/8/e83092ee-4a90-4eac-915f-3fd01b7d9bd0.jpg?1783903191",
+  "img": "https://cards.scryfall.io/normal/front/e/8/e83092ee-4a90-4eac-915f-3fd01b7d9bd0.jpg?1783903191",
+  "type": "Land",
+  "pt": null,
+  "mv": 0,
+  "colors": "L"
+ },
+ "Temple Garden": {
+  "art": "https://cards.scryfall.io/art_crop/front/b/9/b9b0589d-f327-46a7-8bac-06b7654c547a.jpg?1784036854",
+  "img": "https://cards.scryfall.io/normal/front/b/9/b9b0589d-f327-46a7-8bac-06b7654c547a.jpg?1784036854",
+  "type": "Land — Forest Plains",
+  "pt": null,
+  "mv": 0,
+  "colors": "L"
+ },
+ "Swords to Plowshares": {
+  "art": "https://cards.scryfall.io/art_crop/front/f/7/f7e12477-d59f-442b-a678-1be746d0b7be.jpg?1789599810",
+  "img": "https://cards.scryfall.io/normal/front/f/7/f7e12477-d59f-442b-a678-1be746d0b7be.jpg?1789599810",
+  "type": "Instant",
+  "pt": null,
+  "mv": 1,
+  "colors": "W"
+ },
+ "Beast Within": {
+  "art": "https://cards.scryfall.io/art_crop/front/4/0/400b43aa-c1d2-4435-b863-061f43889422.jpg?1783903232",
+  "img": "https://cards.scryfall.io/normal/front/4/0/400b43aa-c1d2-4435-b863-061f43889422.jpg?1783903232",
+  "type": "Instant",
+  "pt": null,
+  "mv": 3,
+  "colors": "G"
+ },
+ "Cultivate": {
+  "art": "https://cards.scryfall.io/art_crop/front/e/6/e60deb92-f7dd-4f4e-9036-e47dd586f985.jpg?1783903229",
+  "img": "https://cards.scryfall.io/normal/front/e/6/e60deb92-f7dd-4f4e-9036-e47dd586f985.jpg?1783903229",
+  "type": "Sorcery",
+  "pt": null,
+  "mv": 3,
+  "colors": "G"
+ },
+ "Grizzly Fate": {
+  "art": "https://cards.scryfall.io/art_crop/front/0/0/004e1457-d951-4029-8bb6-17a290793e79.jpg?1783939256",
+  "img": "https://cards.scryfall.io/normal/front/0/0/004e1457-d951-4029-8bb6-17a290793e79.jpg?1783939256",
+  "type": "Sorcery",
+  "pt": null,
+  "mv": 5,
+  "colors": "G"
+ },
+ "Craterhoof Behemoth": {
+  "art": "https://cards.scryfall.io/art_crop/front/2/7/276f5cee-a501-4658-bd4d-7a044bf1ccbc.jpg?1783907345",
+  "img": "https://cards.scryfall.io/normal/front/2/7/276f5cee-a501-4658-bd4d-7a044bf1ccbc.jpg?1783907345",
+  "type": "Creature — Beast",
+  "pt": [
+   5,
+   5
+  ],
+  "mv": 8,
+  "colors": "G"
+ },
+ "Generous Gift": {
+  "art": "https://cards.scryfall.io/art_crop/front/f/c/fc70e127-ffc8-45ed-9ca3-7f9f926ac4d5.jpg?1783913897",
+  "img": "https://cards.scryfall.io/normal/front/f/c/fc70e127-ffc8-45ed-9ca3-7f9f926ac4d5.jpg?1783913897",
+  "type": "Instant",
+  "pt": null,
+  "mv": 3,
+  "colors": "W"
+ },
+ "Massacre Girl": {
+  "art": "https://cards.scryfall.io/art_crop/front/5/9/59957c45-4672-4650-80b1-70e4a60b429e.jpg?1783909617",
+  "img": "https://cards.scryfall.io/normal/front/5/9/59957c45-4672-4650-80b1-70e4a60b429e.jpg?1783909617",
+  "type": "Legendary Creature — Human Assassin",
+  "pt": [
+   4,
+   4
+  ],
+  "mv": 5,
+  "colors": "B"
+ },
+ "Blood Artist": {
+  "art": "https://cards.scryfall.io/art_crop/front/b/5/b5275d76-2947-4219-be21-614c7421614a.jpg?1783903786",
+  "img": "https://cards.scryfall.io/normal/front/b/5/b5275d76-2947-4219-be21-614c7421614a.jpg?1783903786",
+  "type": "Creature — Vampire",
+  "pt": [
+   0,
+   1
+  ],
+  "mv": 2,
+  "colors": "B"
+ },
+ "Zulaport Cutthroat": {
+  "art": "https://cards.scryfall.io/art_crop/front/c/4/c43609fb-3cee-44e0-98d0-3ecaba1d5767.jpg?1783903779",
+  "img": "https://cards.scryfall.io/normal/front/c/4/c43609fb-3cee-44e0-98d0-3ecaba1d5767.jpg?1783903779",
+  "type": "Creature — Human Rogue Ally",
+  "pt": [
+   1,
+   1
+  ],
+  "mv": 2,
+  "colors": "B"
+ },
+ "Gravecrawler": {
+  "art": "https://cards.scryfall.io/art_crop/front/6/9/6987d609-ba0f-42bf-9b61-bdfb943c03b5.jpg?1783907138",
+  "img": "https://cards.scryfall.io/normal/front/6/9/6987d609-ba0f-42bf-9b61-bdfb943c03b5.jpg?1783907138",
+  "type": "Creature — Zombie",
+  "pt": [
+   2,
+   1
+  ],
+  "mv": 1,
+  "colors": "B"
+ },
+ "Gray Merchant of Asphodel": {
+  "art": "https://cards.scryfall.io/art_crop/front/0/0/00d001d0-fd29-4b7c-9d0e-9131b995f910.jpg?1783909617",
+  "img": "https://cards.scryfall.io/normal/front/0/0/00d001d0-fd29-4b7c-9d0e-9131b995f910.jpg?1783909617",
+  "type": "Creature — Zombie",
+  "pt": [
+   2,
+   4
+  ],
+  "mv": 5,
+  "colors": "B"
+ },
+ "Pitiless Plunderer": {
+  "art": "https://cards.scryfall.io/art_crop/front/1/a/1ac61e84-94d6-4ff7-a00f-29de93f09a38.jpg?1783908715",
+  "img": "https://cards.scryfall.io/normal/front/1/a/1ac61e84-94d6-4ff7-a00f-29de93f09a38.jpg?1783908715",
+  "type": "Creature — Human Pirate",
+  "pt": [
+   1,
+   4
+  ],
+  "mv": 4,
+  "colors": "B"
+ },
+ "Grave Titan": {
+  "art": "https://cards.scryfall.io/art_crop/front/3/b/3b4faa6e-5013-4c59-80f5-662a386672eb.jpg?1783904558",
+  "img": "https://cards.scryfall.io/normal/front/3/b/3b4faa6e-5013-4c59-80f5-662a386672eb.jpg?1783904558",
+  "type": "Creature — Giant",
+  "pt": [
+   6,
+   6
+  ],
+  "mv": 6,
+  "colors": "B"
+ },
+ "Phyrexian Arena": {
+  "art": "https://cards.scryfall.io/art_crop/front/0/7/0784b6f0-9ebf-43d2-ba0f-a6bc93ba0c48.jpg?1783909072",
+  "img": "https://cards.scryfall.io/normal/front/0/7/0784b6f0-9ebf-43d2-ba0f-a6bc93ba0c48.jpg?1783909072",
+  "type": "Enchantment",
+  "pt": null,
+  "mv": 3,
+  "colors": "B"
+ },
+ "Swamp": {
+  "art": "https://cards.scryfall.io/art_crop/front/b/2/b233b117-9369-45c1-80c5-cc857386b6be.jpg?1791578437",
+  "img": "https://cards.scryfall.io/normal/front/b/2/b233b117-9369-45c1-80c5-cc857386b6be.jpg?1791578437",
+  "type": "Basic Land — Swamp",
+  "pt": null,
+  "mv": 0,
+  "colors": "L"
+ },
+ "Cabal Coffers": {
+  "art": "https://cards.scryfall.io/art_crop/front/e/1/e1efb0d3-2c72-46ff-bdc1-1069967365a0.jpg?1783926775",
+  "img": "https://cards.scryfall.io/normal/front/e/1/e1efb0d3-2c72-46ff-bdc1-1069967365a0.jpg?1783926775",
+  "type": "Land",
+  "pt": null,
+  "mv": 0,
+  "colors": "L"
+ },
+ "Bojuka Bog": {
+  "art": "https://cards.scryfall.io/art_crop/front/5/5/55b5b094-9d2d-4d96-b90c-78fecdae725a.jpg?1783903734",
+  "img": "https://cards.scryfall.io/normal/front/5/5/55b5b094-9d2d-4d96-b90c-78fecdae725a.jpg?1783903734",
+  "type": "Land",
+  "pt": null,
+  "mv": 0,
+  "colors": "L"
+ },
+ "Skullclamp": {
+  "art": "https://cards.scryfall.io/art_crop/front/1/d/1d8b007b-3169-4ee3-80c7-781fc096fc7a.jpg?1783903215",
+  "img": "https://cards.scryfall.io/normal/front/1/d/1d8b007b-3169-4ee3-80c7-781fc096fc7a.jpg?1783903215",
+  "type": "Artifact — Equipment",
+  "pt": null,
+  "mv": 1,
+  "colors": ""
+ },
+ "Talrand, Sky Summoner": {
+  "art": "https://cards.scryfall.io/art_crop/front/1/b/1be3ed47-072e-481a-b3d9-dc232ac4b24f.jpg?1783911937",
+  "img": "https://cards.scryfall.io/normal/front/1/b/1be3ed47-072e-481a-b3d9-dc232ac4b24f.jpg?1783911937",
+  "type": "Legendary Creature — Merfolk Wizard",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 4,
+  "colors": "U"
+ },
+ "Mulldrifter": {
+  "art": "https://cards.scryfall.io/art_crop/front/3/d/3de308cc-14ac-407e-99e7-568572ecd0e7.jpg?1783904564",
+  "img": "https://cards.scryfall.io/normal/front/3/d/3de308cc-14ac-407e-99e7-568572ecd0e7.jpg?1783904564",
+  "type": "Creature — Elemental",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 5,
+  "colors": "U"
+ },
+ "Snapcaster Mage": {
+  "art": "https://cards.scryfall.io/art_crop/front/2/2/22b36ad5-bf4d-436a-9c3c-fa4acd0052fe.jpg?1783907976",
+  "img": "https://cards.scryfall.io/normal/front/2/2/22b36ad5-bf4d-436a-9c3c-fa4acd0052fe.jpg?1783907976",
+  "type": "Creature — Human Wizard",
+  "pt": [
+   2,
+   1
+  ],
+  "mv": 2,
+  "colors": "U"
+ },
+ "Archaeomancer": {
+  "art": "https://cards.scryfall.io/art_crop/front/a/a/aac088e2-dd80-42f2-b20d-4e7a6a419e63.jpg?1783908780",
+  "img": "https://cards.scryfall.io/normal/front/a/a/aac088e2-dd80-42f2-b20d-4e7a6a419e63.jpg?1783908780",
+  "type": "Creature — Human Wizard",
+  "pt": [
+   1,
+   2
+  ],
+  "mv": 4,
+  "colors": "U"
+ },
+ "Rhystic Study": {
+  "art": "https://cards.scryfall.io/art_crop/front/9/f/9f37c5b6-a59c-45cd-9a99-e9357fe9ea1b.jpg?1783919146",
+  "img": "https://cards.scryfall.io/normal/front/9/f/9f37c5b6-a59c-45cd-9a99-e9357fe9ea1b.jpg?1783919146",
+  "type": "Enchantment",
+  "pt": null,
+  "mv": 3,
+  "colors": "U"
+ },
+ "Island": {
+  "art": "https://cards.scryfall.io/art_crop/front/1/3/1335d293-3dd2-4f13-bd2c-22181f4528ee.jpg?1791578424",
+  "img": "https://cards.scryfall.io/normal/front/1/3/1335d293-3dd2-4f13-bd2c-22181f4528ee.jpg?1791578424",
+  "type": "Basic Land — Island",
+  "pt": null,
+  "mv": 0,
+  "colors": "L"
+ },
+ "Reliquary Tower": {
+  "art": "https://cards.scryfall.io/art_crop/front/e/2/e2a27742-08c1-4153-af7f-25a7a98f585e.jpg?1783903721",
+  "img": "https://cards.scryfall.io/normal/front/e/2/e2a27742-08c1-4153-af7f-25a7a98f585e.jpg?1783903721",
+  "type": "Land",
+  "pt": null,
+  "mv": 0,
+  "colors": "L"
+ },
+ "Thassa's Oracle": {
+  "art": "https://cards.scryfall.io/art_crop/front/7/2/726e8b29-13e9-4138-b6a9-d2a0d8188d1c.jpg?1783931575",
+  "img": "https://cards.scryfall.io/normal/front/7/2/726e8b29-13e9-4138-b6a9-d2a0d8188d1c.jpg?1783931575",
+  "type": "Creature — Merfolk Wizard",
+  "pt": [
+   1,
+   3
+  ],
+  "mv": 2,
+  "colors": "U"
+ },
+ "Krenko, Mob Boss": {
+  "art": "https://cards.scryfall.io/art_crop/front/8/2/824b2d73-2151-4e5e-9f05-8f63e2bdcaa9.jpg?1783909065",
+  "img": "https://cards.scryfall.io/normal/front/8/2/824b2d73-2151-4e5e-9f05-8f63e2bdcaa9.jpg?1783909065",
+  "type": "Legendary Creature — Goblin Warrior",
+  "pt": [
+   3,
+   3
+  ],
+  "mv": 4,
+  "colors": "R"
+ },
+ "Goblin Chieftain": {
+  "art": "https://cards.scryfall.io/art_crop/front/8/9/89fcc35b-76fa-4408-8620-a1e11b2caf1f.jpg?1783930390",
+  "img": "https://cards.scryfall.io/normal/front/8/9/89fcc35b-76fa-4408-8620-a1e11b2caf1f.jpg?1783930390",
+  "type": "Creature — Goblin",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 3,
+  "colors": "R"
+ },
+ "Goblin Warchief": {
+  "art": "https://cards.scryfall.io/art_crop/front/5/b/5bac033c-dc4e-40a0-b103-4892e4b50249.jpg?1783934992",
+  "img": "https://cards.scryfall.io/normal/front/5/b/5bac033c-dc4e-40a0-b103-4892e4b50249.jpg?1783934992",
+  "type": "Creature — Goblin Warrior",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 3,
+  "colors": "R"
+ },
+ "Siege-Gang Commander": {
+  "art": "https://cards.scryfall.io/art_crop/front/7/d/7d67e614-03d2-4034-b82f-25962fc378d4.jpg?1783903455",
+  "img": "https://cards.scryfall.io/normal/front/7/d/7d67e614-03d2-4034-b82f-25962fc378d4.jpg?1783903455",
+  "type": "Creature — Goblin",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 5,
+  "colors": "R"
+ },
+ "Purphoros, God of the Forge": {
+  "art": "https://cards.scryfall.io/art_crop/front/4/7/4736a2c4-c89c-48db-a104-6303e7e2eee8.jpg?1783915646",
+  "img": "https://cards.scryfall.io/normal/front/4/7/4736a2c4-c89c-48db-a104-6303e7e2eee8.jpg?1783915646",
+  "type": "Legendary Enchantment Creature — God",
+  "pt": [
+   6,
+   5
+  ],
+  "mv": 4,
+  "colors": "R"
+ },
+ "Impact Tremors": {
+  "art": "https://cards.scryfall.io/art_crop/front/d/0/d0b7cecf-b51b-4d30-b7e9-cd7976271e07.jpg?1783908891",
+  "img": "https://cards.scryfall.io/normal/front/d/0/d0b7cecf-b51b-4d30-b7e9-cd7976271e07.jpg?1783908891",
+  "type": "Enchantment",
+  "pt": null,
+  "mv": 2,
+  "colors": "R"
+ },
+ "Mountain": {
+  "art": "https://cards.scryfall.io/art_crop/front/8/5/85177bd7-6c50-48da-b692-ae5fe7bd357c.jpg?1791578439",
+  "img": "https://cards.scryfall.io/normal/front/8/5/85177bd7-6c50-48da-b692-ae5fe7bd357c.jpg?1791578439",
+  "type": "Basic Land — Mountain",
+  "pt": null,
+  "mv": 0,
+  "colors": "L"
+ },
+ "Ancient Tomb": {
+  "art": "https://cards.scryfall.io/art_crop/front/b/d/bd3d4b4b-cf31-4f89-8140-9650edb03c7b.jpg?1797249743",
+  "img": "https://cards.scryfall.io/normal/front/b/d/bd3d4b4b-cf31-4f89-8140-9650edb03c7b.jpg?1797249743",
+  "type": "Land",
+  "pt": null,
+  "mv": 0,
+  "colors": "L"
+ },
+ "Blasphemous Act": {
+  "art": "https://cards.scryfall.io/art_crop/front/7/d/7d4b1d44-126e-4987-9a9f-f0f9627a09cb.jpg?1783903234",
+  "img": "https://cards.scryfall.io/normal/front/7/d/7d4b1d44-126e-4987-9a9f-f0f9627a09cb.jpg?1783903234",
+  "type": "Sorcery",
+  "pt": null,
+  "mv": 9,
+  "colors": "R"
+ },
+ "Thought Vessel": {
+  "art": "https://cards.scryfall.io/art_crop/front/6/e/6ec6a910-f6d0-4225-8b55-d329dc788c64.jpg?1783903209",
+  "img": "https://cards.scryfall.io/normal/front/6/e/6ec6a910-f6d0-4225-8b55-d329dc788c64.jpg?1783903209",
+  "type": "Artifact",
+  "pt": null,
+  "mv": 2,
+  "colors": ""
+ },
+ "Goblin Matron": {
+  "art": "https://cards.scryfall.io/art_crop/front/8/e/8ee0fdd4-1fb5-4160-b408-2c51ef4f85d0.jpg?1783903458",
+  "img": "https://cards.scryfall.io/normal/front/8/e/8ee0fdd4-1fb5-4160-b408-2c51ef4f85d0.jpg?1783903458",
+  "type": "Creature — Goblin",
+  "pt": [
+   1,
+   1
+  ],
+  "mv": 3,
+  "colors": "R"
+ },
+ "Skirk Prospector": {
+  "art": "https://cards.scryfall.io/art_crop/front/7/b/7bc508b3-8b38-4cf0-89a7-a2cb247ed083.jpg?1783918455",
+  "img": "https://cards.scryfall.io/normal/front/7/b/7bc508b3-8b38-4cf0-89a7-a2cb247ed083.jpg?1783918455",
+  "type": "Creature — Goblin",
+  "pt": [
+   1,
+   1
+  ],
+  "mv": 1,
+  "colors": "R"
+ },
+ "Counterspell": {
+  "art": "https://cards.scryfall.io/art_crop/front/4/f/4f616706-ec97-4923-bb1e-11a69fbaa1f8.jpg?1783909630",
+  "img": "https://cards.scryfall.io/normal/front/4/f/4f616706-ec97-4923-bb1e-11a69fbaa1f8.jpg?1783909630",
+  "type": "Instant",
+  "pt": null,
+  "mv": 2,
+  "colors": "U"
+ },
+ "Dark Ritual": {
+  "art": "https://cards.scryfall.io/art_crop/front/1/1/11e12a84-e7be-4afc-a230-c2e644743fa8.jpg?1783903013",
+  "img": "https://cards.scryfall.io/normal/front/1/1/11e12a84-e7be-4afc-a230-c2e644743fa8.jpg?1783903013",
+  "type": "Instant",
+  "pt": null,
+  "mv": 1,
+  "colors": "B"
+ },
+ "Bear Token": {
+  "art": "https://cards.scryfall.io/art_crop/front/3/1/31661af9-a40a-418c-82e3-b74aa14cc7c4.jpg?1785497718",
+  "img": "https://cards.scryfall.io/normal/front/3/1/31661af9-a40a-418c-82e3-b74aa14cc7c4.jpg?1785497718",
+  "type": "Token Creature — Bear",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 0,
+  "colors": "G"
+ },
+ "Zombie Token": {
+  "art": "https://cards.scryfall.io/art_crop/front/a/a/aa525567-24f3-4ad4-b0b2-3b09d87cd106.jpg?1783939515",
+  "img": "https://cards.scryfall.io/normal/front/a/a/aa525567-24f3-4ad4-b0b2-3b09d87cd106.jpg?1783939515",
+  "type": "Token Enchantment Creature — Zombie",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 0,
+  "colors": "B"
+ },
+ "Drake Token": {
+  "art": "https://cards.scryfall.io/art_crop/front/f/4/f4a73034-e20f-4e7e-ac15-3460b1e9c69b.jpg?1783908592",
+  "img": "https://cards.scryfall.io/normal/front/f/4/f4a73034-e20f-4e7e-ac15-3460b1e9c69b.jpg?1783908592",
+  "type": "Token Creature — Drake",
+  "pt": [
+   2,
+   2
+  ],
+  "mv": 0,
+  "colors": "U"
+ },
+ "Goblin Token": {
+  "art": "https://cards.scryfall.io/art_crop/front/0/c/0c7f299e-4774-4e8b-bb0e-db27d57d2621.jpg?1789737534",
+  "img": "https://cards.scryfall.io/normal/front/0/c/0c7f299e-4774-4e8b-bb0e-db27d57d2621.jpg?1789737534",
+  "type": "Token Creature — Goblin",
+  "pt": [
+   1,
+   1
+  ],
+  "mv": 0,
+  "colors": "R"
+ },
+ "Murder": {
+  "art": "https://cards.scryfall.io/art_crop/front/1/f/1f29d9e4-3100-43cb-9723-7d5c23f89b12.jpg?1783908723",
+  "img": "https://cards.scryfall.io/normal/front/1/f/1f29d9e4-3100-43cb-9723-7d5c23f89b12.jpg?1783908723",
+  "type": "Instant",
+  "pt": null,
+  "mv": 3,
+  "colors": "B"
+ }
+}
