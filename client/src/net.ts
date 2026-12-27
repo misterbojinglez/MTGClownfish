@@ -1,3 +1,4 @@
+import { native, NativeLink } from './native';
 import type { Action, DeckInfo, GameplanInfo, PreconInfo, SeatDeckSpec, ServerMsg } from './protocol';
 
 type Listener = (msg: ServerMsg) => void;
@@ -40,7 +41,7 @@ export function setPlayerName(name: string): void {
 
 /** WebSocket link to the Forge bridge. Reconnects quietly while the bridge boots. */
 export class Bridge {
-  private ws: WebSocket | null = null;
+  private ws: WebSocket | NativeLink | null = null;
   private listeners: Listener[] = [];
   private statusListeners: ((connected: boolean) => void)[] = [];
   connected = false;
@@ -54,6 +55,8 @@ export class Bridge {
   /** a game through the relay that's gone for good: stop reconnecting */
   private stopped = false;
   private retries = 0;
+  /** the iPhone app's engine takes a while to load, and the menus don't wait for it: what was asked of it meanwhile */
+  private readonly held: string[] = [];
 
   constructor(private url = 'ws://127.0.0.1:7777') {}
 
@@ -78,15 +81,16 @@ export class Bridge {
 
   connect(): void {
     if (this.stopped) return;
-    const ws = new WebSocket(this.url);
+    const ws = native ? new NativeLink() : new WebSocket(this.url);
     this.ws = ws;
     ws.onopen = () => {
       this.retries = 0;
       // who this is: a returning token gets its seat (and its game) back
       ws.send(JSON.stringify({ type: 'hello', token: playerToken(), name: playerName() }));
+      for (const text of this.held.splice(0)) ws.send(text);
       this.setConnected(true);
     };
-    ws.onclose = (ev) => {
+    ws.onclose = (ev: { code: number; reason: string }) => {
       if (this.ws !== ws) return;
       this.setConnected(false);
       if (ev.code === 4404 || ev.code === 4403) {
@@ -99,7 +103,7 @@ export class Bridge {
       setTimeout(() => this.connect(), Math.min(5000, 600 * this.retries));
     };
     ws.onerror = () => ws.close();
-    ws.onmessage = (ev) => {
+    ws.onmessage = (ev: { data: unknown }) => {
       const msg = JSON.parse(ev.data as string) as ServerMsg;
       // deck checks answer the setup screen directly, outside the game's message queue
       if (msg.type === 'deckInfo') {
@@ -137,6 +141,7 @@ export class Bridge {
 
   private send(obj: object): void {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj));
+    else if (native) this.held.push(JSON.stringify(obj));
   }
 
   // ---- online lobby ----

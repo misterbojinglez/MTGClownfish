@@ -94,8 +94,11 @@ public final class BridgeMain {
         prefs.setPref(ForgePreferences.FPref.UI_RECORD_REPLAYS, false);
 
         Hub.onMessage(BridgeMain::onClientMessage);
-        session = new Session(port);
-        session.start();
+        // (0: no socket, in the iPhone app, whose page is handed its messages directly)
+        if (port > 0) {
+            session = new Session(port);
+            session.start();
+        }
         // the shareable package: the bridge also serves the built client, so testers need only Java
         final String clientDir = System.getProperty("client.dir");
         if (clientDir != null) {

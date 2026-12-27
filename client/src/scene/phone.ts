@@ -19,6 +19,10 @@ export const phone = {
   hand: false,
   /** the bar between the boards: its phases, and what's asked under them while something is */
   bar: 32,
+  /** something's asked there: the stack stands aside, small, until it's answered */
+  asks: false,
+  /** the stack stands at the left while you're asked something, clear of what you're to pick, not in the middle */
+  aside: false,
   /** the most commanders anyone has: how many each board has a place for */
   command: 1,
 };
@@ -84,6 +88,21 @@ export function measurePhone(): void {
   phone.top = Math.max(parseFloat(s.paddingTop) || 0, 6);
   phone.bottom = Math.max(parseFloat(s.paddingBottom) || 0, 8);
   probe.remove();
+}
+
+/** Calls back when what the cutout and the home bar take changes: an app's page can be up before iOS has told it. */
+export function watchCutout(changed: () => void): void {
+  const probe = document.createElement('div');
+  // (as tall as both together, and as wide as the one at the top, so that either changing changes its size)
+  probe.style.cssText = 'position:fixed;left:0;top:0;visibility:hidden;pointer-events:none;width:env(safe-area-inset-top,0px);height:calc(env(safe-area-inset-top,0px) + env(safe-area-inset-bottom,0px))';
+  document.body.append(probe);
+  let last = `${phone.top} ${phone.bottom}`;
+  new ResizeObserver(() => {
+    measurePhone();
+    const now = `${phone.top} ${phone.bottom}`;
+    if (now !== last) changed();
+    last = now;
+  }).observe(probe);
 }
 
 export interface Areas {
@@ -233,23 +252,32 @@ export function plan(piles: Pile[], w: number, h: number, far: boolean): Map<num
 // ---- your hand ----
 
 /** strip: how much of the card shows past the next one, from its left edge */
-export interface HandSpot { x: number; y: number; w: number; tilt: number; strip: number }
-/** Your hand's cards, by their middles: a fan peeking in along the bottom, or open over the table with one picked out. */
+export interface HandSpot { x: number; y: number; w: number; strip: number }
+/**
+ * Your hand's cards, by their middles: a row of tiles like the board's along the bottom; or larger, open over the table,
+ * in as many rows as show each of them whole, with the one picked out as the full card.
+ */
 export function handSpots(n: number, picked: number): HandSpot[] {
-  const a = areas(), open = phone.hand;
-  const w = open ? 124 : 106;
-  const room = phone.w - (open ? 14 : 16);
-  const step = n > 1 ? Math.min(w * (open ? 1.04 : 0.74), (room - w) / (n - 1)) : 0;
-  const start = phone.w / 2 - (step * (n - 1)) / 2;
+  const a = areas(), room = phone.w - 16;
+  if (!phone.hand) {
+    // (they reach down to the home bar, no further)
+    const top = a.hand + 8, h = phone.h - top - Math.max(phone.bottom - 20, 8), w = h * SHAPE;
+    const step = n > 1 ? Math.min(w + GAP, (room - w) / (n - 1)) : 0;
+    // (the last one shows whole, but its words are laid out like the others')
+    const start = phone.w / 2 - (step * (n - 1)) / 2, strip = n > 1 ? Math.min(step, w) : w;
+    return Array.from({ length: n }, (_, i) => ({ x: start + i * step, y: top + h / 2, w, strip }));
+  }
+  // the cards stand above the button, so it stays under your thumb
+  const floor = phone.h - phone.bottom - 80;
+  const rows = Math.max(1, Math.ceil(n / (n > 10 ? 5 : 4))), per = Math.ceil(n / rows);
+  const w = Math.min(124, (room - (per - 1) * GAP) / per), h = w / SHAPE;
   return Array.from({ length: n }, (_, i) => {
-    // how far from the middle, for a hand that fills the width: a few cards hardly fan
-    const t = ((i - (n - 1) / 2) * step) / (room / 2);
-    const sel = open && i === picked, cw = sel ? 248 : w, ch = cw * 1.4;
-    let x = start + i * step;
-    if (sel) x = Math.min(Math.max(x, cw / 2 + 8), phone.w - cw / 2 - 8);
-    // open, the cards stand above the button, so it stays under your thumb
-    const y = open ? phone.h - phone.bottom - 80 - ch / 2 + (sel ? 0 : t * t * 14) : a.hand + 9 + t * t * 15 + ch / 2;
-    return { x, y, w: cw, strip: i < n - 1 ? Math.min(step, w) : w, tilt: sel ? 0 : t * (open ? 6 : 9) };
+    if (i === picked) {
+      const cw = 248, at = phone.w / 2 + ((i % per) - (per - 1) / 2) * (w + GAP);
+      return { x: Math.min(Math.max(at, cw / 2 + 8), phone.w - cw / 2 - 8), y: floor - (cw * 1.4) / 2, w: cw, strip: cw };
+    }
+    const row = Math.floor(i / per), many = row < rows - 1 ? per : n - per * (rows - 1);
+    return { x: phone.w / 2 + ((i % per) - (many - 1) / 2) * (w + GAP), y: floor - h / 2 - (rows - 1 - row) * (h + GAP), w, strip: w };
   });
 }
 

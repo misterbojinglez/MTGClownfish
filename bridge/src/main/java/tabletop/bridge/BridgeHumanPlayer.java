@@ -915,8 +915,8 @@ final class BridgeHumanPlayer extends LobbyPlayerHuman {
         public java.util.List<forge.game.card.Card> chooseCardsForZoneChange(final forge.game.zone.ZoneType destination, final java.util.List<forge.game.zone.ZoneType> origin,
                 final SpellAbility sa, final CardCollection fetchList, final int min, final int max, final forge.game.player.DelayedReveal delayedReveal,
                 final String selectPrompt, final Player decider) {
-            final boolean cost = min == 0 && max > 1 && StackWalker.getInstance().walk(frames -> frames.limit(12)
-                    .anyMatch(f -> f.getClassName().equals("forge.player.HumanCostDecision")));
+            final boolean cost = min == 0 && max > 1 && java.util.Arrays.stream(Thread.currentThread().getStackTrace()).limit(16)
+                    .anyMatch(f -> f.getClassName().equals("forge.player.HumanCostDecision"));
             if (cost) SocketGuiGame.ALL_OR_NONE.set(true);
             try {
                 return super.chooseCardsForZoneChange(destination, origin, sa, fetchList, min, max, delayedReveal, selectPrompt, decider);

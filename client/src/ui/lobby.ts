@@ -2,6 +2,7 @@ import { askYes } from './buildin';
 import type { Bridge } from '../net';
 import { playerName, setPlayerName } from '../net';
 import type { LobbySeat, LobbyState } from '../protocol';
+import { phone } from '../scene/phone';
 import { claudeKey, type DeckSetup, setAiSkill, skillRow, tabletalkRow } from './decks';
 
 /**
@@ -126,7 +127,7 @@ export class LobbyView {
         table.append(counts);
       }
       ov.append(table);
-      ov.append(tabletalkRow(s.talk, async (on) => {
+      if (!phone.on) ov.append(tabletalkRow(s.talk, async (on) => {
         // the host's key speaks for the AIs
         if (on && !claudeKey()) await this.decks.keyEditor();
         this.bridge.lobbyConfig({ talk: on && !!claudeKey() });
@@ -138,7 +139,7 @@ export class LobbyView {
       }));
     }
 
-    if (!s.host && s.talk) ov.append(h('div', 'paste-note', 'Tabletalk is on: the AI opponents chat, and you can talk to them. What you say goes to Claude through the host’s API key.'));
+    if (!s.host && s.talk && !phone.on) ov.append(h('div', 'paste-note', 'Tabletalk is on: the AI opponents chat, and you can talk to them. What you say goes to Claude through the host’s API key.'));
 
     const seats = h('div', 'seats lobby-seats');
     s.seats.forEach((seat, i) => seats.append(this.seatRow(s, seat, i)));

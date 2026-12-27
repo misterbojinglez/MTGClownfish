@@ -164,6 +164,8 @@ class AudioEngine {
     } catch {
       /* storage unavailable: defaults */
     }
+    // ?quiet: a test run, with nothing to be heard (and the player's own choice left as it is)
+    if (new URLSearchParams(location.search).has('quiet')) this.muted = true;
     // Browsers only allow audio after a gesture, and they disagree on which events count: Chrome
     // accepts pointerdown, but Safari/WebKit only unlocks media on click / pointerup / touchend / key
     // events. A context created or resumed in a non-qualifying event stays suspended, so listen to all

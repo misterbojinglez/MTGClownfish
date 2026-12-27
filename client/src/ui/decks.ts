@@ -1,5 +1,7 @@
 import type { BracketInfo, BracketTag, DeckInfo, GameplanInfo, LobbyDeckInfo, PreconInfo, SeatDeckSpec } from '../protocol';
 import type { Bridge } from '../net';
+import { native } from '../native';
+import { phone } from '../scene/phone';
 import { cardArtUrl } from '../scene/textures';
 import { ENVIRONMENTS } from '../scene/environments';
 import { setSetting, settings } from '../settings';
@@ -371,7 +373,8 @@ export class DeckSetup {
           const roleRow = h('div', 'seat-role-row');
           roleRow.append(h('div', 'seat-role', i === 0 ? 'Your deck' : 'Opponent'));
           who.append(roleRow);
-          if (i > 0) {
+          // (gameplans are written by Claude, which the iPhone app doesn't reach)
+          if (i > 0 && !native) {
             // a random seat's button first asks for a deck (a gameplan is written for one), then opens the plan
             const chooseDeck = async (): Promise<SeatChoice> => {
               const picked = await this.pick(format, choices[i]);
@@ -399,7 +402,7 @@ export class DeckSetup {
         ov.append(seats);
 
         // the Claude API key gameplans need, reachable without opening a gameplan first
-        const talkRow = tabletalkRow(tabletalkOn(), async (on) => {
+        const talkRow = phone.on ? null : tabletalkRow(tabletalkOn(), async (on) => {
           setTabletalk(on);
           // it talks through Claude: without a key there's nothing to say
           if (on && !claudeKey()) {
@@ -413,20 +416,21 @@ export class DeckSetup {
         const skill = skillRow(aiSkill(), setAiSkill);
         const opts = h('div', 'setup-opts');
         const left = h('div', 'setup-opts-col');
-        left.append(talkRow, skill);
+        if (talkRow) left.append(talkRow);
+        left.append(skill);
         opts.append(left, environmentRow());
         ov.append(opts);
 
         const keyLine = h('div', 'setup-key');
         const keySet = !!claudeKey();
-        keyLine.append(h('span', '', keySet ? 'Claude API key saved' : 'Tabletalk and opponents’ gameplans use Claude.'));
+        keyLine.append(h('span', '', keySet ? 'Claude API key saved' : phone.on ? 'Opponents’ gameplans use Claude.' : 'Tabletalk and opponents’ gameplans use Claude.'));
         const keyBtn = h('button', 'link-btn', keySet ? 'Change' : 'Add your API key…');
         keyBtn.onclick = async () => {
           await this.keyEditor();
           render();
         };
         keyLine.append(keyBtn);
-        ov.append(keyLine);
+        if (!native) ov.append(keyLine);
 
         const actions = h('div', 'setup-actions');
         const back = h('button', 'sub-btn', 'Back');
@@ -437,7 +441,7 @@ export class DeckSetup {
           const decks = choices.slice(0, count).map((id, i): SeatDeckSpec | null => {
             const spec = this.specForChoice(id, all);
             // an opponent's gameplan rides along with its deck
-            const plan = i > 0 ? gameplanFor(id) : '';
+            const plan = i > 0 && !native ? gameplanFor(id) : '';
             return spec && plan ? { ...spec, gameplan: plan } : spec;
           });
           // blank or repeated names fall back to "AI n"
@@ -445,7 +449,7 @@ export class DeckSetup {
             const t = n.trim();
             return t && a.findIndex((x) => x.trim().toLowerCase() === t.toLowerCase()) === i && t.toLowerCase() !== 'you' ? t : `AI ${i + 1}`;
           })];
-          close({ format, players: count, decks, names: seatNames, talk: tabletalkOn(), skill: aiSkill() });
+          close({ format, players: count, decks, names: seatNames, talk: !phone.on && tabletalkOn(), skill: aiSkill() });
         };
         actions.append(back, start);
         ov.append(actions);
@@ -574,7 +578,7 @@ export class DeckSetup {
       };
       box.append(
         h('div', 'modal-title', 'Claude API key'),
-        h('div', 'modal-sub', 'Claude speaks for your opponents in Tabletalk (a request each time they talk, so it adds up over a long game), and turns their gameplans into AI settings (once per deck and gameplan; the result is saved). Usage is billed to your key. Create a key at console.anthropic.com → API Keys.'),
+        h('div', 'modal-sub', phone.on ? 'Claude turns your opponents’ gameplans into AI settings (once per deck and gameplan; the result is saved). Usage is billed to your key. Create a key at console.anthropic.com → API Keys.' : 'Claude speaks for your opponents in Tabletalk (a request each time they talk, so it adds up over a long game), and turns their gameplans into AI settings (once per deck and gameplan; the result is saved). Usage is billed to your key. Create a key at console.anthropic.com → API Keys.'),
       );
       const input = h('input', 'paste-name');
       input.type = 'password';

@@ -8,9 +8,8 @@ import { faceAssets, faceMaterial, releaseFace, setLook, showFace } from '../reb
 import { SLEEVE_FOR_FINISH, sleeveMaterial } from '../rebuilt/sleeve.js';
 import { CLOCK } from '../rebuilt/common.js';
 import { blingOwner } from '../rebuilt/snapshot';
-import { ART, drawTile, TILE_H } from './tile';
+import { ART, drawTile, loadSymbols, TILE_H, type TileSize } from './tile';
 import { phone } from './phone';
-import { drawHandLabel, LABEL_OVER, LABEL_TALL, loadSymbols, nameFontReady, type HandLabel } from './handLabel';
 
 /** everything Card Bling decides (a card's faces are made again when it changes) */
 const blingKey = (s: Readonly<Settings>) => `${s.cardStyle}|${s.cardFinish}|${s.cardFrame}|${s.cardFinishOn}|${s.cardAi}`;
@@ -73,7 +72,6 @@ TILE_EDGE_GEO.translate(0, 0, -0.005);
 const TILE_BADGE = 0.95;
 const TILE_FACE_GEO = new THREE.PlaneGeometry(CARD_W, TILE_H);
 
-const LABEL_GEO = new THREE.PlaneGeometry(CARD_W, CARD_W * LABEL_TALL);
 const GLOW_GEO = new THREE.PlaneGeometry(CARD_W * 1.3, CARD_H * 1.21);
 const RIM_MARGIN = CARD_W * 0.09;
 const RIM_GEO = new THREE.PlaneGeometry(CARD_W + 2 * RIM_MARGIN, CARD_H + 2 * RIM_MARGIN);
@@ -537,14 +535,10 @@ export class CardObject {
   /** the foil sheen over the face, made the first time the card shows as foil */
   private foil: THREE.Mesh | null = null;
   private badgeKey = '';
-  /** on a phone's board: how it's shown as a tile, and what's written over its art */
-  private tile: { w: number; n: number } | null = null;
+  /** on a phone: how it's shown as a tile, and what's written over its art */
+  private tile: TileSize | null = null;
   private tileFace: THREE.Mesh | null = null;
   private tileKey = '';
-  /** in a phone's hand: its cost and name, large */
-  private label: HandLabel | null = null;
-  private labelFace: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null = null;
-  private labelKey = '';
   private glowStrength = 0;
   private time = Math.random() * 10;
   private hurtT = 0;
@@ -716,7 +710,6 @@ export class CardObject {
     this.drawBadge();
     this.tokenTag.visible = !this.tile && !!state.token && state.zone === 'Battlefield' && state.visible;
     this.drawTile();
-    this.drawLabel();
     // (a 3D card's finish is Card Bling's, not the printing's foil)
     this.showFoil(shown && !bling ? state.foil : undefined);
     this.status.sync(state, this.onTable, this.statusContext);
@@ -757,7 +750,7 @@ export class CardObject {
   }
 
   /** Shown as a tile of its art, `w` points wide, its pile holding `n` (0: it's under another); or as a card again (null). */
-  setTile(tile: { w: number; n: number } | null): void {
+  setTile(tile: TileSize | null): void {
     const was = !!this.tile;
     this.tile = tile;
     if (was !== !!tile) {
@@ -766,47 +759,12 @@ export class CardObject {
       this.edge.geometry = tile ? TILE_EDGE_GEO : EDGE_GEO;
       const k = tile ? TILE_H / CARD_H : 1;
       this.glow.scale.set(tile ? 1.02 : 1, k * (tile ? 1.02 : 1), 1);
+      this.rim?.scale.setY(tile ? (TILE_H + 2 * RIM_MARGIN) / (CARD_H + 2 * RIM_MARGIN) : 1);
       this.status.group.scale.set(1, k, tile ? 0.3 : 1);
       this.badge.scale.setScalar(tile ? TILE_BADGE : 1);
       this.setBadgeTop(this.badgeTop, true);
       this.update(this.state);
     } else if (tile) this.drawTile();
-  }
-
-  /** Labelled with its cost and name, in a phone's hand; or not (null). */
-  setLabel(label: HandLabel | null): void {
-    this.label = label;
-    this.drawLabel();
-  }
-
-  private drawLabel(): void {
-    const l = this.label, s = this.state;
-    const on = !!l && s.visible && !s.faceDown && !!s.name;
-    if (this.labelFace) this.labelFace.visible = on;
-    if (!on) return;
-    if (!this.labelFace) {
-      const tex = new THREE.CanvasTexture(document.createElement('canvas'));
-      tex.colorSpace = THREE.SRGBColorSpace;
-      this.labelFace = new THREE.Mesh(LABEL_GEO, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
-      // over the face, its foil and the rim that says it can be played
-      this.labelFace.position.set(0, CARD_H / 2 + CARD_W * (LABEL_OVER - LABEL_TALL / 2), 0.0155);
-      this.labelFace.renderOrder = 2.5;
-      this.labelFace.layers.set(OVERLAY_LAYER);
-      this.lift.add(this.labelFace);
-    }
-    const cost = s.manaCost ?? '';
-    const key = `${Math.round(l!.w)}|${Math.round(l!.strip)}|${s.name}|${cost}|${s.colors}`;
-    if (key === this.labelKey) return;
-    this.labelKey = key;
-    const map = this.labelFace.material.map as THREE.CanvasTexture;
-    const draw = () => {
-      drawHandLabel(map.image as HTMLCanvasElement, l!, { name: s.name!, cost, colors: s.colors ?? '', land: !!s.land });
-      map.dispose();
-      map.needsUpdate = true;
-    };
-    draw();
-    // (again once its symbols and typeface are in)
-    void Promise.all([loadSymbols(cost), nameFontReady()]).then(() => !this.disposed && this.labelKey === key && draw(), () => {});
   }
 
   private drawTile(): void {
@@ -818,19 +776,27 @@ export class CardObject {
     if (!this.tileFace) {
       const tex = new THREE.CanvasTexture(document.createElement('canvas'));
       tex.colorSpace = THREE.SRGBColorSpace;
-      this.tileFace = new THREE.Mesh(TILE_FACE_GEO, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+      this.tileFace = new THREE.Mesh(TILE_FACE_GEO, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: this.onTable }));
       this.tileFace.position.z = 0.013;
+      this.tileFace.layers.set(this.onTable ? 0 : OVERLAY_LAYER);
       this.tileFace.renderOrder = BADGE_ORDER - 1;
       this.lift.add(this.tileFace);
     }
     this.tileFace.visible = this.dissolve.uDissolve.value === 0;
     const shown = s.visible && !s.faceDown;
-    const key = `${Math.round(t.w)}|${t.n}|${shown ? s.name : ''}|${s.colors}|${s.tapped}|${s.sick && s.creature}`;
+    // (in your hand)
+    const cost = t.strip != null && shown ? s.manaCost ?? '' : '', held = t.strip != null;
+    const key = `${Math.round(t.w)}|${t.n}|${shown ? s.name : ''}|${s.colors}|${s.tapped}|${s.sick && s.creature}|${held ? Math.round(t.strip!) : ''}|${cost}`;
     if (key === this.tileKey) return;
     this.tileKey = key;
     const map = (this.tileFace.material as THREE.MeshBasicMaterial).map as THREE.CanvasTexture;
-    if (drawTile(map.image as HTMLCanvasElement, { w: t.w, n: t.n, name: shown ? s.name ?? '' : '', colors: s.colors ?? '', tapped: s.tapped, sick: !!s.sick && !!s.creature })) map.dispose();
-    map.needsUpdate = true;
+    const draw = () => {
+      if (drawTile(map.image as HTMLCanvasElement, { w: t.w, n: t.n, name: shown ? s.name ?? '' : '', colors: s.colors ?? '', tapped: !held && s.tapped, sick: !held && !!s.sick && !!s.creature, strip: t.strip, cost })) map.dispose();
+      map.needsUpdate = true;
+    };
+    draw();
+    // (again once its mana symbols are in)
+    if (cost) void loadSymbols(cost).then((late) => late && !this.disposed && this.tileKey === key && draw(), () => {});
   }
 
   /** Re-reads the status labels' context (a player's name, where the goader sits) without a new state. */
@@ -1057,6 +1023,11 @@ export class CardObject {
     // screen-space cards draw in the overlay pass, after bloom/tone mapping, so their art keeps its true colour
     for (const m of [this.front, this.back, this.edge, this.badge, this.tokenTag, ...(this.mustTag ? [this.mustTag] : []), ...(this.castTag ? [this.castTag] : []), ...(this.foil ? [this.foil] : []), this.speedMark, ...this.speedDims]) m.layers.set(onTable ? 0 : OVERLAY_LAYER);
     for (const m of this.blingMats()) this.dress(m);
+    if (this.tileFace) {
+      const mat = this.tileFace.material as THREE.MeshBasicMaterial;
+      this.tileFace.layers.set(onTable ? 0 : OVERLAY_LAYER);
+      if (mat.toneMapped !== onTable) Object.assign(mat, { toneMapped: onTable, needsUpdate: true });
+    }
     for (const mat of [this.frontMat, this.backMat]) {
       mat.color.setScalar(onTable ? 0.62 : 0);
       mat.emissiveIntensity = onTable ? 0.42 : 1;
@@ -1236,9 +1207,6 @@ export class CardObject {
     for (const m of this.blingMats()) m.dispose();
     this.glowMat.dispose();
     this.rim?.material.dispose();
-    this.labelFace?.material.map?.dispose();
-    this.labelFace?.material.dispose();
-    this.badgeTex.dispose();
     if (this.tileFace) {
       const m = this.tileFace.material as THREE.MeshBasicMaterial;
       m.map?.dispose();

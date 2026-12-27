@@ -5,7 +5,9 @@ import type { Table } from '../game/table';
 import { HAND } from '../scene/layout';
 import { sfx } from '../audio';
 import { areas, away, BAR_H, chipRect, held, matSpan, phone, zoneSpots } from '../scene/phone';
+import { PhoneStrip } from '../scene/phoneStrip';
 import { OVERLAY_LAYER, type Stage } from '../scene/stage';
+import { onHold } from './hold';
 import type { Hud } from './hud';
 import './phone.css';
 
@@ -58,7 +60,9 @@ interface BoardMarks { el: HTMLElement; grave: HTMLButtonElement; exile: HTMLBut
  * of sight, so the two never disagree.
  */
 export class PhoneUi {
+  /** unseen: the bar you see lies on the table (PhoneStrip), and this one takes its touches */
   private readonly strip = el('div', 'ph-bar');
+  private readonly lying: PhoneStrip;
   private readonly steps = PHASES.map((p) => el('span', '', p));
   private readonly ask = el('div', 'ph-ask');
   private readonly acts = el('div', 'ph-acts');
@@ -82,7 +86,7 @@ export class PhoneUi {
   constructor(private readonly root: HTMLElement, private readonly stage: Stage, private readonly table: Table, private readonly hud: Hud, private readonly director: CameraDirector, private readonly on: PhoneActions) {
     const row = el('div', 'ph-steps');
     row.append(...this.steps);
-    // (cards held up in front of it are cut out of it, one to each layer: Hud.cutBars)
+    // (cards held up in front of it are cut out of it, one to each layer, so that touches reach them: Hud.cutBars)
     let inner: HTMLElement = this.strip;
     for (let i = 0; i < 7; i++) {
       const next = el('div', i < 6 ? 'ph-cut' : 'ph-bar-face');
@@ -90,6 +94,7 @@ export class PhoneUi {
       inner = next;
     }
     inner.append(row, this.ask);
+    this.lying = new PhoneStrip(stage, inner);
     this.undo.innerHTML = ICONS.undo;
     this.menu.innerHTML = ICONS.menu;
     this.undo.setAttribute('aria-label', 'Undo');
@@ -98,6 +103,7 @@ export class PhoneUi {
     root.append(this.strip, this.dots, this.menu, this.undo, this.acts);
     this.undo.onclick = () => this.action('undo')?.run();
     this.menu.onclick = () => this.sheet();
+    onHold(this.main, () => this.passMenu());
     this.main.onclick = () => this.pressed();
     this.dragStrip();
     // behind an open hand the table darkens: in the overlay, where the hand is, so it lies between the two
@@ -132,7 +138,7 @@ export class PhoneUi {
   }
 
   /** Whether a hand card can be played or used now. */
-  private usable(id: number): boolean {
+  usable(id: number): boolean {
     return this.table.selection.actionable.includes(id) || this.table.selection.cards.includes(id);
   }
 
@@ -165,7 +171,31 @@ export class PhoneUi {
 
   private primary() {
     const all = this.hud.radialActions();
-    return all.find((a) => a.slot === 'ok' && a.enabled) ?? all.find((a) => a.slot === 'cancel' && a.enabled);
+    return all.find((a) => a.slot === 'ok' && a.enabled) ?? all.find((a) => a.slot === 'cancel' && a.enabled)
+      // (nothing asked while you pass: the button takes it back)
+      ?? (this.table.prompt.passing && !this.table.prompt.input ? all.find((a) => a.slot === 'pass' && a.enabled) : undefined);
+  }
+
+  /** Whether the button, held, offers to pass for longer: not while a cost or a choice waits for its answer, or a pass is on. */
+  private canPass(): boolean {
+    const { state, prompt } = this.table;
+    return !!state && !state.gameOver && !phone.hand && !prompt.passing && ['', 'InputPassPriority', 'InputAttack', 'InputBlock'].includes(prompt.input ?? '');
+  }
+
+  /** Over the button, held: pass until your next turn, or only to the end of this one. */
+  private passMenu(): void {
+    if (!this.canPass()) return;
+    this.root.querySelector('.ph-over')?.remove();
+    const over = el('div', 'ph-over ph-passes'), box = el('div', 'ph-pop'), close = () => over.remove();
+    box.setAttribute('role', 'menu');
+    box.style.bottom = `${phone.h - areas().act + 6}px`;
+    box.append(
+      this.line('Pass until my next turn', close, () => this.hud.passUntilNextTurn()),
+      this.line('Pass until end of turn', close, () => this.action('pass')?.run()),
+    );
+    over.append(box);
+    over.onclick = (e) => e.target === over && close();
+    this.root.append(over);
   }
 
   /** Every frame: the buttons and the strip as things stand (the page is touched only where something changed). */
@@ -202,7 +232,7 @@ export class PhoneUi {
 
     const all = this.hud.radialActions(), first = this.primary(), picked = phone.hand ? this.table.hoveredHand : null;
     const others = all.filter((x) => x.visible && x.enabled && x.slot !== first?.slot && ['cancel', 'all', 'life', 'floating'].includes(x.slot) && x.label !== 'Undo');
-    let text = first?.label ?? '', cls = first ? (first.slot === 'cancel' ? 'quiet' : '') : 'off';
+    let text = first?.label ?? '', cls = first ? (first.slot === 'cancel' || first.slot === 'pass' ? 'quiet' : '') : 'off';
     if (picked != null && (this.usable(picked) || !asks)) {
       const c = this.table.cards.get(picked)?.state;
       const name = (c?.name ?? 'it').split(/,| \/\/ /)[0];
@@ -215,7 +245,7 @@ export class PhoneUi {
     } else if (/^attack with/i.test(text)) cls = 'red';
     else if (/^no (attack|blocks)|^choose nothing/i.test(text)) cls = 'quiet';
     say(this.main, text);
-    this.main.className = `ph-act ${cls}`;
+    this.main.className = `ph-act ${cls}${this.canPass() ? ' holds' : ''}`;
     const extra = phone.hand && !asks ? [] : others;
     const key = extra.map((x) => x.label).join('|');
     if (this.more.dataset.k !== key) {
@@ -232,6 +262,7 @@ export class PhoneUi {
     this.undo.disabled = !this.action('undo')?.enabled || phone.hand;
     this.steps.forEach((e, i) => e.classList.toggle('on', i === STEPS[state.phase ?? '']));
     this.question();
+    if (document.body.classList.contains('in-game')) this.lying.frame(a.strip, `${STEPS[state.phase ?? '']}|${this.ask.innerHTML}`);
   }
 
   /** A small picture of another board opens over the piles and life of the one shown, which are on the page above it. */
@@ -339,7 +370,8 @@ export class PhoneUi {
       const must = /[^.<>]*must attack[^.<>\n]*?(?=\s*(Declare|Select|$))/.exec(asked);
       line = must ? must[0] : 'Tap creatures to attack, or drag them at a player';
     } else if (prompt.input === 'InputBlock') line = 'Drag a creature onto an attacker to block it';
-    else if (prompt.input !== 'InputPassPriority' && asked && !/^Waiting for/.test(asked)) {
+    // (with nothing to answer it's only the state of things: who's being waited for, or that you're passing)
+    else if (prompt.input && prompt.input !== 'InputPassPriority' && asked && !/^Waiting for/.test(asked)) {
       line = asked;
       if (selection.targets.some((t) => t?.player !== undefined) && !/portrait/i.test(line)) line += ' (tap a player by their name)';
       line = line.replace(/\(?click on (the|a) (player's )?portrait\.?\)?/i, '(tap a player)').replace(/\bclick\b/g, 'tap').replace(/\bClick\b/g, 'Tap');
@@ -352,6 +384,7 @@ export class PhoneUi {
     }
     if (this.ask.dataset.v === line) return;
     this.ask.dataset.v = line;
+    phone.asks = !!line;
     this.strip.classList.toggle('asks', !!line);
     // (closing, the words stay until it's shut)
     if (line) this.ask.innerHTML = line;
@@ -468,8 +501,10 @@ export class PhoneUi {
     if (phone.hand) this.hand(false, null);
     this.opening?.kill();
     phone.bar = BAR_H;
+    phone.asks = false;
     this.ask.dataset.v = '';
     this.strip.classList.remove('asks');
+    this.lying.hide();
     this.openedFor = undefined;
     for (const m of this.marks.values()) m.el.remove();
     this.marks.clear();

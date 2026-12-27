@@ -100,7 +100,10 @@ html.phone { height: var(--screen); overscroll-behavior: none; background: #0607
 .ph-life svg { width: 18px; height: 18px; color: var(--gilt); }
 
 /* ---- the bar between the boards: the phases, and under them what's asked ---- */
-.ph-bar { position: absolute; z-index: 10; left: 0; right: 0; touch-action: none; }
+/* (unseen: what you see of it is part of the table, under everything that goes on there: scene/phoneStrip.ts) */
+.ph-bar { position: absolute; z-index: 10; left: 0; right: 0; opacity: 0; touch-action: none; }
+/* numbers rising from the table go over the players' row too */
+.phone .float-text { z-index: 20; }
 .phone #hud > .ph-bar, .ph-cut { pointer-events: none; }
 .ph-cut, .ph-bar-face { position: absolute; inset: 0; }
 .ph-bar-face { box-sizing: border-box; overflow: hidden; border-block: 1px solid rgba(217, 180, 95, 0.34); background: #0d0f14; pointer-events: auto; touch-action: none; }
@@ -123,6 +126,10 @@ html.phone { height: var(--screen); overscroll-behavior: none; background: #0607
 .phone .ph-acts > .ph-act.red { color: #fff; background: linear-gradient(#f27a5c, #cf3f27 55%, #ac2a17); box-shadow: 0 0 0 2px #14110a, 0 0 0 3.5px #f0785a, 0 5px 12px rgba(0, 0, 0, 0.5); }
 .phone .ph-acts > .ph-act.quiet { color: #f1ede2; background: #2b3341; box-shadow: 0 0 0 2px #14110a, 0 0 0 3px #5d687d, 0 5px 12px rgba(0, 0, 0, 0.5); }
 .phone .ph-acts > .ph-act.off { color: #a3aab7; background: rgba(16, 19, 26, 0.8); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); font-size: 16px; }
+/* (held, it offers more: a small mark says so) */
+.phone .ph-acts > .ph-act.holds { position: relative; padding: 0 24px 0 14px; }
+.phone .ph-act.holds::after { content: ''; position: absolute; right: 15px; top: 50%; width: 6px; height: 6px; margin-top: -1px; border: solid currentColor; border-width: 2px 0 0 2px; transform: rotate(45deg); opacity: 0.6; }
+.phone .ph-act { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .phone .ph-act.small { flex: 1; width: 104px; min-height: 0; padding: 0 8px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 13px; color: #f1ede2; background: #232a36; font-size: 15px; }
 .phone .hand-open .ph-acts { right: 12px; bottom: calc(max(var(--bottom), 8px) + 8px); }
 
@@ -139,9 +146,14 @@ html.phone { height: var(--screen); overscroll-behavior: none; background: #0607
 .phone .ph-switch::after { content: ' off'; }
 .phone .ph-switch[aria-pressed='true'] { border-color: var(--gilt); background: rgba(217, 180, 95, 0.14); color: var(--gilt-hi); }
 .phone .ph-switch[aria-pressed='true']::after { content: ' on'; }
+/* over the held button: what it offers */
+.ph-passes { background: rgba(5, 7, 10, 0.45); }
+.ph-pop { position: absolute; right: 12px; width: 248px; box-sizing: border-box; padding: 4px 16px; border: 1px solid rgba(217, 180, 95, 0.5); border-radius: 18px; background: #15181f; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); transform-origin: 80% 100%; animation: ph-pop 0.16s cubic-bezier(0.16, 1, 0.3, 1); }
+.ph-pop .ph-line:first-child { border-top: 0; }
+@keyframes ph-pop { from { transform: scale(0.92); opacity: 0; } }
 @keyframes ph-rise { from { transform: translateY(40px); opacity: 0; } }
 @keyframes ph-fade { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .ph-over, .ph-sheet { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ph-over, .ph-sheet, .ph-pop { animation: none; } }
 
 /* ---- a card held to be read ---- */
 .phone .zoom, .phone .zoom.right { left: 50%; right: auto; top: calc(var(--top) + 60px); bottom: auto; width: min(82vw, 350px); transform: translateX(-50%); z-index: 190; }

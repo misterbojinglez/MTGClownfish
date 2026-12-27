@@ -3,7 +3,7 @@ import gsap from 'gsap';
 import type { CardState, GameEvent, GameState, Prompt, Ref, Selection, StackItem, UpdateMsg, ZoneName } from '../protocol';
 import { CARD_H, CARD_W, CardObject, warmDissolves, type Highlight } from '../scene/cardMesh';
 import { AbilityCard, abilityItemOf } from '../scene/abilityCard';
-import { areas, held, phone } from '../scene/phone';
+import { areas, held, LEAN, phone } from '../scene/phone';
 import { attachmentHasBadge, avatarAnchor, computeLayout, isAbilityItem, phoneStackW, STACK_FAN, stackFanLayout, stackScale, type StackFrame, DUEL_CIRCLE, libraryAnchor, libraryHeight, libraryScale, matCentres, matIdentities, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, seating, tableMats, type Placement, stackKey } from '../scene/layout';
 import { Arrows, colorFor, floatText, Fx, type LinkMark } from '../scene/fx';
 import { CommandAura } from '../scene/commandAura';
@@ -14,7 +14,8 @@ import { MonarchDust } from '../scene/monarchDust';
 import { GhostSkulls } from '../scene/ghostSkull';
 import { Frame, Magic, type Hue } from '../scene/magic';
 import { ManaFlow, type ManaTarget } from '../scene/manaFlow';
-import { SPOT_POS, SPOT_SCALE, Spotlight } from '../scene/spotlight';
+import { Spotlight, spotPlace } from '../scene/spotlight';
+import { TILE_H } from '../scene/tile';
 import { Cultists } from '../scene/cultists';
 import { BEATEN, COMES, Demons, type Offering } from '../scene/demon';
 import { VineDefeat, type VineTarget } from '../scene/vines';
@@ -373,7 +374,7 @@ export class Table {
       obj?.setBadgeTop(c?.zone === 'Battlefield' && host?.zone === 'Battlefield' && attachmentHasBadge(c));
       if (obj) obj.floatWith = c?.zone === 'Battlefield' && host?.zone === 'Battlefield' && host.flying ? (this.cards.get(host.id) ?? null) : null;
     }
-    this.stackDocked = this.stackListOpen || phone.hand || this.fanCoversPick(state);
+    this.stackDocked = this.stackOutOfWay(state);
     this.layout = computeLayout(state, this.localId, this.layoutOpts());
     this.syncBoard(state);
     this.syncAbilityCards(state, prev);
@@ -715,7 +716,6 @@ export class Table {
         gsap.killTweensOf(obj.root.position);
         gsap.killTweensOf(obj.root.scale);
         obj.setTile(p.tile ?? null);
-        obj.setLabel(p.label ?? null);
       }
       obj.root.position.copy(p.pos);
       obj.root.quaternion.setFromEuler(p.rot);
@@ -806,9 +806,10 @@ export class Table {
    */
   private stackFrame(): StackFrame {
     if (phone.on) {
-      // in the middle of the screen, over the bar between the boards; while that asks something, standing on it at the left
-      const a = areas(), w = phoneStackW(), more = Math.min((this.state?.stack.length ?? 1) - 1, 4), asks = w < 150;
-      const { x, y, scale } = held(asks ? 14 + w / 2 + more * 19 : phone.w / 2 + more * 14, asks ? a.strip - 6 - w * 0.7 : a.strip + phone.bar / 2, w, -STACK_FAN.anchor.z);
+      // in the middle of the screen, over the bar between the boards; while that asks something, standing on it, and at
+      // the left only when it would cover a card you're asked to pick
+      const a = areas(), w = phoneStackW(), more = Math.min((this.state?.stack.length ?? 1) - 1, 4), { asks } = phone;
+      const { x, y, scale } = held(asks && phone.aside ? 14 + w / 2 + more * w * 0.17 : phone.w / 2 + more * w * 0.08, asks ? a.strip - 6 - w * 0.7 : a.strip + phone.bar / 2, w, -STACK_FAN.anchor.z);
       return { right: x + (CARD_W * scale) / 2, top: y + (CARD_H * scale) / 2 };
     }
     if (seating.grid) return { right: (CARD_W * stackScale()) / 2, top: (CARD_H * stackScale()) / 2 };
@@ -842,9 +843,21 @@ export class Table {
     if (still && !(Math.abs(top - this.stackPlacedTop) < 0.02)) this.replaceStack();
   }
 
+  /** Whether the stack has to go off the screen altogether (on a phone it first tries standing at the left). */
+  private stackOutOfWay(state: GameState | null): boolean {
+    phone.aside = false;
+    if (this.stackListOpen || phone.hand) return true;
+    if (!state || !this.fanCoversPick(state)) return false;
+    if (!phone.on) return true;
+    phone.aside = true;
+    // (something's asked, or there'd be nothing to pick: the bar that says so opens a moment later)
+    phone.asks = true;
+    return this.fanCoversPick(state);
+  }
+
   /** A phone's hand opened over the table, or closed: the stack goes out of its way. */
   handOpened(): void {
-    this.stackDocked = this.stackListOpen || phone.hand || (this.state ? this.fanCoversPick(this.state) : false);
+    this.stackDocked = this.stackOutOfWay(this.state);
     this.relayout(0.3);
     this.refreshArrows();
   }
@@ -907,9 +920,10 @@ export class Table {
       rig.add(card.root);
       const p = stackFanLayout(state.stack, this.stackDocked, this.stackFrame()).get(item.id);
       if (!p) continue;
-      // from its source on the table, if we can see it; else it grows in place
+      // from its source on the table, if we can see it; else it grows in place (as it always does on a phone, where the
+      // source is often on a board out of sight)
       const src = item.source != null ? this.cards.get(item.source) : undefined;
-      if (prev && src?.root.visible && src.root.parent) {
+      if (!phone.on && prev && src?.root.visible && src.root.parent) {
         rig.updateWorldMatrix(true, false);
         card.root.position.copy(rig.worldToLocal(src.root.getWorldPosition(new THREE.Vector3())));
         card.root.quaternion.setFromEuler(p.rot);
@@ -1007,6 +1021,7 @@ export class Table {
       zone.position.copy(p.pos);
       zone.rotation.copy(p.rot);
       zone.scale.setScalar(p.scale);
+      if (p.tile) zone.scale.y *= TILE_H / CARD_H;
       zone.position.z += 0.001 * p.order;
     }
   }
@@ -1098,7 +1113,6 @@ export class Table {
     if (this.buried.has(obj.id)) return;
     obj.setSpace(p.space === 'table');
     obj.setTile(p.tile ?? null);
-    obj.setLabel(p.label ?? null);
     const parent = this.parentFor(p.space);
     if (obj.root.parent !== parent) parent.attach(obj.root);
     const root = obj.root;
@@ -1142,8 +1156,16 @@ export class Table {
     this.targetWorld(p).decompose(end, endQuat, endScaleV);
 
     const lift = key === 'Hand>Battlefield' ? 3 : 2.5 + startPos.distanceTo(end) * 0.12;
-    const mid = startPos.clone().lerp(end, 0.5);
-    mid.y = Math.max(startPos.y, end.y) + lift;
+    // up over the table on the way. Seen from straight above, as on a phone, that would throw it off the screen: there it
+    // flies straight, only rising a little (and as far down the screen as rising leans it up) between two places on the table
+    const between = (out: THREE.Vector3): THREE.Vector3 => {
+      out.copy(startPos).lerp(end, 0.5);
+      if (!phone.on) return out.setY(Math.max(startPos.y, end.y) + lift);
+      return Math.max(startPos.y, end.y) > 4 ? out : out.add(new THREE.Vector3(0, 2, 2 * LEAN));
+    };
+    const mid = between(new THREE.Vector3());
+    // (a tile is a whole card again as soon as it leaves for where it's shown as one)
+    if (phone.on && !p.tile) obj.setTile(null);
     const curve = new THREE.QuadraticBezierCurve3(startPos, mid, end);
     const trailColor = colorFor(obj.state.colors);
     const st = { t: 0 };
@@ -1163,7 +1185,7 @@ export class Table {
           if (p.space === 'rig') {
             this.targetWorld(p).decompose(end, endQuat, endScaleV);
             curve.v2.copy(end);
-            curve.v1.copy(startPos).lerp(end, 0.5).setY(Math.max(startPos.y, end.y) + lift);
+            between(curve.v1);
           }
           root.position.copy(curve.getPoint(Math.min(1, st.t)));
           root.quaternion.slerpQuaternions(startQuat, endQuat, Math.min(1, st.t));
@@ -1182,7 +1204,6 @@ export class Table {
           if (obj.disposed) return resolve();
           obj.setSpace(p.space === 'table');
           obj.setTile(p.tile ?? null);
-          obj.setLabel(p.label ?? null);
           this.parentFor(p.space).attach(root);
           root.position.copy(p.pos);
           root.quaternion.setFromEuler(p.rot);
@@ -1229,7 +1250,10 @@ export class Table {
    * of light pours down behind it and the screen's fringes darken (Spotlight), then goes on to the stack.
    */
   private async commanderCast(obj: CardObject, from: ZoneName | null, target: Placement): Promise<void> {
-    const hold: Placement = { space: 'rig', pos: SPOT_POS.clone(), rot: new THREE.Euler(0, 0, 0, 'YXZ'), scale: SPOT_SCALE, faceUp: true, order: 2000 };
+    const { pos, scale } = spotPlace();
+    const hold: Placement = { space: 'rig', pos, rot: new THREE.Euler(0, 0, 0, 'YXZ'), scale, faceUp: true, order: 2000 };
+    // (it's paid for: on a phone it goes on to the middle, not to where it stood aside for the question)
+    phone.asks = false;
     sfx.commander(obj.state.colors);
     await this.fly(obj, from, 'Stack', hold, 0.6);
     // held: reflows leave it be until it moves on
@@ -1250,7 +1274,9 @@ export class Table {
     obj.body.position.set(0, 0, 0);
     this.flying.delete(obj.id);
     if (obj.state.zone !== 'Stack') return;
-    await this.fly(obj, 'Stack', 'Stack', this.layout.get(obj.id) ?? target, 0.45);
+    const fan = phone.on && this.state ? stackFanLayout(this.state.stack, this.stackDocked, this.stackFrame()) : null;
+    const item = this.stackItemFor(obj.id);
+    await this.fly(obj, 'Stack', 'Stack', (item != null ? fan?.get(item) : null) ?? this.layout.get(obj.id) ?? target, 0.45);
   }
 
   /** A commander lands on the battlefield: a heavy thunk, a beat of slow motion, a small shake and a burst. */

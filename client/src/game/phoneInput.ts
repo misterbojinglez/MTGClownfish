@@ -19,6 +19,8 @@ export interface PhoneHandlers extends InputHandlers {
   hand(open: boolean, picked: number | null): void;
   /** whether a touch on this card in your hand chooses it (a discard) rather than picking it out to look at */
   choosing(id: number): boolean;
+  /** whether a hand card let go over the table is played; if not, the player is told why it goes back */
+  playable(id: number): boolean;
   /** the upper board dragged sideways, in points; let go: which way it goes on (0: back) */
   swipe(dx: number): void;
   swiped(step: number): void;
@@ -29,7 +31,7 @@ interface Press { pointer: number; id: number | null; inHand: boolean; aim: 'att
 
 /**
  * Touches on the table, on a phone: a tap does what a click does; a finger held on a card reads it. The hand opens at
- * a tap or a push up; a card lifted out of it is played. A drag from your creature aims it, and one across the upper
+ * a tap; a card lifted out of it, open or not, is played. A drag from your creature aims it, and one across the upper
  * board goes to the next opponent's.
  */
 export class PhoneInput extends Input {
@@ -76,10 +78,8 @@ export class PhoneInput extends Input {
   private begin(p: Press, dx: number, dy: number): Kind {
     const across = Math.abs(dx) > Math.abs(dy);
     if (p.inHand) {
-      if (!phone.hand) {
-        if (dy < 0 && !across) this.on.hand(true, null);
-        return 'dead';
-      }
+      // (along the bottom, a finger may slide sideways before it goes up: nothing's decided until it does)
+      if (!phone.hand) return -dy > Math.max(SLOP, Math.abs(dx) * 0.4) ? 'lift' : 'none';
       if (!across && dy > 0) {
         this.on.hand(false, null);
         return 'dead';
@@ -117,16 +117,12 @@ export class PhoneInput extends Input {
       this.stage.wake(0.3);
     } else if (p.kind === 'scrub') {
       // slide along the hand and each card under your finger comes up in turn
-      const ids = this.table.handZoneMeshes().map((m) => m.userData.cardId as number).sort((a, b) => this.slot(a) - this.slot(b));
+      const ids = this.table.handZoneMeshes().sort((a, b) => (Math.abs(a.position.y - b.position.y) > 1 ? b.position.y - a.position.y : a.position.x - b.position.x)).map((m) => m.userData.cardId as number);
       const at = handSpots(ids.length, -1);
       let best = 0;
-      at.forEach((s, i) => Math.abs(s.x - x) < Math.abs(at[best].x - x) && (best = i));
+      at.forEach((s, i) => Math.hypot(s.x - x, s.y - y) < Math.hypot(at[best].x - x, at[best].y - y) && (best = i));
       if (ids[best] !== this.table.hoveredHand) this.on.hand(true, ids[best] ?? null);
     }
-  }
-
-  private slot(id: number): number {
-    return this.table.handZoneMeshes().find((m) => m.userData.cardId === id)?.position.x ?? 0;
   }
 
   private end(e: PointerEvent, cancelled: boolean): void {
@@ -147,14 +143,15 @@ export class PhoneInput extends Input {
         return this.on.swiped(!cancelled && (Math.abs(dx) > phone.w * 0.28 || fast) ? -Math.sign(dx) : 0);
       }
       case 'lift': {
-        const play = !cancelled && dy < -PLAY_LIFT;
+        const play = !cancelled && dy < -PLAY_LIFT && this.on.playable(p.id!);
+        // (put away first, while the card is still held, or it would go back with the others)
+        if (play && phone.hand) this.on.hand(false, null);
         this.table.endDrag(p.id!, play);
         if (!play) return;
-        this.on.hand(false, null);
         return this.on.clickCard(p.id!, 1);
       }
       case 'none':
-        if (!cancelled) this.tap(p);
+        if (!cancelled && Math.hypot(dx, dy) < SLOP * 1.5) this.tap(p);
     }
   }
 

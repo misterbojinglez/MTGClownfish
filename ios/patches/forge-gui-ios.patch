@@ -1,0 +1,184 @@
+diff --git a/forge-gui-ios/pipeline/ios-pipeline.sh b/forge-gui-ios/pipeline/ios-pipeline.sh
+index d7c964c48f6..200df5a4b65 100755
+--- a/forge-gui-ios/pipeline/ios-pipeline.sh
++++ b/forge-gui-ios/pipeline/ios-pipeline.sh
+@@ -323,7 +323,7 @@ classpath() {
+     echo "=== [8/8] linkage audit (this report = your porting workload) ==="
+     SCAN=$(ls "$WORK"/out/*.jar | tr '\n' ',' | sed 's/,$//')
+     java -cp "$TOOLS_CP" MobiVmLinkAudit \
+-        --rt "$RT,$ROBOVM_OBJC,$ROBOVM_CT,$GDXB,$SS_JAR,$SSCF_JAR,$WORK/out/jvmdg-java-api-mobivm.jar,$WORK/java-time-supply.jar,$NIO_JAR,$KEEP_CS,$SCAN" \
++        --rt "$RT,$ROBOVM_OBJC,$ROBOVM_CT,$SS_JAR,$SSCF_JAR,$WORK/out/jvmdg-java-api-mobivm.jar,$WORK/java-time-supply.jar,$NIO_JAR,$KEEP_CS,$SCAN" \
+         --scan "$SCAN" > "$WORK/audit-report.txt" 2>&1 || true
+     head -1 "$WORK/audit-report.txt"
+     echo "full reports: $WORK/bridge-report.txt  $WORK/audit-report.txt"
+@@ -343,7 +343,7 @@ build_module() {
+         -cp "$(tr ':' '\n' < "$CP_FILE" | tr '\n' ':')$SS_JAR:$SSCF_JAR:$NIO_JAR" 2>&1 | grep -v '^\[' || true
+     DG_JARS=$(ls "$WORK"/out/*.jar | tr '\n' ',' | sed 's/,$//')
+     java -cp "$TOOLS_CP" MobiVmBridge --rules "$PIPE/bridge.cfg" \
+-        --index "$RT,$ROBOVM_OBJC,$ROBOVM_CT,$GDXB,$SS_JAR,$SSCF_JAR,$WORK/java-time-supply.jar,$NIO_JAR,$DG_JARS,gui-ios-dg.jar" \
++        --index "$RT,$ROBOVM_OBJC,$ROBOVM_CT,$SS_JAR,$SSCF_JAR,$WORK/java-time-supply.jar,$NIO_JAR,$DG_JARS,gui-ios-dg.jar" \
+         --in gui-ios-dg.jar --out gui-ios-bridged.jar > "$WORK/gui-ios-bridge-report.txt" 2>&1 || true
+     # same link gate as the dependency pass: an unbridged jvmdg stub reachable
+     # from the app module is a guaranteed runtime crash on device
+@@ -356,7 +356,7 @@ build_module() {
+ 
+     echo "=== audit forge-gui-ios classes ==="
+     java -cp "$TOOLS_CP" MobiVmLinkAudit \
+-        --rt "$RT,$ROBOVM_OBJC,$ROBOVM_CT,$GDXB,$SS_JAR,$SSCF_JAR,$WORK/out/jvmdg-java-api-mobivm.jar,$WORK/java-time-supply.jar,$NIO_JAR,$DG_JARS,gui-ios-bridged.jar" \
++        --rt "$RT,$ROBOVM_OBJC,$ROBOVM_CT,$SS_JAR,$SSCF_JAR,$WORK/out/jvmdg-java-api-mobivm.jar,$WORK/java-time-supply.jar,$NIO_JAR,$DG_JARS,gui-ios-bridged.jar" \
+         --scan gui-ios-bridged.jar || true
+     cd "$ROOT"
+ }
+diff --git a/forge-gui-ios/pipeline/src/MobiVmBridge.java b/forge-gui-ios/pipeline/src/MobiVmBridge.java
+index 0b756f71f78..52a6472368b 100644
+--- a/forge-gui-ios/pipeline/src/MobiVmBridge.java
++++ b/forge-gui-ios/pipeline/src/MobiVmBridge.java
+@@ -399,6 +399,11 @@ public class MobiVmBridge {
+         return a.toArray();
+     }
+ 
++    /** a jvmdg stub with a rule of its own is replaced even though it's there: it can't run on MobiVM */
++    static boolean stubRule(String owner, String name) {
++        return owner.startsWith("xyz/wagyourtail/jvmdg/") && MEMBER_RULES.containsKey(owner) && MEMBER_RULES.get(owner).containsKey(name);
++    }
++
+     static class MemberRedirector extends ClassVisitor {
+         final String self;
+ 
+@@ -414,6 +419,14 @@ public class MobiVmBridge {
+             return new MethodVisitor(Opcodes.ASM9, mv) {
+                 @Override
+                 public void visitMethodInsn(int op, String owner, String name, String desc, boolean itf) {
++                    // Java 7's stackless exceptions: only Throwable has that constructor here, so drop its two flags
++                    if ("<init>".equals(name) && desc.equals("(Ljava/lang/String;Ljava/lang/Throwable;ZZ)V")
++                            && (owner.equals("java/lang/RuntimeException") || owner.equals("java/lang/Exception") || owner.equals("java/lang/Error"))) {
++                        redirects++;
++                        super.visitInsn(Opcodes.POP2);
++                        super.visitMethodInsn(op, owner, name, "(Ljava/lang/String;Ljava/lang/Throwable;)V", itf);
++                        return;
++                    }
+                     String[] rule = null;
+                     if (INDEX.containsKey(owner)) {
+                         // ANY indexed owner (incl. app classes): a call to a member
+@@ -421,7 +434,9 @@ public class MobiVmBridge {
+                         // inherited from a java.util interface (e.g.
+                         // forge CardCollection.forEach) — the hierarchy walk finds
+                         // the interface's rule
+-                        if (!methodResolves(owner, name + desc)) {
++                        if (stubRule(owner, name)) {
++                            rule = MEMBER_RULES.get(owner).get(name);
++                        } else if (!methodResolves(owner, name + desc)) {
+                             rule = findRule(owner, name);
+                             if (rule == null) {
+                                 reportUnresolved("METHOD " + owner + "." + name + desc, where);
+@@ -455,7 +470,7 @@ public class MobiVmBridge {
+                             Handle h = (Handle) a;
+                             String hOwner = h.getOwner();
+                             boolean hKnown = INDEX.containsKey(hOwner);
+-                            if ((hKnown && !methodResolves(hOwner, h.getName() + h.getDesc()))
++                            if ((hKnown && (stubRule(hOwner, h.getName()) || !methodResolves(hOwner, h.getName() + h.getDesc())))
+                                     || (!hKnown && isTracked(hOwner))) {
+                                 String[] rule;
+                                 if (hKnown) {
+diff --git a/forge-gui-ios/pipeline/src/MobiVmLinkAudit.java b/forge-gui-ios/pipeline/src/MobiVmLinkAudit.java
+index e965cd16690..d6f234737d8 100644
+--- a/forge-gui-ios/pipeline/src/MobiVmLinkAudit.java
++++ b/forge-gui-ios/pipeline/src/MobiVmLinkAudit.java
+@@ -65,7 +65,7 @@ public class MobiVmLinkAudit {
+         System.out.println("AUDIT: " + MISSING.size() + " unresolved java/javax references:");
+         for (Map.Entry<String, List<String>> e : MISSING.entrySet()) {
+             List<String> refs = e.getValue();
+-            System.out.println(e.getKey() + "  <- " + refs.size() + " refs, e.g. " + refs.get(0));
++            System.out.println(e.getKey() + "  <- " + refs.size() + " refs, e.g. " + String.join(" ", new java.util.TreeSet<>(refs)));
+         }
+         System.exit(2);
+     }
+@@ -131,6 +131,7 @@ public class MobiVmLinkAudit {
+             ClassInfo ci = INDEX.get(c);
+             if (ci == null) continue;
+             if (ci.methods.contains(nameDesc)) return true;
++            if (nameDesc.startsWith("<init>")) return false; // constructors aren't inherited
+             if (ci.superName != null) work.add(ci.superName);
+             if (ci.interfaces != null) for (String i : ci.interfaces) work.add(i);
+         }
+diff --git a/forge-gui-ios/pom.xml b/forge-gui-ios/pom.xml
+index 867814e1012..6f6b16de338 100644
+--- a/forge-gui-ios/pom.xml
++++ b/forge-gui-ios/pom.xml
+@@ -88,63 +88,6 @@
+                 </exclusion>
+             </exclusions>
+         </dependency>
+-        <dependency>
+-            <groupId>forge</groupId>
+-            <artifactId>forge-gui-mobile</artifactId>
+-            <version>${revision}</version>
+-            <exclusions>
+-                <exclusion>
+-                    <groupId>org.jupnp</groupId>
+-                    <artifactId>*</artifactId>
+-                </exclusion>
+-                <exclusion>
+-                    <groupId>org.eclipse.jetty</groupId>
+-                    <artifactId>*</artifactId>
+-                </exclusion>
+-            </exclusions>
+-        </dependency>
+-        <dependency>
+-            <groupId>com.badlogicgames.gdx</groupId>
+-            <artifactId>gdx-backend-robovm</artifactId>
+-            <version>1.14.2</version>
+-        </dependency>
+-        <dependency>
+-            <!-- iOS backend for gdx-controllers-core (forge-gui-mobile dep):
+-                 adventure mode calls Controllers.addListener, which reflectively
+-                 instantiates com.badlogic.gdx.controllers.IosControllerManager —
+-                 without this jar adventure mode dies at the splash screen with
+-                 ClassNotFoundException (also forceLinked in robovm.xml) -->
+-            <groupId>com.badlogicgames.gdx-controllers</groupId>
+-            <artifactId>gdx-controllers-ios</artifactId>
+-            <version>2.2.4</version>
+-        </dependency>
+-        <dependency>
+-            <groupId>com.badlogicgames.gdx</groupId>
+-            <artifactId>gdx-platform</artifactId>
+-            <version>1.14.2</version>
+-            <classifier>natives-ios</classifier>
+-        </dependency>
+-        <dependency>
+-            <!-- adventure mode uses Box2D physics; without the iOS natives it
+-                 dies at the splash with UnsatisfiedLinkError: World.newWorld.
+-                 The jar embeds META-INF/robovm/ios/ (xcframework + config) that
+-                 RoboVM merges automatically -->
+-            <groupId>com.badlogicgames.gdx</groupId>
+-            <artifactId>gdx-box2d-platform</artifactId>
+-            <version>1.14.2</version>
+-            <classifier>natives-ios</classifier>
+-        </dependency>
+-        <dependency>
+-            <groupId>com.badlogicgames.gdx</groupId>
+-            <artifactId>gdx-freetype</artifactId>
+-            <version>1.14.2</version>
+-        </dependency>
+-        <dependency>
+-            <groupId>com.badlogicgames.gdx</groupId>
+-            <artifactId>gdx-freetype-platform</artifactId>
+-            <version>1.14.2</version>
+-            <classifier>natives-ios</classifier>
+-        </dependency>
+         <!-- Stub java.util.function classes for RoboVM compatibility -->
+         <dependency>
+             <groupId>forge.stubs</groupId>
+@@ -193,5 +136,10 @@
+             <version>3.0.5</version>
+             <scope>provided</scope>
+         </dependency>
++        <dependency><groupId>tabletop</groupId><artifactId>forge-bridge</artifactId><version>0.1.0</version>
++            <exclusions><exclusion><groupId>com.anthropic</groupId><artifactId>*</artifactId></exclusion><exclusion><groupId>org.jupnp</groupId><artifactId>*</artifactId></exclusion><exclusion><groupId>org.eclipse.jetty</groupId><artifactId>*</artifactId></exclusion></exclusions></dependency>
++        <dependency><groupId>com.mobidevelop.robovm</groupId><artifactId>robovm-rt</artifactId><version>2.3.24</version></dependency>
++        <dependency><groupId>com.mobidevelop.robovm</groupId><artifactId>robovm-objc</artifactId><version>2.3.24</version></dependency>
++        <dependency><groupId>com.mobidevelop.robovm</groupId><artifactId>robovm-cocoatouch</artifactId><version>2.3.24</version></dependency>
+     </dependencies>
+-</project>
++</project>
+\ No newline at end of file

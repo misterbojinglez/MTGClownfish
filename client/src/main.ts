@@ -10,6 +10,7 @@ import './uiScale';
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { Bridge } from './net';
+import { appLog, native } from './native';
 import type { CardState, GameState, RequestMsg, ServerMsg, UpdateMsg } from './protocol';
 import { exileStripAnchor, HAND, hitCounterRow, hitCounters, stackKey, panelHeaders, promptRoom, seating } from './scene/layout';
 import { CARD_H } from './scene/cardMesh';
@@ -71,7 +72,7 @@ const bridgePort = new URLSearchParams(location.search).get('bridge') ?? '7777';
  * scripts/play-phone.sh serves the full app to a phone on the same network: the dev server passes it to the bridge.
  */
 const overLan = import.meta.env.DEV && !!import.meta.env.VITE_LAN_BRIDGE;
-const onRelay = !overLan && (new URLSearchParams(location.search).has("relay") || !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname));
+const onRelay = !native && !overLan && (new URLSearchParams(location.search).has("relay") || !/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname));
 const relaySocket = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
 const bridge = new Bridge(overLan ? `${relaySocket}/engine` : `ws://127.0.0.1:${bridgePort}`);
 /** the relay's web address (from the bridge's welcome), for "Join a friend's game" */
@@ -107,8 +108,12 @@ const stackShownAt = new Map<number, number>();
  * when the table hurries to catch up: the player asked for the time.
  */
 async function holdStack(msg: UpdateMsg): Promise<void> {
-  const hold = Number(settings.stackHold);
-  if (!(hold > 0) || !table.state) return;
+  if (!table.state) return;
+  // on a phone everything shows for a moment at least: a trigger nobody answers was gone before it could be seen
+  // (less each when there are many, and none for a loop's rounds)
+  const least = !phone.on || loopRunning ? 0 : table.state.stack.length > 3 ? 0.45 : 0.9;
+  const hold = Math.max(Number(settings.stackHold) || 0, least);
+  if (!(hold > 0)) return;
   const still = new Set(msg.state.stack.map((x) => x.id));
   const now = performance.now();
   let wait = 0;
@@ -375,7 +380,7 @@ let skipHold: (() => void) | null = null;
 async function handle(msg: ServerMsg): Promise<void> {
   switch (msg.type) {
     case 'talk':
-      talk.add(msg);
+      talk?.add(msg);
       break;
     case 'starting':
       stage.setAttract(false);
@@ -681,7 +686,7 @@ function exitToMenu(): void {
 /** Clear the table and the game HUD (the game is over, abandoned, or left). */
 /** keepQueue: what's queued is the next game's (a restart), so it stays */
 function leaveTable(keepQueue = false): void {
-  talk.clear();
+  talk?.clear();
   inGame = false;
   loopRunning = false;
   hud.hideLoop();
@@ -721,7 +726,8 @@ function showMenu(): void {
       if (setup) startGame(setup);
       else showMenu();
     },
-    () => onlineChooser(document.getElementById('hud')!, relayHttp, (format, players) => void hostOnline(format, players)),
+    // (the iPhone app is for games against the bots)
+    native ? undefined : () => onlineChooser(document.getElementById('hud')!, relayHttp, (format, players) => void hostOnline(format, players)),
   );
 }
 
@@ -761,12 +767,12 @@ bridge.onMessage((msg) => {
   if (msg.type === 'loop') return loopStatus(msg);
   // conversation doesn't wait behind the table's animations (a remark on the game does, so it can't give away
   // what hasn't been shown yet)
-  if (msg.type === 'starting') talk.clear();
-  if (msg.type === 'talkState') return talk.start(msg.lines, msg.deals);
-  if (msg.type === 'deals') return talk.deals(msg.deals);
+  if (msg.type === 'starting') talk?.clear();
+  if (msg.type === 'talkState') return talk?.start(msg.lines, msg.deals);
+  if (msg.type === 'deals') return talk?.deals(msg.deals);
   if (msg.type === 'autoDecisions') return hud.setAutoDecisions(msg);
-  if (msg.type === 'offer') return talk.settle(msg.id, msg.state);
-  if (msg.type === 'talk' && (msg.human || msg.reply)) return talk.add(msg);
+  if (msg.type === 'offer') return talk?.settle(msg.id, msg.state);
+  if (msg.type === 'talk' && (msg.human || msg.reply)) return talk?.add(msg);
   // a restart: what's still queued from the old game (often seconds of an AI's turn) is dropped now, so the
   // notice is handled next and the new game, queued behind it, isn't cleared away with the old one
   if (msg.type === 'notice' && msg.kind === 'restarting') queue.length = 0;
@@ -1245,6 +1251,11 @@ const input = phoneUi ? new PhoneInput(stage, table, {
   read,
   stopReading: () => read(null),
   hand: (open, picked) => phoneUi.hand(open, picked),
+  playable: (id) => {
+    const ok = phoneUi?.usable(id) ?? true;
+    if (!ok) hud.toast(`${table.cards.get(id)?.state.name ?? 'That'} can't be played now`, 'message');
+    return ok;
+  },
   choosing: (id) => table.selection.cards.includes(id) || table.prompt.input === 'InputLondonMulligan',
   swipe: (dx) => {
     director.holdSlide();
@@ -1277,10 +1288,26 @@ function handTopFromBottom(): number {
   return (0.5 + top / halfH / 2) * window.innerHeight + 6;
 }
 
-/** Tabletalk: bubbles at the badges and the chat at the lower left, in a game that has it on. */
-const talk = new TableTalk(document.getElementById('hud')!, (id) => hud.badgeCenter(id), (id) => id === table.localId, (text) => bridge.talk(text), (id, accept) => bridge.answerOffer(id, accept),
+/** Tabletalk: bubbles at the badges and the chat at the lower left, in a game that has it on. Not on a phone. */
+const talk = phone.on ? null : new TableTalk(document.getElementById('hud')!, (id) => hud.badgeCenter(id), (id) => id === table.localId, (text) => bridge.talk(text), (id, accept) => bridge.answerOffer(id, accept),
   () => ({ id: table.localId, name: table.state?.players.find((p) => p.id === table.localId)?.name ?? 'You' }));
-stage.onTick(() => talk.follow());
+if (talk) stage.onTick(() => talk.follow());
+// how smoothly the iPhone app runs, in its log: a line for every half minute of play
+if (native) {
+  let since = performance.now(), last = since, frames = 0, late = 0, longest = 0;
+  stage.onTick(() => {
+    const now = performance.now(), gap = now - last;
+    last = now;
+    // (a longer gap is the app coming back from the background)
+    if (!inGame || gap > 5000) return void ([since, frames, late, longest] = [now, 0, 0, 0]);
+    frames++;
+    if (gap > 60) late++;
+    longest = Math.max(longest, gap);
+    if (now - since < 30000) return;
+    appLog(`frames: ${((frames * 1000) / (now - since)).toFixed(0)} a second, ${late} late, longest ${longest.toFixed(0)} ms, ${queue.length} updates waiting`);
+    [since, frames, late, longest] = [now, 0, 0, 0];
+  });
+}
 stage.onTick((dt) => stepAmbient(dt));
 
 /** The Classic board: where each player's bar goes, across the top of their panel as it's seen this moment. */
@@ -1458,4 +1485,5 @@ if (!onRelay) bridge.connect();
 showMenu();
 
 // dev-only hook so the headless driver (scratch tooling) can read state and act like a player
-if (import.meta.env.DEV) (window as unknown as { __debug: unknown }).__debug = { table, bridge, hud, input, stage, sfx, director, deckSetup, gsap, queue: () => ({ pending: queue.length, draining }), autoPayArmed: () => performance.now() < autoPayUntil };
+// (and a test run of the iPhone app: ios/README.md)
+if (import.meta.env.DEV || (native && new URLSearchParams(location.search).has('quiet'))) (window as unknown as { __debug: unknown }).__debug = { table, bridge, hud, input, stage, sfx, director, deckSetup, gsap, queue: () => ({ pending: queue.length, draining }), autoPayArmed: () => performance.now() < autoPayUntil };

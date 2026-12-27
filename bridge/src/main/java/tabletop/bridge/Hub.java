@@ -23,7 +23,7 @@ final class Hub {
     private static final Map<String, Client> CLIENTS = new ConcurrentHashMap<>();
     private static final Map<Client.Pipe, Client> BY_PIPE = new ConcurrentHashMap<>();
     /** tokens first seen on a relayed connection; a relayed connection can only ever be one of these */
-    private static final java.util.Set<String> REMOTE_TOKENS = ConcurrentHashMap.newKeySet();
+    private static final java.util.Set<String> REMOTE_TOKENS = java.util.Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static volatile BiConsumer<Client, JsonObject> handler = (c, m) -> { };
 
     static void onMessage(final BiConsumer<Client, JsonObject> h) {

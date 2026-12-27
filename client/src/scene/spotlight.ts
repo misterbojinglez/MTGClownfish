@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import type { Stage } from './stage';
 import { settings } from '../settings';
+import { held, LEAN, phone } from './phone';
 
 /**
  * The commander spotlight: a waterfall of light pouring down behind a commander as it's cast, held at the
@@ -13,8 +14,14 @@ import { settings } from '../settings';
  */
 
 /** Where the held card sits in the camera rig, and how big: about half the screen's height. */
-export const SPOT_POS = new THREE.Vector3(0, 0.3, -22);
-export const SPOT_SCALE = 2.1;
+const SPOT_POS = new THREE.Vector3(0, 0.3, -22);
+const SPOT_SCALE = 2.1;
+/** On a phone that's by the screen's own measure: over the middle, and as wide as it can be read. */
+export function spotPlace(): { pos: THREE.Vector3; scale: number } {
+  if (!phone.on) return { pos: SPOT_POS.clone(), scale: SPOT_SCALE };
+  const { x, y, scale } = held(phone.w / 2, phone.h * 0.46, 250, -SPOT_POS.z);
+  return { pos: new THREE.Vector3(x, y, SPOT_POS.z), scale };
+}
 
 const MANA: Record<string, string> = { W: '#fff1c4', U: '#7cc6ff', B: '#c58cff', R: '#ff8a4a', G: '#8cf08a' };
 
@@ -30,6 +37,8 @@ export class Spotlight {
   private readonly material: THREE.ShaderMaterial;
   private live = false;
   private t0 = 0;
+  /** the light's size for the card's */
+  private size = 1;
 
   constructor(private readonly stage: Stage) {
     // wide enough to frame the card, tall enough to fall from above the top of the screen to below the card
@@ -107,7 +116,6 @@ export class Spotlight {
     });
     this.mesh = new THREE.Mesh(geo, this.material);
     // behind the held card, centred on it, the top above the screen's top edge
-    this.mesh.position.set(SPOT_POS.x, SPOT_POS.y + 2.6, SPOT_POS.z - 1.5);
     this.mesh.renderOrder = 5;
     this.mesh.frustumCulled = false;
     this.mesh.visible = false;
@@ -135,6 +143,11 @@ export class Spotlight {
       this.material.defines.LOW_DETAIL = low;
       this.material.needsUpdate = true;
     }
+    const { pos, scale } = spotPlace();
+    this.size = scale / SPOT_SCALE;
+    // (a little further back is a little further up on a phone, whose camera leans)
+    this.mesh.position.set(pos.x, pos.y + 2.6 * this.size + (phone.on ? 1.5 * LEAN : 0), pos.z - 1.5);
+    this.mesh.scale.setScalar(this.size);
     this.live = true;
     this.t0 = -1;
     this.mesh.visible = true;
@@ -166,9 +179,10 @@ export class Spotlight {
 
   /** A point in the falling light (world space), for glints that drift down it. */
   randomPointInLight(target: THREE.Vector3): THREE.Vector3 {
-    const x = (Math.random() - 0.5) * 3.2;
-    const y = 6.5 - Math.random() * 7;
-    target.set(SPOT_POS.x + x, SPOT_POS.y + y, SPOT_POS.z - 1);
+    const { pos } = spotPlace();
+    const x = (Math.random() - 0.5) * 3.2 * this.size;
+    const y = (6.5 - Math.random() * 7) * this.size;
+    target.set(pos.x + x, pos.y + y, pos.z - 1);
     this.stage.cameraRig.updateWorldMatrix(true, false);
     return target.applyMatrix4(this.stage.cameraRig.matrixWorld);
   }

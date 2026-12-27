@@ -1,3 +1,4 @@
+import { native } from '../native';
 import { phone } from '../scene/phone';
 import { onHold } from './hold';
 import { autoYieldKey, type AutoDecisions, type BracketTag, type CardState, type ChoiceOption, type GameState, type PlayerState, type Prompt, type RequestMsg, type ResolvingSource, type Selection } from '../protocol';
@@ -509,7 +510,7 @@ export class Hud {
   }
 
   setConnection(connected: boolean): void {
-    this.status.textContent = connected ? '' : 'Connecting to the rules engine…';
+    this.status.textContent = connected ? '' : native ? 'Loading the cards…' : 'Connecting to the rules engine…';
     this.status.classList.toggle('show', !connected);
   }
 
@@ -526,7 +527,7 @@ export class Hud {
     logo.sizes = 'min(560px, 72vw)';
     logo.alt = 'MTGClownfish';
     title.append(logo);
-    ov.append(title, h('p', 'sub tagline', 'Play Commander Arena-style, with friends, bots or both!'));
+    ov.append(title, h('p', 'sub tagline', native ? 'Play Commander Arena-style!' : 'Play Commander Arena-style, with friends, bots or both!'));
     // the ways to play against the AI, each with a little plan of its table; online play beneath, apart
     const opts: [string, string, 'constructed' | 'commander', number][] = [
       ['Duel', 'One on one, with a precon or your own deck', 'constructed', 2],
@@ -1688,12 +1689,17 @@ export class Hud {
     return this.promptText.classList.contains('idle') ? '' : this.promptText.innerHTML;
   }
 
+  /** Pass Turn, held: through every other turn, to yours. */
+  passUntilNextTurn(): void {
+    this.handlers.passUntilNextTurn();
+  }
+
   /** Everything else there is to do, for the menu behind a phone's "More" button. */
   phoneMenu(): { label: string; run: () => void }[] {
     const out: { label: string; run: () => void }[] = [];
     if (this.alwaysRow.style.display !== 'none') for (const b of [this.alwaysYes, this.alwaysNo]) out.push({ label: b.textContent ?? '', run: () => b.click() });
     if (!this.passBtn.disabled) out.push({ label: this.passBtn.textContent ?? '', run: () => this.passBtn.click() });
-    if (!this.passing) out.push({ label: 'Pass until my next turn', run: () => this.handlers.passUntilNextTurn() });
+    if (!this.passing) out.push({ label: 'Pass until my next turn', run: () => this.passUntilNextTurn() });
     if (this.stackLast.count) out.push({ label: `The Stack (${this.stackLast.count})`, run: () => this.toggleStack() });
     out.push(
       { label: 'Phase stops', run: () => this.toggleStops() },

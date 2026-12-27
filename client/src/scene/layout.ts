@@ -3,8 +3,8 @@ import type { CardState, GameState, PlayerState, StackItem } from '../protocol';
 import { gridPanels, lowerSplit, panelBetween, slotCentre, upended, type Panel, type Rect } from './grid';
 import { CARD_H, CARD_W } from './cardMesh';
 import { MUTATE_PEEK } from './cardStatus';
-import type { HandLabel } from './handLabel';
-import { areas, BAR_H, handSpots, held, LEAN, phone, phonePanels, plan, unit, type Pile } from './phone';
+import type { TileSize } from './tile';
+import { areas, handSpots, held, LEAN, phone, phonePanels, plan, unit, type Pile } from './phone';
 
 /**
  * Where every visible card should be. Battlefield geometry follows Arena's BattlefieldCardHolder regions
@@ -21,10 +21,11 @@ export interface Placement {
   faceUp: boolean;
   /** draw order hint inside piles and hands */
   order: number;
-  /** on a phone's board: shown as an art tile this wide on screen (points), its pile holding `n` (0: under another) */
-  tile?: { w: number; n: number };
-  /** in a phone's hand: labelled with its cost and name (handLabel.ts) */
-  label?: HandLabel;
+  /**
+   * on a phone: shown as an art tile this wide on screen (points), its pile holding `n` (0: under another); in your hand
+   * with its cost, and how much of it shows from its left edge
+   */
+  tile?: TileSize;
 }
 
 
@@ -216,7 +217,7 @@ export const STACK_FAN = {
 };
 
 /** how wide the stack's cards are on a phone, in points: smaller while something's asked, which they'd cover */
-export const phoneStackW = (): number => (phone.bar > BAR_H + 1 ? 116 : 176);
+export const phoneStackW = (): number => (!phone.asks ? 229 : phone.aside ? 116 : 151);
 
 /** The stack's cards on the Classic board are a little smaller: it stands in the middle, over the boards. */
 export function stackScale(): number {
@@ -921,8 +922,9 @@ function layoutPhoneHand(ids: number[], picked: number | null, out: Map<number, 
   const at = picked == null ? -1 : ids.indexOf(picked);
   handSpots(ids.length, at).forEach((s, i) => {
     const front = i === at && phone.hand;
-    const { x, y, scale } = held(s.x, s.y - (lifted?.has(ids[i]) ? 26 : 0), s.w, HAND.distance);
-    out.set(ids[i], { space: 'rig', pos: new THREE.Vector3(x, y, -HAND.distance + i * 0.02 + (front ? 0.6 : 0)), rot: new THREE.Euler(0, 0, THREE.MathUtils.degToRad(-s.tilt), 'YXZ'), scale, faceUp: true, order: front ? 1000 : i, label: front ? undefined : { w: s.w, strip: s.strip } });
+    const depth = HAND.distance - i * 0.02 - (front ? 0.6 : 0);
+    const { x, y, scale } = held(s.x, s.y - (lifted?.has(ids[i]) ? (phone.hand ? 10 : 26) : 0), s.w, depth);
+    out.set(ids[i], { space: 'rig', pos: new THREE.Vector3(x, y, -depth), rot: new THREE.Euler(0, 0, 0, 'YXZ'), scale, faceUp: true, order: front ? 1000 : i, tile: front ? undefined : { w: s.w, n: 1, strip: s.strip } });
   });
 }
 

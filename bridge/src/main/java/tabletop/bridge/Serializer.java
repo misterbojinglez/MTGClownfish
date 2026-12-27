@@ -24,7 +24,8 @@ import forge.gamemodes.match.Selection;
 import forge.item.PaperCard;
 import forge.trackable.TrackableObject;
 
-import java.lang.reflect.RecordComponent;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
@@ -1236,9 +1237,11 @@ public final class Serializer {
         final JsonObject o = new JsonObject();
         o.addProperty("event", event.getClass().getSimpleName().replaceFirst("^GameEvent", ""));
         if (event.getClass().isRecord()) {
-            for (final RecordComponent rc : event.getClass().getRecordComponents()) {
+            // (a record's fields are its components; Class.getRecordComponents isn't there in the iPhone app)
+            for (final Field f : event.getClass().getDeclaredFields()) {
+                if (Modifier.isStatic(f.getModifiers())) continue;
                 try {
-                    o.add(rc.getName(), value(rc.getAccessor().invoke(event), 0));
+                    o.add(f.getName(), value(event.getClass().getMethod(f.getName()).invoke(event), 0));
                 } catch (ReflectiveOperationException | RuntimeException ignored) {
                     // a component we can't read just stays off the wire
                 }

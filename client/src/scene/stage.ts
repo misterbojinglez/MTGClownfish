@@ -8,7 +8,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createPalmPass, PALM_DURATION, PALM_IMPACT } from './counterPalm';
 import { onSettings, settings } from '../settings';
 import { uiZoom } from '../uiScale';
-import { LEAN, measurePhone, phone, phoneDistance, unit } from './phone';
+import { LEAN, measurePhone, phone, phoneDistance, unit, watchCutout } from './phone';
 import { blenderFloor, DIMIR_GROUND, envInfo, floorFragment, RITUAL_FLOOR, type EnvId } from './environments';
 import { ShoalsLife } from './shoalsLife';
 import { Platforms } from './platforms';
@@ -255,6 +255,7 @@ export class Stage {
     this.composer.addPass(new OutputPass());
 
     window.addEventListener('resize', () => this.resize());
+    if (phone.on) watchCutout(() => window.dispatchEvent(new Event('resize')));
     // anything the player does may move something: draw at the full rate for a moment. A pointer merely moving
     // doesn't: nothing follows it unless a button is held (dragging a card, aiming an attacker), hovering onto a
     // card wakes the table itself (input.ts) and the hand's hover lift is a gsap tween, which counts by itself.
