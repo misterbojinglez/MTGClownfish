@@ -1,0 +1,102 @@
+diff -ru /Users/nis/Documents/GitHub/MTGClownfish/engine/forge/forge-gui-ios/pipeline/ios-pipeline.sh /private/tmp/claude-501/s/298063665826/scratchpad/ios/forge/forge-gui-ios/pipeline/ios-pipeline.sh
+--- /Users/nis/Documents/GitHub/MTGClownfish/engine/forge/forge-gui-ios/pipeline/ios-pipeline.sh	2026-12-16 10:26:39
++++ /private/tmp/claude-501/s/298063665826/scratchpad/ios/forge/forge-gui-ios/pipeline/ios-pipeline.sh	2026-12-26 18:40:43
+@@ -323,7 +323,7 @@
+     echo "=== [8/8] linkage audit (this report = your porting workload) ==="
+     SCAN=$(ls "$WORK"/out/*.jar | tr '\n' ',' | sed 's/,$//')
+     java -cp "$TOOLS_CP" MobiVmLinkAudit \
+-        --rt "$RT,$ROBOVM_OBJC,$ROBOVM_CT,$GDXB,$SS_JAR,$SSCF_JAR,$WORK/out/jvmdg-java-api-mobivm.jar,$WORK/java-time-supply.jar,$NIO_JAR,$KEEP_CS,$SCAN" \
++        --rt "$RT,$ROBOVM_OBJC,$ROBOVM_CT,$SS_JAR,$SSCF_JAR,$WORK/out/jvmdg-java-api-mobivm.jar,$WORK/java-time-supply.jar,$NIO_JAR,$KEEP_CS,$SCAN" \
+         --scan "$SCAN" > "$WORK/audit-report.txt" 2>&1 || true
+     head -1 "$WORK/audit-report.txt"
+     echo "full reports: $WORK/bridge-report.txt  $WORK/audit-report.txt"
+@@ -343,7 +343,7 @@
+         -cp "$(tr ':' '\n' < "$CP_FILE" | tr '\n' ':')$SS_JAR:$SSCF_JAR:$NIO_JAR" 2>&1 | grep -v '^\[' || true
+     DG_JARS=$(ls "$WORK"/out/*.jar | tr '\n' ',' | sed 's/,$//')
+     java -cp "$TOOLS_CP" MobiVmBridge --rules "$PIPE/bridge.cfg" \
+-        --index "$RT,$ROBOVM_OBJC,$ROBOVM_CT,$GDXB,$SS_JAR,$SSCF_JAR,$WORK/java-time-supply.jar,$NIO_JAR,$DG_JARS,gui-ios-dg.jar" \
++        --index "$RT,$ROBOVM_OBJC,$ROBOVM_CT,$SS_JAR,$SSCF_JAR,$WORK/java-time-supply.jar,$NIO_JAR,$DG_JARS,gui-ios-dg.jar" \
+         --in gui-ios-dg.jar --out gui-ios-bridged.jar > "$WORK/gui-ios-bridge-report.txt" 2>&1 || true
+     # same link gate as the dependency pass: an unbridged jvmdg stub reachable
+     # from the app module is a guaranteed runtime crash on device
+@@ -356,7 +356,7 @@
+ 
+     echo "=== audit forge-gui-ios classes ==="
+     java -cp "$TOOLS_CP" MobiVmLinkAudit \
+-        --rt "$RT,$ROBOVM_OBJC,$ROBOVM_CT,$GDXB,$SS_JAR,$SSCF_JAR,$WORK/out/jvmdg-java-api-mobivm.jar,$WORK/java-time-supply.jar,$NIO_JAR,$DG_JARS,gui-ios-bridged.jar" \
++        --rt "$RT,$ROBOVM_OBJC,$ROBOVM_CT,$SS_JAR,$SSCF_JAR,$WORK/out/jvmdg-java-api-mobivm.jar,$WORK/java-time-supply.jar,$NIO_JAR,$DG_JARS,gui-ios-bridged.jar" \
+         --scan gui-ios-bridged.jar || true
+     cd "$ROOT"
+ }
+Only in /private/tmp/claude-501/s/298063665826/scratchpad/ios/forge/forge-gui-ios/pipeline: lib.sh
+Only in /private/tmp/claude-501/s/298063665826/scratchpad/ios/forge/forge-gui-ios/pipeline: run.sh
+diff -ru /Users/nis/Documents/GitHub/MTGClownfish/engine/forge/forge-gui-ios/pipeline/src/MobiVmBridge.java /private/tmp/claude-501/s/298063665826/scratchpad/ios/forge/forge-gui-ios/pipeline/src/MobiVmBridge.java
+--- /Users/nis/Documents/GitHub/MTGClownfish/engine/forge/forge-gui-ios/pipeline/src/MobiVmBridge.java	2026-10-29 18:50:25
++++ /private/tmp/claude-501/s/298063665826/scratchpad/ios/forge/forge-gui-ios/pipeline/src/MobiVmBridge.java	2026-12-26 19:04:35
+@@ -399,6 +399,11 @@
+         return a.toArray();
+     }
+ 
++    /** a jvmdg stub with a rule of its own is replaced even though it's there: it can't run on MobiVM */
++    static boolean stubRule(String owner, String name) {
++        return owner.startsWith("xyz/wagyourtail/jvmdg/") && MEMBER_RULES.containsKey(owner) && MEMBER_RULES.get(owner).containsKey(name);
++    }
++
+     static class MemberRedirector extends ClassVisitor {
+         final String self;
+ 
+@@ -414,6 +419,14 @@
+             return new MethodVisitor(Opcodes.ASM9, mv) {
+                 @Override
+                 public void visitMethodInsn(int op, String owner, String name, String desc, boolean itf) {
++                    // Java 7's stackless exceptions: only Throwable has that constructor here, so drop its two flags
++                    if ("<init>".equals(name) && desc.equals("(Ljava/lang/String;Ljava/lang/Throwable;ZZ)V")
++                            && (owner.equals("java/lang/RuntimeException") || owner.equals("java/lang/Exception") || owner.equals("java/lang/Error"))) {
++                        redirects++;
++                        super.visitInsn(Opcodes.POP2);
++                        super.visitMethodInsn(op, owner, name, "(Ljava/lang/String;Ljava/lang/Throwable;)V", itf);
++                        return;
++                    }
+                     String[] rule = null;
+                     if (INDEX.containsKey(owner)) {
+                         // ANY indexed owner (incl. app classes): a call to a member
+@@ -421,7 +434,9 @@
+                         // inherited from a java.util interface (e.g.
+                         // forge CardCollection.forEach) — the hierarchy walk finds
+                         // the interface's rule
+-                        if (!methodResolves(owner, name + desc)) {
++                        if (stubRule(owner, name)) {
++                            rule = MEMBER_RULES.get(owner).get(name);
++                        } else if (!methodResolves(owner, name + desc)) {
+                             rule = findRule(owner, name);
+                             if (rule == null) {
+                                 reportUnresolved("METHOD " + owner + "." + name + desc, where);
+@@ -455,7 +470,7 @@
+                             Handle h = (Handle) a;
+                             String hOwner = h.getOwner();
+                             boolean hKnown = INDEX.containsKey(hOwner);
+-                            if ((hKnown && !methodResolves(hOwner, h.getName() + h.getDesc()))
++                            if ((hKnown && (stubRule(hOwner, h.getName()) || !methodResolves(hOwner, h.getName() + h.getDesc())))
+                                     || (!hKnown && isTracked(hOwner))) {
+                                 String[] rule;
+                                 if (hKnown) {
+diff -ru /Users/nis/Documents/GitHub/MTGClownfish/engine/forge/forge-gui-ios/pipeline/src/MobiVmLinkAudit.java /private/tmp/claude-501/s/298063665826/scratchpad/ios/forge/forge-gui-ios/pipeline/src/MobiVmLinkAudit.java
+--- /Users/nis/Documents/GitHub/MTGClownfish/engine/forge/forge-gui-ios/pipeline/src/MobiVmLinkAudit.java	2026-10-29 18:50:25
++++ /private/tmp/claude-501/s/298063665826/scratchpad/ios/forge/forge-gui-ios/pipeline/src/MobiVmLinkAudit.java	2026-12-26 19:04:35
+@@ -65,7 +65,7 @@
+         System.out.println("AUDIT: " + MISSING.size() + " unresolved java/javax references:");
+         for (Map.Entry<String, List<String>> e : MISSING.entrySet()) {
+             List<String> refs = e.getValue();
+-            System.out.println(e.getKey() + "  <- " + refs.size() + " refs, e.g. " + refs.get(0));
++            System.out.println(e.getKey() + "  <- " + refs.size() + " refs, e.g. " + String.join(" ", new java.util.TreeSet<>(refs)));
+         }
+         System.exit(2);
+     }
+@@ -131,6 +131,7 @@
+             ClassInfo ci = INDEX.get(c);
+             if (ci == null) continue;
+             if (ci.methods.contains(nameDesc)) return true;
++            if (nameDesc.startsWith("<init>")) return false; // constructors aren't inherited
+             if (ci.superName != null) work.add(ci.superName);
+             if (ci.interfaces != null) for (String i : ci.interfaces) work.add(i);
+         }

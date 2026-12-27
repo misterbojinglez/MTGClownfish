@@ -1,0 +1,22 @@
+<config>
+  <executableName>EngineTest</executableName>
+  <mainClass>tabletop.ios.IosTest</mainClass>
+  <os>ios</os><arch>arm64</arch>
+  <target>ios</target>
+  <forceLinkClasses>
+    <pattern>forge.game.**</pattern><pattern>forge.ai.**</pattern><pattern>forge.trackable.**</pattern><pattern>forge.compat.**</pattern><pattern>tabletop.**</pattern>
+    <pattern>forge.gamemodes.match.**</pattern><pattern>forge.localinstance.**</pattern>
+    <pattern>com.android.okhttp.HttpHandler</pattern><pattern>com.android.okhttp.HttpsHandler</pattern><pattern>com.android.org.conscrypt.**</pattern>
+    <pattern>com.android.org.bouncycastle.jce.provider.BouncyCastleProvider</pattern>
+    <pattern>com.android.org.bouncycastle.crypto.digests.AndroidDigestFactoryOpenSSL</pattern>
+    <pattern>org.apache.harmony.security.provider.cert.DRLCertFactory</pattern><pattern>org.apache.harmony.security.provider.crypto.CryptoProvider</pattern>
+    <pattern>org.apache.xalan.processor.TransformerFactoryImpl</pattern><pattern>org.apache.xml.serializer.**</pattern>
+    <pattern>java.util.logging.**</pattern><pattern>com.thoughtworks.xstream.**</pattern><pattern>org.tinylog.**</pattern>
+    <pattern>java.io.ObjectInputStream</pattern><pattern>java.io.ObjectOutputStream</pattern><pattern>java.io.ObjectStreamClass</pattern><pattern>java.io.ObjectStreamField</pattern>
+    <pattern>org.robovm.rt.GC</pattern><pattern>org.robovm.rt.bro.Bro</pattern><pattern>java8.**</pattern><pattern>xyz.wagyourtail.jvmdg.**</pattern><pattern>java.time.**</pattern><pattern>java.nio.file.**</pattern><pattern>java.io.UncheckedIOException</pattern>
+    <pattern>org.java_websocket.**</pattern><pattern>io.sentry.**</pattern>
+  </forceLinkClasses>
+  <iosInfoPList>/private/tmp/claude-501/s/298063665826/scratchpad/ios/ioscfg/Info.plist</iosInfoPList>
+  <resources><resource><directory>/private/tmp/claude-501/s/298063665826/scratchpad/ios/iosres</directory><skipPngCrush>true</skipPngCrush></resource></resources>
+  <frameworks><framework>UIKit</framework><framework>Foundation</framework><framework>CoreGraphics</framework><framework>QuartzCore</framework></frameworks>
+</config>

@@ -90,6 +90,8 @@ public final class BridgeMain {
         // Forge's "select from card displays" mode assumes its desktop zone windows (scry rearranging,
         // revealed hands); the dialog-based paths are the ones this client renders
         prefs.setPref(ForgePreferences.FPref.UI_SELECT_FROM_CARD_DISPLAYS, false);
+        // Forge saves a replay of every game by default; nothing here plays them
+        prefs.setPref(ForgePreferences.FPref.UI_RECORD_REPLAYS, false);
 
         Hub.onMessage(BridgeMain::onClientMessage);
         session = new Session(port);
