@@ -1,3 +1,5 @@
+import { phone } from '../scene/phone';
+import { onHold } from './hold';
 import { autoYieldKey, type AutoDecisions, type BracketTag, type CardState, type ChoiceOption, type GameState, type PlayerState, type Prompt, type RequestMsg, type ResolvingSource, type Selection } from '../protocol';
 import { DEFAULT_SETTINGS, onSettings, setSetting, type CardFinish, type CardStyle, type Settings } from '../settings';
 import { cardArtUrl } from '../scene/textures';
@@ -606,7 +608,7 @@ export class Hud {
     const styleText = h('div', 'settings-text');
     styleText.append(
       h('div', 'settings-label', 'Cards'),
-      h('div', 'settings-hint', 'Printed shows each card’s Scryfall image. 3D rebuilds the card from its data: a frame that catches the light, and art with real depth, its subject stepping out of the frame.'),
+      h('div', 'settings-hint', phone.on ? 'Printed shows each card’s Scryfall image. 3D rebuilds the card from its data, with a frame that catches the light. On a phone its art stays flat.' : 'Printed shows each card’s Scryfall image. 3D rebuilds the card from its data: a frame that catches the light, and art with real depth, its subject stepping out of the frame.'),
     );
     const seg = h('div', 'seg');
     const styles: [CardStyle, string][] = [['print', 'Printed'], ['3d', '3D']];
@@ -670,7 +672,7 @@ export class Hud {
       grid.append(b);
       return [v, b] as const;
     });
-    rows.append(grid, h('div', 'settings-hint bling-note', 'The finish shines on the cards’ backs too. 3D cards work out their art’s depth while a game loads: the first time a deck is played that can take up to half a minute, after that a moment.'));
+    rows.append(grid, h('div', 'settings-hint bling-note', phone.on ? 'The finish shines on the cards’ backs too.' : 'The finish shines on the cards’ backs too. 3D cards work out their art’s depth while a game loads: the first time a deck is played that can take up to half a minute, after that a moment.'));
     // the example card beside the choices
     const preview = blingPreview();
     const body = h('div', 'bling-body');
@@ -1205,7 +1207,9 @@ export class Hud {
       const noun = prompt.tapsFor === 'Convoke' ? 'creatures' : 'artifacts';
       msg += `\n(Choose the target first. You choose ${noun} to tap for ${prompt.tapsFor} next)`;
     }
-    if (sel.targets.some((t) => t?.player !== undefined)) msg += '\n(Click a player\'s portrait or their side of the table)';
+    if (phone.on) {
+      // (said on the strip between the boards: PhoneUi)
+    } else if (sel.targets.some((t) => t?.player !== undefined)) msg += '\n(Click a player\'s portrait or their side of the table)';
     else if (prompt.input === 'InputAttack' && state && state.players.filter((p) => !p.lost).length > 2) msg += '\n(Drag a creature onto an opponent or their planeswalker, or click your creatures and then who to attack. Drag a box on the table to select several, then drag one of them)';
     else if (prompt.input === 'InputAttack') msg += '\n(Click your creatures, or drag one onto a planeswalker to attack it. Drag a box on the table to select several)';
     else if (prompt.input === 'InputBlock') msg += '\n(Drag a creature onto an attacker to block it. Drag a box on the table to select several, then drag one of them)';
@@ -1596,8 +1600,37 @@ export class Hud {
   private readonly masks = document.createElementNS(SVG, 'svg');
   private pointer = { x: -1, y: -1 };
 
+  /**
+   * The same for the bar across a phone's table. Safari takes no mask drawn on the page, so each card is cut out with a
+   * path, and each on a layer of its own inside the last: cards that overlap each other would undo one another in one.
+   */
+  private cutPhoneBar(cards: string[]): void {
+    const bar = this.root.querySelector<HTMLElement>('.ph-bar');
+    if (!bar) return;
+    const r = bar.getBoundingClientRect();
+    const over = cards.filter((d) => {
+      const n = d.match(/-?[\d.]+/g)!.map(Number), xs = n.filter((_, i) => i % 2 === 0), ys = n.filter((_, i) => i % 2 === 1);
+      return Math.min(...xs) < r.right && Math.max(...xs) > r.left && Math.min(...ys) < r.bottom && Math.max(...ys) > r.top;
+    });
+    [bar, ...bar.querySelectorAll<HTMLElement>('.ph-cut')].forEach((layer, i) => {
+      // (its own corner is where the path counts from)
+      let x = true;
+      const d = over[i]?.replace(/-?[\d.]+/g, (n) => {
+        const v = Number(n) - (x ? r.left : r.top);
+        x = !x;
+        return v.toFixed(1);
+      });
+      const clip = d ? `path(evenodd, "M0 0H${r.width}V${r.height}H0Z${d}")` : '';
+      if (layer.dataset.clip === clip) return;
+      layer.dataset.clip = clip;
+      layer.style.clipPath = clip;
+      layer.style.setProperty('-webkit-clip-path', clip);
+    });
+  }
+
   /** Cut the cards held up in front of the table (Table.raisedCards) out of what lies on it on the Classic board: the players' bars, the question. */
   cutBars(cards: string[]): void {
+    if (phone.on) return this.cutPhoneBar(cards);
     if (!this.barred && !this.masks.childElementCount) return;
     if (!this.masks.isConnected) {
       this.masks.setAttribute('class', 'bar-masks');
@@ -1611,7 +1644,7 @@ export class Hud {
     });
     // what's asked, beside the buttons, and the label over cards playable from exile lie among the cards too
     const lying = [...this.plates].map(([pid, el]) => ({ id: `${pid}`, el: el as HTMLElement, x: parseFloat(el.style.left), y: parseFloat(el.style.top), w: parseFloat(el.style.width), t: parseFloat(el.style.getPropertyValue('--bar')) }));
-    for (const [id, el] of [['say', this.promptSay], ['exile', this.root.querySelector<HTMLElement>('.exile-label')]] as const) {
+    for (const [id, el] of [['say', this.promptSay], ['exile', this.root.querySelector<HTMLElement>('.exile-label')], ['strip', this.root.querySelector<HTMLElement>('.ph-bar')]] as const) {
       if (!el) continue;
       const r = el.getBoundingClientRect();
       lying.push({ id, el, x: r.left, y: r.top, w: r.width, t: r.height });
@@ -1646,6 +1679,28 @@ export class Hud {
       const { x: px, y: py } = this.pointer;
       plate.style.pointerEvents = over.some((s) => px > s.x0 && px < s.x1 && py > s.y0 && py < s.y1) ? 'none' : '';
     }
+  }
+
+  // ---- on a phone (ui/phoneUi.ts), whose own few buttons stand in for these ----
+
+  /** What's being asked, as the prompt has it (its own markup: text and mana symbols); empty when it's only where the game is. */
+  asked(): string {
+    return this.promptText.classList.contains('idle') ? '' : this.promptText.innerHTML;
+  }
+
+  /** Everything else there is to do, for the menu behind a phone's "More" button. */
+  phoneMenu(): { label: string; run: () => void }[] {
+    const out: { label: string; run: () => void }[] = [];
+    if (this.alwaysRow.style.display !== 'none') for (const b of [this.alwaysYes, this.alwaysNo]) out.push({ label: b.textContent ?? '', run: () => b.click() });
+    if (!this.passBtn.disabled) out.push({ label: this.passBtn.textContent ?? '', run: () => this.passBtn.click() });
+    if (!this.passing) out.push({ label: 'Pass until my next turn', run: () => this.handlers.passUntilNextTurn() });
+    if (this.stackLast.count) out.push({ label: `The Stack (${this.stackLast.count})`, run: () => this.toggleStack() });
+    out.push(
+      { label: 'Phase stops', run: () => this.toggleStops() },
+      { label: fullControl() === 'off' ? 'Full control this turn' : 'Release full control', run: () => setFullControl(fullControl() === 'off' ? 'turn' : 'off') },
+      { label: 'Settings', run: () => this.openSettings() },
+    );
+    return out;
   }
 
   /** The top of the prompt and buttons at the bottom right (CSS pixels). */
@@ -1739,8 +1794,7 @@ export class Hud {
     if (text) body.append(h('div', 'source-text', text));
     el.append(art, body);
     if (card) {
-      el.onmouseenter = () => this.showZoom(card, 'right');
-      el.onmouseleave = () => this.showZoom(null);
+      this.readable(el, () => card);
     }
     return el;
   }
@@ -2152,11 +2206,7 @@ export class Hud {
         face.classList.add('loaded');
       });
       // the zoom shows on the far side of the screen from the badge
-      face.onmouseenter = () => {
-        const latest = this.commanders.get(pid)?.get(c.id) ?? c;
-        this.showZoom(latest, plate.getBoundingClientRect().left < window.innerWidth / 2 ? 'right' : 'left');
-      };
-      face.onmouseleave = () => this.showZoom(null);
+      this.readable(face, () => this.commanders.get(pid)?.get(c.id) ?? c, () => (plate.getBoundingClientRect().left < window.innerWidth / 2 ? 'right' : 'left'));
       art.append(face);
     }
     host.prepend(art);
@@ -3426,8 +3476,7 @@ export class Hud {
         refresh();
       };
       if (card) {
-        row.onmouseenter = () => this.showZoom(card, 'right');
-        row.onmouseleave = () => this.showZoom(null);
+        this.readable(row, () => card);
       }
       row.append(label, minus, h('div', 'share'), plus);
       rows.push(row);
@@ -3502,10 +3551,19 @@ export class Hud {
       if (url) img.src = url;
       else el.append(h('div', 'thumb-fallback', card.name ?? ''));
     });
-    el.onmouseenter = () => this.showZoom(card, 'right');
-    el.onmouseleave = () => this.showZoom(null);
+    this.readable(el, () => card);
     return el;
   }
+
+  /** A card on the page shows large while it's hovered; on a phone, when it's held. */
+  private readable(el: HTMLElement, card: () => CardState, side: () => 'left' | 'right' = () => 'right'): void {
+    if (phone.on) return onHold(el, () => this.onRead?.(card()));
+    el.onmouseenter = () => this.showZoom(card(), side());
+    el.onmouseleave = () => this.showZoom(null);
+  }
+
+  /** On a phone: a card on the page was held to be read. */
+  onRead: ((card: CardState) => void) | null = null;
 }
 
 /** Forge tags card names with their object ids ("Island (70)"); players don't need those. */

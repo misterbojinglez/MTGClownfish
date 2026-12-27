@@ -8,6 +8,9 @@ import { faceAssets, faceMaterial, releaseFace, setLook, showFace } from '../reb
 import { SLEEVE_FOR_FINISH, sleeveMaterial } from '../rebuilt/sleeve.js';
 import { CLOCK } from '../rebuilt/common.js';
 import { blingOwner } from '../rebuilt/snapshot';
+import { ART, drawTile, TILE_H } from './tile';
+import { phone } from './phone';
+import { drawHandLabel, LABEL_OVER, LABEL_TALL, loadSymbols, nameFontReady, type HandLabel } from './handLabel';
 
 /** everything Card Bling decides (a card's faces are made again when it changes) */
 const blingKey = (s: Readonly<Settings>) => `${s.cardStyle}|${s.cardFinish}|${s.cardFrame}|${s.cardFinishOn}|${s.cardAi}`;
@@ -58,7 +61,22 @@ function shapeGeometry(w: number, h: number, r: number): THREE.ShapeGeometry {
 export const FACE_GEO = shapeGeometry(CARD_W, CARD_H, RADIUS);
 export const EDGE_GEO = new THREE.ExtrudeGeometry(cardShape(CARD_W, CARD_H, RADIUS), { depth: 0.01, bevelEnabled: false, curveSegments: 6 });
 EDGE_GEO.translate(0, 0, -0.005);
+/** A phone's board shows a permanent as a tile of its art (tile.ts): the same card, cut down to its picture. */
+const TILE_GEO = shapeGeometry(CARD_W, TILE_H, 0.21);
+{
+  const uv = TILE_GEO.attributes.uv as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + (uv.getX(i) - 0.5) * ART.w, ART.y + (uv.getY(i) - 0.5) * ART.h);
+}
+const TILE_EDGE_GEO = new THREE.ExtrudeGeometry(cardShape(CARD_W, TILE_H, 0.21), { depth: 0.01, bevelEnabled: false, curveSegments: 6 });
+TILE_EDGE_GEO.translate(0, 0, -0.005);
+/** its P/T, counters and keywords, of their size on a whole card */
+const TILE_BADGE = 0.95;
+const TILE_FACE_GEO = new THREE.PlaneGeometry(CARD_W, TILE_H);
+
+const LABEL_GEO = new THREE.PlaneGeometry(CARD_W, CARD_W * LABEL_TALL);
 const GLOW_GEO = new THREE.PlaneGeometry(CARD_W * 1.3, CARD_H * 1.21);
+const RIM_MARGIN = CARD_W * 0.09;
+const RIM_GEO = new THREE.PlaneGeometry(CARD_W + 2 * RIM_MARGIN, CARD_H + 2 * RIM_MARGIN);
 
 /**
  * The "Token" tag on a token's top edge (a token copy of a card is otherwise identical to the real one):
@@ -273,13 +291,43 @@ function glowTexture(): THREE.Texture {
   c.width = 256;
   c.height = 340;
   const g = c.getContext('2d')!;
-  g.filter = 'blur(7px)';
   g.strokeStyle = '#fff';
   g.lineWidth = 12;
+  if ('filter' in g) (g as CanvasRenderingContext2D).filter = 'blur(7px)';
+  else {
+    // Safari has no blur: the shadow of a line drawn out of sight is the same soft one
+    const s = g as CanvasRenderingContext2D;
+    s.shadowColor = '#fff';
+    s.shadowBlur = 14;
+    s.shadowOffsetX = 1000;
+    s.translate(-1000, 0);
+  }
   roundRect(g, 30, 30, 196, 280, 14);
   g.stroke();
   glowTex = new THREE.CanvasTexture(c);
   return glowTex;
+}
+
+let rimTex: THREE.Texture | null = null;
+/** A bright line round the card's own edge, with a soft light to either side of it. */
+function rimTexture(): THREE.Texture {
+  if (rimTex) return rimTex;
+  const c = document.createElement('canvas');
+  c.width = 384;
+  c.height = 512;
+  const g = c.getContext('2d')!;
+  // (the card, RIM_MARGIN larger all round)
+  const m = c.width / (2 + CARD_W / RIM_MARGIN), w = c.width - 2 * m, h = c.height - 2 * m * (c.height / (CARD_H + 2 * RIM_MARGIN)) / (c.width / (CARD_W + 2 * RIM_MARGIN));
+  const y = (c.height - h) / 2;
+  g.strokeStyle = '#fff';
+  g.shadowColor = '#fff';
+  g.shadowBlur = 22;
+  g.lineWidth = 9;
+  roundRect(g, m + 3, y + 3, w - 6, h - 6, 15);
+  g.stroke();
+  g.stroke();
+  rimTex = new THREE.CanvasTexture(c);
+  return rimTex;
 }
 
 export type Highlight = 'none' | 'playable' | 'autoPay' | 'selectable' | 'chosen' | 'attacking' | 'blocking' | 'target';
@@ -460,6 +508,8 @@ export class CardObject {
   private readonly frontMat: THREE.MeshStandardMaterial;
   private readonly backMat: THREE.MeshStandardMaterial;
   private readonly glowMat: THREE.MeshBasicMaterial;
+  /** a phone's hand is packed tight, each card over the next one's glow: there it's drawn on the card's face as well */
+  private rim: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
   private readonly badge: THREE.Mesh;
   private readonly tokenTag: THREE.Mesh;
   /** made the first time this card must attack */
@@ -487,6 +537,14 @@ export class CardObject {
   /** the foil sheen over the face, made the first time the card shows as foil */
   private foil: THREE.Mesh | null = null;
   private badgeKey = '';
+  /** on a phone's board: how it's shown as a tile, and what's written over its art */
+  private tile: { w: number; n: number } | null = null;
+  private tileFace: THREE.Mesh | null = null;
+  private tileKey = '';
+  /** in a phone's hand: its cost and name, large */
+  private label: HandLabel | null = null;
+  private labelFace: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial> | null = null;
+  private labelKey = '';
   private glowStrength = 0;
   private time = Math.random() * 10;
   private hurtT = 0;
@@ -525,6 +583,15 @@ export class CardObject {
     this.glow = new THREE.Mesh(GLOW_GEO, this.glowMat);
     this.glow.position.z = -0.02;
     this.glow.renderOrder = -1;
+    if (phone.on) {
+      this.rim = new THREE.Mesh(RIM_GEO, new THREE.MeshBasicMaterial({ map: rimTexture(), color: 0x000000, transparent: true, depthWrite: false, toneMapped: false }));
+      this.rim.position.z = 0.014;
+      this.rim.renderOrder = 2;
+      // (with the hand itself, over the dark that falls behind an open one; the glow is drawn with the table, under it)
+      this.rim.layers.set(OVERLAY_LAYER);
+      this.rim.visible = false;
+      this.lift.add(this.rim);
+    }
 
     this.badgeCanvas.width = 256;
     this.badgeCanvas.height = 96;
@@ -647,7 +714,9 @@ export class CardObject {
       }
     }
     this.drawBadge();
-    this.tokenTag.visible = !!state.token && state.zone === 'Battlefield' && state.visible;
+    this.tokenTag.visible = !this.tile && !!state.token && state.zone === 'Battlefield' && state.visible;
+    this.drawTile();
+    this.drawLabel();
     // (a 3D card's finish is Card Bling's, not the printing's foil)
     this.showFoil(shown && !bling ? state.foil : undefined);
     this.status.sync(state, this.onTable, this.statusContext);
@@ -687,6 +756,83 @@ export class CardObject {
     (mat.map as THREE.CanvasTexture).needsUpdate = true;
   }
 
+  /** Shown as a tile of its art, `w` points wide, its pile holding `n` (0: it's under another); or as a card again (null). */
+  setTile(tile: { w: number; n: number } | null): void {
+    const was = !!this.tile;
+    this.tile = tile;
+    if (was !== !!tile) {
+      this.front.geometry = tile ? TILE_GEO : FACE_GEO;
+      this.back.geometry = tile ? TILE_GEO : FACE_GEO;
+      this.edge.geometry = tile ? TILE_EDGE_GEO : EDGE_GEO;
+      const k = tile ? TILE_H / CARD_H : 1;
+      this.glow.scale.set(tile ? 1.02 : 1, k * (tile ? 1.02 : 1), 1);
+      this.status.group.scale.set(1, k, tile ? 0.3 : 1);
+      this.badge.scale.setScalar(tile ? TILE_BADGE : 1);
+      this.setBadgeTop(this.badgeTop, true);
+      this.update(this.state);
+    } else if (tile) this.drawTile();
+  }
+
+  /** Labelled with its cost and name, in a phone's hand; or not (null). */
+  setLabel(label: HandLabel | null): void {
+    this.label = label;
+    this.drawLabel();
+  }
+
+  private drawLabel(): void {
+    const l = this.label, s = this.state;
+    const on = !!l && s.visible && !s.faceDown && !!s.name;
+    if (this.labelFace) this.labelFace.visible = on;
+    if (!on) return;
+    if (!this.labelFace) {
+      const tex = new THREE.CanvasTexture(document.createElement('canvas'));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.labelFace = new THREE.Mesh(LABEL_GEO, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, toneMapped: false }));
+      // over the face, its foil and the rim that says it can be played
+      this.labelFace.position.set(0, CARD_H / 2 + CARD_W * (LABEL_OVER - LABEL_TALL / 2), 0.0155);
+      this.labelFace.renderOrder = 2.5;
+      this.labelFace.layers.set(OVERLAY_LAYER);
+      this.lift.add(this.labelFace);
+    }
+    const cost = s.manaCost ?? '';
+    const key = `${Math.round(l!.w)}|${Math.round(l!.strip)}|${s.name}|${cost}|${s.colors}`;
+    if (key === this.labelKey) return;
+    this.labelKey = key;
+    const map = this.labelFace.material.map as THREE.CanvasTexture;
+    const draw = () => {
+      drawHandLabel(map.image as HTMLCanvasElement, l!, { name: s.name!, cost, colors: s.colors ?? '', land: !!s.land });
+      map.dispose();
+      map.needsUpdate = true;
+    };
+    draw();
+    // (again once its symbols and typeface are in)
+    void Promise.all([loadSymbols(cost), nameFontReady()]).then(() => !this.disposed && this.labelKey === key && draw(), () => {});
+  }
+
+  private drawTile(): void {
+    const t = this.tile, s = this.state;
+    if (!t) {
+      if (this.tileFace) this.tileFace.visible = false;
+      return;
+    }
+    if (!this.tileFace) {
+      const tex = new THREE.CanvasTexture(document.createElement('canvas'));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.tileFace = new THREE.Mesh(TILE_FACE_GEO, new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+      this.tileFace.position.z = 0.013;
+      this.tileFace.renderOrder = BADGE_ORDER - 1;
+      this.lift.add(this.tileFace);
+    }
+    this.tileFace.visible = this.dissolve.uDissolve.value === 0;
+    const shown = s.visible && !s.faceDown;
+    const key = `${Math.round(t.w)}|${t.n}|${shown ? s.name : ''}|${s.colors}|${s.tapped}|${s.sick && s.creature}`;
+    if (key === this.tileKey) return;
+    this.tileKey = key;
+    const map = (this.tileFace.material as THREE.MeshBasicMaterial).map as THREE.CanvasTexture;
+    if (drawTile(map.image as HTMLCanvasElement, { w: t.w, n: t.n, name: shown ? s.name ?? '' : '', colors: s.colors ?? '', tapped: s.tapped, sick: !!s.sick && !!s.creature })) map.dispose();
+    map.needsUpdate = true;
+  }
+
   /** Re-reads the status labels' context (a player's name, where the goader sits) without a new state. */
   refreshStatus(): void {
     this.status.sync(this.state, this.onTable, this.statusContext);
@@ -698,14 +844,20 @@ export class CardObject {
   }
 
   /** An attachment peeking out above its host shows its badge in that strip, under its name bar. */
-  setBadgeTop(on: boolean): void {
-    if (on === this.badgeTop) return;
+  setBadgeTop(on: boolean, again = false): void {
+    if (on === this.badgeTop && !again) return;
     this.badgeTop = on;
+    if (this.tile) {
+      // (its P/T to the corner of the tile, whichever way it's shown)
+      this.badge.position.set(CARD_W * (0.5 - 0.46 * TILE_BADGE) + 0.07, -TILE_H / 2 + BADGE_H * TILE_BADGE * 0.42, 0.015);
+      return;
+    }
+    this.badge.position.set(0, 0, 0.05);
     this.badge.position.y = on ? CARD_H / 2 - 0.42 - BADGE_H / 2 : -CARD_H / 2 + 0.25;
   }
 
   private showFoil(kind: 'foil' | 'etched' | undefined): void {
-    if (!kind) {
+    if (!kind || this.tile) {
       if (this.foil) this.foil.visible = false;
       return;
     }
@@ -927,6 +1079,9 @@ export class CardObject {
   private dim = false;
   private shade = 1;
 
+  /** among the cards along the bottom of a phone */
+  inHand = false;
+
   setHighlight(h: Highlight): void {
     this.highlight = h;
   }
@@ -937,6 +1092,7 @@ export class CardObject {
     for (const m of [this.frontMat, this.backMat, this.rebuilt]) if (m) setDissolving(m, v > 0);
     if (edge) this.dissolve.uEdge.value.set(edge);
     this.badge.visible = v === 0 && this.badge.visible;
+    if (this.tileFace) this.tileFace.visible = v === 0 && !!this.tile;
   }
 
   /** The blood gone out of it (0..1): its colours pale away, as a phased-out card's do. */
@@ -1035,6 +1191,11 @@ export class CardObject {
       : 0.78 + 0.22 * Math.sin(this.time * 4.2);
     this.glowMat.color.copy(color).multiplyScalar(this.glowStrength * pulse);
     this.glow.visible = this.glowStrength > 0.01;
+    if (this.rim) {
+      this.rim.visible = this.glow.visible && this.highlight !== 'none' && this.inHand;
+      this.rim.material.color.copy(color);
+      this.rim.material.opacity = this.glowStrength * (0.82 + 0.18 * Math.sin(this.time * 4.2));
+    }
 
     // flyers float above the battlefield with a slow bob and sway (lower while tapped)
     const s = this.state;
@@ -1074,7 +1235,15 @@ export class CardObject {
     if (this.rebuilt) releaseFace(this.rebuilt);
     for (const m of this.blingMats()) m.dispose();
     this.glowMat.dispose();
+    this.rim?.material.dispose();
+    this.labelFace?.material.map?.dispose();
+    this.labelFace?.material.dispose();
     this.badgeTex.dispose();
+    if (this.tileFace) {
+      const m = this.tileFace.material as THREE.MeshBasicMaterial;
+      m.map?.dispose();
+      m.dispose();
+    }
     this.status.dispose();
     // the tag's texture and shape are shared by every token
     (this.tokenTag.material as THREE.Material).dispose();

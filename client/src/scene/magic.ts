@@ -219,9 +219,11 @@ function buildAtlas(): THREE.Texture {
   const glyph = (i: number, draw: () => void) => {
     for (const [blur, alpha] of [[5, 0.4], [0, 1]]) {
       cell(i, () => {
-        g.filter = blur ? `blur(${blur}px)` : 'none';
+        if ('filter' in g) g.filter = blur ? `blur(${blur}px)` : 'none';
         g.globalAlpha = alpha;
         g.strokeStyle = g.fillStyle = '#ffffff';
+        // (Safari has no blur: a shadow stands in for it)
+        if (!('filter' in g)) Object.assign(g as CanvasRenderingContext2D, { shadowColor: '#ffffff', shadowBlur: blur * 2 });
         g.lineWidth = 4;
         g.beginPath();
         g.arc(0, 0, 52, 0, Math.PI * 2);

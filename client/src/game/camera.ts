@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import gsap from 'gsap';
+import { phone } from '../scene/phone';
 import type { GameEvent, GameState, Ref, Selection } from '../protocol';
 import { homeView, lowered, type CameraView, type Stage } from '../scene/stage';
 import { computeLayout, DUEL_CIRCLE, exileStripAnchor, gridCorners, matIdentities, seatFrames, seating, TABLE_CIRCLE, tableMats, type SeatFrame } from '../scene/layout';
@@ -110,6 +112,57 @@ export class CameraDirector {
     return this.bandShown ? bandView(home) : home;
   }
 
+  // ---- a phone: the camera keeps still, and its upper board slides from one opponent to another ----
+
+  /** The upper board moved (a finger dragging it, or on its way to another opponent): what's on it goes along. */
+  onSlide: (() => void) | null = null;
+  private sliding: gsap.core.Tween | null = null;
+  /** the opponent on a phone's upper board, or sliding there */
+  private upper: number | null = null;
+
+  /** The opponent on a phone's upper board. */
+  get shownOpponent(): number | null {
+    return this.upper ?? this.frames[1]?.playerId ?? null;
+  }
+
+  get opponents(): number[] {
+    return this.frames.slice(1).map((f) => f.playerId);
+  }
+
+  /** The upper board to this place in the row (between two while a finger drags it). */
+  slideTo(at: number): void {
+    phone.shown = at;
+    if (this.state) this.frames = seatFrames(this.state, this.localId);
+    this.onSlide?.();
+  }
+
+  private showOpponent(pid: number, seconds = 0.38): void {
+    const n = this.opponents.length;
+    let to = this.opponents.indexOf(pid);
+    if (to < 0) return;
+    // (three go round: the short way)
+    if (n > 2) to += n * Math.round((phone.shown - to) / n);
+    this.upper = pid;
+    this.sliding?.kill();
+    if (phone.shown === to) return;
+    if (seconds <= 0) return this.slideTo(to);
+    const st = { at: phone.shown };
+    this.sliding = gsap.to(st, { at: to, duration: seconds, ease: 'power3.out', onUpdate: () => this.slideTo(st.at) });
+  }
+
+  /** A finger has let go of the upper board: on to the next one that way, or back. */
+  settleSlide(step: number): void {
+    const all = this.opponents, now = Math.max(0, all.indexOf(this.shownOpponent ?? -1));
+    const pid = all[all.length > 2 ? (now + step + all.length) % all.length : Math.min(Math.max(now + step, 0), all.length - 1)];
+    if (pid == null) return;
+    if (step) this.focusPlayer(pid);
+    this.showOpponent(pid);
+  }
+
+  holdSlide(): void {
+    this.sliding?.kill();
+  }
+
   get multiplayer(): boolean {
     return this.frames.length > 2;
   }
@@ -121,6 +174,9 @@ export class CameraDirector {
   /** A new game: back to the duel camera until the seats are known. */
   reset(): void {
     this.frames = [];
+    this.sliding?.kill();
+    this.upper = null;
+    phone.shown = 0;
     this.manual = false;
     this.promptKey = '';
     this.lastKey = '';
@@ -293,10 +349,12 @@ export class CameraDirector {
 
   /** The Classic board, on Auto: whether the camera has closed in on others and left this player's panel out of sight. */
   offScreen(pid: number): boolean {
+    if (phone.on) return this.multiplayer && !this.reseating && pid !== this.localId && pid !== this.shownOpponent;
     return seating.grid && this.auto && this.multiplayer && !this.reseating && this.mode.kind === 'seats' && !this.mode.players.includes(pid);
   }
 
   isShowing(pid: number | 'table'): boolean {
+    if (phone.on) return pid === this.shownOpponent;
     if (pid === 'table') return this.mode.kind === 'table';
     return this.mode.kind === 'seats' && this.mode.players.length === 1 && this.mode.players[0] === pid;
   }
@@ -309,7 +367,7 @@ export class CameraDirector {
 
   private frameSeats(players: number[]): void {
     // (two of the Classic board's panels take as much room as all of them: nothing to gain by leaving the rest out)
-    if (players.length >= this.frames.length || (seating.grid && players.length > 1)) this.go({ kind: 'table' });
+    if (!phone.on && (players.length >= this.frames.length || (seating.grid && players.length > 1))) this.go({ kind: 'table' });
     else this.go({ kind: 'seats', players });
   }
 
@@ -336,7 +394,12 @@ export class CameraDirector {
   reseat(seconds: number): number {
     // framing one seat (turned toward it), the camera first comes back to the whole table, so the table isn't
     // seen spinning while the seats move; returns how long that takes, for the seats to wait
-    const lead = this.multiplayer && (this.mode.kind !== 'table' || this.manual) ? 0.8 : 0;
+    if (phone.on) {
+      // the one still playing comes into view before the others' boards go
+      const left = this.state?.players.find((p) => !p.lost && p.id !== this.localId);
+      if (left) this.showOpponent(left.id, 0.5);
+    }
+    const lead = phone.on ? 0.6 : this.multiplayer && (this.mode.kind !== 'table' || this.manual) ? 0.8 : 0;
     if (lead) this.stage.setView(this.viewFor({ kind: 'table' }), lead);
     this.reseating = true;
     clearTimeout(this.restoreTimer);
@@ -353,6 +416,8 @@ export class CameraDirector {
   /** The table is a duel now: the camera is a duel's (the seats and mats as they've become). */
   reseated(state: GameState, localId: number): void {
     this.reseating = false;
+    this.upper = null;
+    phone.shown = 0;
     this.state = state;
     this.localId = localId;
     this.frames = seatFrames(state, localId);
@@ -367,6 +432,13 @@ export class CameraDirector {
     const changed = key !== this.lastKey;
     this.mode = mode;
     this.lastKey = key;
+    if (phone.on) {
+      // whoever of them isn't you; the one already there stays if they're among them
+      const others = mode.kind === 'seats' ? mode.players.filter((p) => p !== this.localId) : [];
+      if (others.length && !others.includes(this.shownOpponent ?? -1)) this.showOpponent(others[0], duration && 0.38);
+      if (changed) this.onChange?.();
+      return;
+    }
     if (changed || duration === 0) this.stage.setView(this.viewFor(mode), duration);
     if (changed) this.onChange?.();
   }

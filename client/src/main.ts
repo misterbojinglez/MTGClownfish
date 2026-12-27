@@ -15,7 +15,10 @@ import { exileStripAnchor, HAND, hitCounterRow, hitCounters, stackKey, panelHead
 import { CARD_H } from './scene/cardMesh';
 import { Stage } from './scene/stage';
 import { Table } from './game/table';
-import { Input, type AimTarget } from './game/input';
+import { Input, type AimTarget, type InputHandlers } from './game/input';
+import { PhoneInput } from './game/phoneInput';
+import { ACT_H, areas, chipRect, phone } from './scene/phone';
+import { PhoneUi } from './ui/phoneUi';
 import { CameraDirector } from './game/camera';
 import { happenings, OffscreenBoards } from './game/offscreen';
 import { CONVOKE_INPUT, Hud } from './ui/hud';
@@ -417,7 +420,11 @@ async function handle(msg: ServerMsg): Promise<void> {
       sendOptions();
       hud.closeOverlay();
       sfx.startMusic();
-      maybeFirstGameTour(document.getElementById('hud')!, () => (table.state?.players.find((p) => p.id === table.localId)?.zones.Hand.length ?? 0) > 0);
+      // (on a phone, opened again on a game you'd left: it asks before going on with it)
+      if (cameBack) phoneUi?.welcomeBack();
+      cameBack = false;
+      // (the tour is of the desktop's table)
+      if (!phone.on) maybeFirstGameTour(document.getElementById('hud')!, () => (table.state?.players.find((p) => p.id === table.localId)?.zones.Hand.length ?? 0) > 0);
       break;
     case 'update':
       if (!inGame) break;
@@ -435,6 +442,7 @@ async function handle(msg: ServerMsg): Promise<void> {
       break;
     case 'welcome':
       if (msg.relay !== undefined) relayHttp = msg.relay ?? null;
+      cameBack = !!msg.returning && !inGame;
       break;
     case 'lobby':
       // drawn now unless a game is on screen (then when the player leaves it), or one is being restarted
@@ -658,6 +666,8 @@ const deckSetup = new DeckSetup(document.getElementById('hud')!, bridge);
 
 /** Whether a game is on: once you've left one, its last updates are ignored until the next game starts. */
 let inGame = false;
+/** this page has just been opened, and a game of yours was still going */
+let cameBack = false;
 /** a restart is under way: the old game is cleared, the new one not dealt yet (the lobby stays out of sight) */
 let restarting = false;
 
@@ -679,6 +689,7 @@ function leaveTable(keepQueue = false): void {
   sfx.stopMusic();
   hud.closeVote();
   closeTour();
+  phoneUi?.reset();
   if (!keepQueue) queue.length = 0;
   table.reset();
   director.reset();
@@ -959,6 +970,8 @@ hud.bind({
       table.clearGroup();
       if (table.isDeclaringAttack() && id !== table.localId) return attackWith(ids, { player: id });
     }
+    // (on a phone a tap on another opponent while you attack goes to look at them; dragging attacks them)
+    if (phone.on && director.multiplayer && table.isDeclaringAttack() && id !== table.localId && id !== director.shownOpponent) return director.focusPlayer(id);
     if (!director.multiplayer || table.targetablePlayers().has(id)) return pickPlayer(id);
     if (director.isShowing(id)) director.showTable();
     else director.focusPlayer(id);
@@ -997,7 +1010,7 @@ hud.bind({
   tapAll: () => bridge.act({ action: 'tapAll' }),
 });
 
-const input = new Input(stage, table, {
+const onTable: InputHandlers = {
   clickCard: (id, button) => {
     // a dialog stepped aside to show the table: looking only
     if (document.querySelector('.modal:not(.out)')) return;
@@ -1069,12 +1082,18 @@ const input = new Input(stage, table, {
         const name = table.state?.cards[id]?.name ?? 'creature';
         countPicker(`How many ${/s$/i.test(name) ? name : `${name}s`} attack?`, mates.length, (n) => {
           if (!table.isDeclaringAttack()) return;
+          if (phone.on && director.shownOpponent != null) return attackWith([id, ...mates.filter((x) => x !== id)].slice(0, n), { player: director.shownOpponent });
           for (const m of [id, ...mates.filter((x) => x !== id)].slice(0, n)) {
             trackAttacker(m);
             bridge.act({ action: 'card', id: m });
           }
         });
         return;
+      }
+      // on a phone a tapped creature goes at whoever is on the upper board (one already going there is called back)
+      if (phone.on && director.shownOpponent != null && declarable(id, false) === 'attack') {
+        const at = table.state?.combat?.find((a) => a.attacker === id)?.defender?.player;
+        if (at !== director.shownOpponent) return attackWith([id], { player: director.shownOpponent });
       }
       trackAttacker(id);
       bridge.act({ action: 'card', id, button });
@@ -1185,7 +1204,67 @@ const input = new Input(stage, table, {
     const card = id != null ? table.cards.get(id)?.state ?? null : null;
     hud.showZoom(inHand || inCommand ? null : card, 'left', card ? stackNotes(card) : []);
   },
-});
+};
+
+const hudRoot = document.getElementById('hud')!;
+/** A card held to be read, on a phone. */
+let reading = false;
+function read(id: number | null): boolean {
+  const was = reading;
+  const ability = id != null ? table.abilityAt(id) : null;
+  const card = ability?.card ?? (id != null ? table.cards.get(id)?.state : undefined);
+  showReading(card ?? null, ability ? [`${ability.kind}: ${ability.text}`] : card ? stackNotes(card) : []);
+  return was;
+}
+function showReading(card: CardState | null, notes: string[] = []): void {
+  reading = !!card?.visible;
+  hudRoot.classList.toggle('reading', reading);
+  hud.showZoom(reading ? card : null, 'left', notes);
+}
+if (phone.on) {
+  // a card held in a dialog reads the same way, and the next touch anywhere only puts it away
+  hud.onRead = (card) => showReading(card);
+  let away = false;
+  window.addEventListener('pointerdown', (e) => {
+    away = reading;
+    if (!reading) return;
+    e.stopPropagation();
+    showReading(null);
+  }, true);
+  window.addEventListener('click', (e) => {
+    if (!away) return;
+    away = false;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
+}
+/** what a phone's page has instead of the desktop's buttons (scene/phone.ts) */
+const phoneUi = phone.on ? new PhoneUi(hudRoot, stage, table, hud, director, { play: (id) => onTable.clickCard(id, 1), pile: (pid, zone) => openPile(pid, zone), menu: () => exitToMenu(), restart: () => bridge.restart(), concede: () => bridge.act({ action: 'concede' }) }) : null;
+const input = phoneUi ? new PhoneInput(stage, table, {
+  ...onTable,
+  read,
+  stopReading: () => read(null),
+  hand: (open, picked) => phoneUi.hand(open, picked),
+  choosing: (id) => table.selection.cards.includes(id) || table.prompt.input === 'InputLondonMulligan',
+  swipe: (dx) => {
+    director.holdSlide();
+    const n = director.opponents.length, from = director.opponents.indexOf(director.shownOpponent ?? -1);
+    const at = from + (n > 2 ? n * Math.round((phone.shown - from) / n) : 0) - dx / phone.w;
+    // (past the last one it gives a little)
+    if (n > 2) director.slideTo(at);
+    else director.slideTo(at < 0 ? at * 0.18 : at > n - 1 ? n - 1 + (at - n + 1) * 0.18 : at);
+  },
+  swiped: (step) => director.settleSlide(step),
+}) : new Input(stage, table, onTable);
+if (phone.on) {
+  director.onSlide = () => table.followSlide();
+  // (made before the board is measured, everything goes to its new place when the screen changes)
+  window.addEventListener('resize', () => director.slideTo(phone.shown));
+  const turn = document.createElement('div');
+  turn.className = 'ph-turn';
+  turn.textContent = 'Turn your phone upright to play';
+  document.body.append(turn);
+}
 
 /**
  * How far up from the bottom of the window the top of your hand reaches, in pixels, plus a small gap: your
@@ -1208,6 +1287,12 @@ stage.onTick((dt) => stepAmbient(dt));
 function panelBars(s: NonNullable<typeof table.state>): Map<number, BarPlace> | null {
   if (!seating.grid) return null;
   const out = new Map<number, BarPlace>();
+  if (phone.on) {
+    const all = director.opponents, a = areas();
+    all.forEach((pid, i) => out.set(pid, { ...chipRect(i, all.length), accent: stage.board.accentOf(pid), aside: false }));
+    out.set(table.localId, { x: 8, y: a.act, w: phone.w - 16 - (phoneUi?.actsWidth ?? 180) - 8, h: ACT_H, accent: stage.board.accentOf(table.localId), aside: false });
+    return out;
+  }
   const { mode } = director;
   for (const [pid, corners] of panelHeaders(s, table.localId)) {
     const [top, left, right] = corners.map((c) => table.toScreen(c));
@@ -1230,7 +1315,9 @@ stage.onTick(() => {
   stage.board.ask(defender != null ? [...asked, defender] : asked);
   offscreen.frame(table.shownState() ?? s, { hand: window.innerHeight - handTopFromBottom(), prompt: hud.promptTop() });
   hud.cutBars(seating.grid ? [...table.raisedCards(), ...offscreen.outlines()] : []);
-  const room = seating.grid && director.mode.kind === 'table' ? promptRoom(s, table.localId) : null;
+  phoneUi?.frame();
+  phoneUi?.under(offscreen.outlines());
+  const room = !phone.on && seating.grid && director.mode.kind === 'table' ? promptRoom(s, table.localId) : null;
   hud.placePrompt(room && { ...table.toScreen(room.from), side: room.side });
   hud.placeYou(table.localId, handTopFromBottom());
   table.followStackRoom();

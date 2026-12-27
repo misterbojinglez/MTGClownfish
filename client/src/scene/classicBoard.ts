@@ -35,6 +35,8 @@ const PANEL_VERTEX = /* glsl */ `
 
 const PANEL_FRAGMENT = /* glsl */ `
   uniform vec4 uRect;
+  // the framed part (all of it, but on a phone, where the colour runs on to the edges of the screen), and whether it is one
+  uniform vec4 uMat; uniform float uPhone;
   uniform vec4 uHeader;
   uniform vec4 uRows[3];
   uniform vec3 uLabels;
@@ -66,9 +68,9 @@ const PANEL_FRAGMENT = /* glsl */ `
   }
   // how far round the rim a point is, 0..1, from the top left corner clockwise
   float round01(vec2 p) {
-    vec2 q = clamp((p - uRect.xy) / uRect.zw, 0.0, 1.0);
-    float w = uRect.z, h = uRect.w, s;
-    vec2 e = min(q, 1.0 - q) * uRect.zw;
+    vec2 q = clamp((p - uMat.xy) / uMat.zw, 0.0, 1.0);
+    float w = uMat.z, h = uMat.w, s;
+    vec2 e = min(q, 1.0 - q) * uMat.zw;
     if (e.y < e.x) s = q.y < 0.5 ? q.x * w : w + h + (1.0 - q.x) * w;
     else s = q.x > 0.5 ? w + q.y * h : 2.0 * w + h + (1.0 - q.y) * h;
     return s / (2.0 * (w + h));
@@ -76,11 +78,12 @@ const PANEL_FRAGMENT = /* glsl */ `
 
   void main() {
     vec2 p = vWorld.xz;
-    float d = box(p, uRect, 1.15);
+    float rounded = uPhone > 0.5 ? 0.0 : 1.15;
+    float d = box(p, uRect, rounded);
     float aa = fwidth(d);
     float face = smoothstep(aa, -aa, d);
     // the slab's front edge, just below its face
-    float side = smoothstep(aa, -aa, box(p - vec2(0.0, 0.3), uRect, 1.15)) * (1.0 - face);
+    float side = smoothstep(aa, -aa, box(p - vec2(0.0, 0.3), uRect, rounded)) * (1.0 - face) * (1.0 - uPhone);
     if (face + side < 0.004) discard;
 
     vec3 V = normalize(cameraPosition - vWorld);
@@ -149,29 +152,36 @@ const PANEL_FRAGMENT = /* glsl */ `
     float sheen = exp(-pow(sin(slant * 1.35) * 3.2, 2.0)) * 0.6 + exp(-pow(sin(slant * 1.35 + 0.42) * 9.0, 2.0)) * 0.4;
     col += vec3(0.75, 0.86, 1.0) * sheen * 0.0065 * (1.0 - 0.5 * gone);
 
+    vec3 cutEdge = vec3(d);
+    if (uPhone > 0.5) {
+      // the ground round the mat lies a shade darker, and the rim is the mat's
+      d = box(p, uMat, 0.62);
+      aa = fwidth(d);
+      col = mix(col * 0.62, col * 1.12 + uAccent * 0.004, smoothstep(aa, -aa, d));
+    }
     // its bevelled rim: turned toward the lamp it is white, turned away it carries the panel's own light
     float bevel = smoothstep(-0.34, -0.02, d);
     vec2 g = vec2(dFdx(d), dFdy(d));
-    vec2 n = normalize(vec2(box(p + vec2(0.02, 0.0), uRect, 1.15), box(p + vec2(0.0, 0.02), uRect, 1.15)) - d + 1e-6);
+    vec2 n = normalize(vec2(box(p + vec2(0.02, 0.0), uMat, uPhone > 0.5 ? 0.62 : 1.15), box(p + vec2(0.0, 0.02), uMat, uPhone > 0.5 ? 0.62 : 1.15)) - d + 1e-6);
     float toward = dot(n, normalize(vec2(-0.45, -0.9)));
     col += vec3(0.85, 0.93, 1.0) * bevel * max(toward, 0.0) * 0.035;
     vec3 rimCol = mix(uAccent, vec3(1.0, 0.62, 0.16), uAsked);
-    float power = (0.3 + 1.0 * uActive + 0.7 * uAsked * (0.75 + 0.25 * sin(uTime * 4.0))) * lit;
+    float power = (0.3 - 0.12 * uPhone + (1.0 - 0.3 * uPhone) * uActive + 0.7 * uAsked * (0.75 + 0.25 * sin(uTime * 4.0))) * lit;
     float rim = line(d + 0.07, 0.05 + 0.02 * uActive);
     // light bleeding in from the edge
-    float bleed = exp(d * 1.5) * 0.028 + exp(d * 0.4) * 0.0045;
+    float bleed = d > 0.0 ? exp(-d * 2.6) * 0.03 * uPhone * uActive : exp(d * 1.5) * 0.028 + exp(d * 0.4) * 0.0045;
     col += rimCol * (rim * power + bleed * (0.5 + 1.5 * uActive + uAsked) * lit);
     col += mix(uAccent, vec3(1.0), 0.3) * rim * 0.05;
     // whose turn it is: a glint going round
     float go = fract(round01(p) - uTime * 0.055);
     float glint = pow(go, 26.0) + 0.6 * smoothstep(0.996, 1.0, go);
-    col += (rimCol * 1.6 + 0.7) * glint * (rim + 0.12 * exp(d * 2.6)) * uActive * lit;
+    col += (rimCol * 1.6 + 0.7) * glint * (rim + 0.12 * exp(-abs(d) * 2.6)) * uActive * lit;
     // the edge of the falling dark
     if (uLost > 0.0 && uLost < 1.0) col += (uAccent + 0.35) * exp(-abs(fall - gone * 1.3) * 60.0) * 0.9 * step(0.001, gone) * (1.0 - smoothstep(0.92, 1.0, gone));
 
     // the front edge, lit through from inside like cut acrylic
     vec3 cut = uAccent * (0.16 + 0.5 * uActive + 0.3 * uAsked) * stutter * (1.0 - gone) + vec3(0.012, 0.014, 0.019);
-    col = mix(cut * smoothstep(0.36, 0.0, d), col, face);
+    col = mix(cut * smoothstep(0.36, 0.0, cutEdge.x), col, face);
     // (a dark so deep would band)
     col += (hash(gl_FragCoord.xy) - 0.5) * 0.0011;
     gl_FragColor = vec4(max(col, 0.0), (face + side) * uAlpha);
@@ -206,7 +216,7 @@ class Slab {
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new THREE.ShaderMaterial({
       transparent: true, depthWrite: false, vertexShader: PANEL_VERTEX, fragmentShader: PANEL_FRAGMENT,
       uniforms: {
-        uRect: { value: new THREE.Vector4() }, uHeader: { value: new THREE.Vector4() }, uRows: { value: v4(3) }, uLabels: { value: new THREE.Vector3() }, uSlots: { value: v4(4) },
+        uRect: { value: new THREE.Vector4() }, uMat: { value: new THREE.Vector4() }, uPhone: { value: 0 }, uHeader: { value: new THREE.Vector4() }, uRows: { value: v4(3) }, uLabels: { value: new THREE.Vector3() }, uSlots: { value: v4(4) },
         uWash: { value: null }, uHasWash: { value: 0 }, uInk: { value: this.ink }, uHasInk: { value: 0 }, uAccent: { value: this.accent },
         uActive: { value: 0 }, uAsked: { value: 0 }, uLost: { value: 0 }, uAlpha: { value: 1 }, uTime: { value: 0 }, uSeed: { value: seed },
       },
@@ -224,11 +234,15 @@ class Slab {
   place(panel: Panel, lands: Rect, other: Rect): void {
     const u = this.mesh.material.uniforms;
     const put = (v: THREE.Vector4, r: Rect) => v.set(r.x, r.z, r.w, r.h);
-    const r = panel.rect;
+    const r = panel.phone?.bleed ?? panel.rect;
     put(u.uRect.value, r);
+    put(u.uMat.value, panel.phone?.mat ?? r);
+    u.uPhone.value = panel.phone ? 1 : 0;
     put(u.uHeader.value, panel.header);
-    [panel.creatures, lands, other].forEach((row, i) => put(u.uRows.value[i], row));
-    panel.slots.forEach((s, i) => put(u.uSlots.value[i], s));
+    // (a phone's board has no wells: its tiles wrap where they like)
+    if (panel.phone) (u.uRows.value as THREE.Vector4[]).forEach((v) => v.set(1e4, 1e4, 1, 1));
+    else [panel.creatures, lands, other].forEach((row, i) => put(u.uRows.value[i], row));
+    panel.slots.forEach((s, i) => put(u.uSlots.value[i], panel.phone ? { x: 0, z: 0, w: 0, h: 0 } : s));
     this.mesh.position.x = r.x + r.w / 2;
     this.mesh.position.z = r.z + r.h / 2;
     this.mesh.scale.set(r.w + MARGIN * 2, 1, r.h + MARGIN * 2);
@@ -236,6 +250,8 @@ class Slab {
 
   /** The words on it: each row's name and how many lie there, each slot's. Drawn again only when one changes. */
   write(panel: Panel, lands: Rect, other: Rect, counts: { creatures: number; lands: number; other: number }, piles: number[], planeswalkers: boolean): void {
+    // (a phone's has none: what there is to say is on the page)
+    if (panel.phone) return;
     const f = (r: Rect) => `${r.x.toFixed(1)},${r.z.toFixed(1)},${r.w.toFixed(1)},${r.h.toFixed(1)}`;
     const key = [f(panel.rect), f(lands), f(other), f(panel.slots[0]), f(panel.slots[3]), counts.creatures, counts.lands, counts.other, ...piles, planeswalkers].join('|');
     if (key === this.inkKey) return;

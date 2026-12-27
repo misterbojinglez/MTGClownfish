@@ -14,7 +14,7 @@
 import type { CardState } from '../protocol';
 import { cardArtUrl } from '../scene/textures';
 import { settings } from '../settings';
-import { depthOf, ensurePlate, hasPlate, watchModelDownload } from './prepare';
+import { depthOf, ensurePlate, hasPlate, makesDepth, watchModelDownload } from './prepare';
 
 export interface ArtCard { name: string; set?: string; cn?: string; n: number; mv: number; land: boolean; commander?: boolean }
 export interface ArtDeck { own: boolean; cards: ArtCard[] }
@@ -50,7 +50,7 @@ export function prepareAhead(deck: ArtDeck): void {
 /** Starts preparing this game's art (from the starting message's decklists). */
 export function startWarmUp(decks: ArtDeck[] | undefined): void {
   if (current) current.stopped = true;
-  if (!decks?.length) { current = null; return; }
+  if (!decks?.length || !makesDepth) { current = null; return; }
   const seen = new Set<string>();
   const items: Item[] = [];
   for (const d of decks) for (const c of d.cards) {

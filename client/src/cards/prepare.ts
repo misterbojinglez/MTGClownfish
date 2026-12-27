@@ -6,6 +6,14 @@
  * seen before is ready at once. Nothing here draws anything yet: it fills the cache the rebuilt cards will read.
  */
 
+import { phone } from '../scene/phone';
+
+/**
+ * A phone makes no depth: served over Wi-Fi its page gets no WebGPU, and on the processor the model never finished one
+ * picture. Its 3D cards keep their frame, art and finish, with the art flat (rebuilt/face.ts does without).
+ */
+export const makesDepth = !phone.on;
+
 const DB = 'rebuilt-cards';
 const STORE = 'results';
 let dbp: Promise<IDBDatabase> | null = null;
@@ -107,6 +115,7 @@ function worker(): Worker {
 const depths = new Map<string, Promise<Depth>>();
 /** The art's depth (0 near, 255 far) at its own size: kept, or worked out by the model (and kept). */
 export function depthOf(url: string): Promise<Depth> {
+  if (!makesDepth) return Promise.reject(new Error('no depth on a phone'));
   const key = `depth|${MODEL}|${url}`;
   if (!depths.has(key)) {
     const job = (async () => {

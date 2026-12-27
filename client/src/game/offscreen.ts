@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import gsap from 'gsap';
 import type { CardState, GameState, UpdateMsg } from '../protocol';
 import { seating } from '../scene/layout';
+import { areas, phone } from '../scene/phone';
 import type { Stage } from '../scene/stage';
 import type { Inset, ScreenRect } from '../scene/insets';
 import type { CameraDirector } from './camera';
@@ -231,8 +232,21 @@ export class OffscreenBoards {
     pic.el.classList.toggle('show', pic.open);
   }
 
+  /** On a phone they hang under the row of opponents, one to a side. */
+  private placeOnPhone(pic: Picture, corners: THREE.Vector3[]): void {
+    const a = areas(), w = Math.round(phone.w * 0.45), h = Math.round((w * a.upH) / phone.w);
+    const others = this.director.opponents.filter((p) => p !== this.director.shownOpponent);
+    const right = others.indexOf(pic.pid) === 1 || (others.length === 1 && this.director.opponents.indexOf(pic.pid) > 0);
+    const rect = { x: right ? phone.w - 8 - w : 8, y: a.upTop + 6 - 14 * (1 - pic.shown.v), w, h };
+    pic.inset.full = { w, h };
+    pic.inset.rect = rect;
+    pic.inset.lookAt(corners);
+    Object.assign(pic.el.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${w}px`, height: `${h}px` });
+  }
+
   private place(pic: Picture, corners: THREE.Vector3[], clear: Clearance): void {
     const W = window.innerWidth;
+    if (phone.on) return this.placeOnPhone(pic, corners);
     const xs = corners.map((c) => c.x), zs = corners.map((c) => c.z);
     const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
     const aspect = (x1 - x0) / (z1 - z0);

@@ -28,6 +28,8 @@ export interface Panel {
   hand: Rect;
   /** where the cards you may play from exile are laid out */
   band: Rect;
+  /** laid out for a phone (phone.ts): tiles in rows of their own, no names on the glass */
+  phone?: { bleed: Rect; mat: Rect; commandScale: number };
 }
 
 /** The slots' captions take this much off their tops; the pile lies below. */
@@ -149,6 +151,6 @@ export function lowerSplit(panel: Panel, local: boolean, lands: number, other: n
 }
 
 /** Where a slot's pile lies: its middle, below the caption. */
-export function slotCentre(s: Rect): { x: number; z: number } {
-  return { x: s.x + s.w / 2, z: s.z + SLOT_CAPTION + (s.h - SLOT_CAPTION) / 2 };
+export function slotCentre(s: Rect, caption = SLOT_CAPTION): { x: number; z: number } {
+  return { x: s.x + s.w / 2, z: s.z + caption + (s.h - caption) / 2 };
 }

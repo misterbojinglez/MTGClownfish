@@ -3,6 +3,8 @@ import type { CardState, GameState, PlayerState, StackItem } from '../protocol';
 import { gridPanels, lowerSplit, panelBetween, slotCentre, upended, type Panel, type Rect } from './grid';
 import { CARD_H, CARD_W } from './cardMesh';
 import { MUTATE_PEEK } from './cardStatus';
+import type { HandLabel } from './handLabel';
+import { areas, BAR_H, handSpots, held, LEAN, phone, phonePanels, plan, unit, type Pile } from './phone';
 
 /**
  * Where every visible card should be. Battlefield geometry follows Arena's BattlefieldCardHolder regions
@@ -19,6 +21,10 @@ export interface Placement {
   faceUp: boolean;
   /** draw order hint inside piles and hands */
   order: number;
+  /** on a phone's board: shown as an art tile this wide on screen (points), its pile holding `n` (0: under another) */
+  tile?: { w: number; n: number };
+  /** in a phone's hand: labelled with its cost and name (handLabel.ts) */
+  label?: HandLabel;
 }
 
 
@@ -209,8 +215,12 @@ export const STACK_FAN = {
   dockShift: 14,
 };
 
+/** how wide the stack's cards are on a phone, in points: smaller while something's asked, which they'd cover */
+export const phoneStackW = (): number => (phone.bar > BAR_H + 1 ? 116 : 176);
+
 /** The stack's cards on the Classic board are a little smaller: it stands in the middle, over the boards. */
 export function stackScale(): number {
+  if (phone.on) return held(0, 0, phoneStackW(), -STACK_FAN.anchor.z).scale;
   return seating.grid ? 1.45 : STACK_FAN.scale;
 }
 
@@ -246,6 +256,12 @@ export function stackFanLayout(stack: StackItem[], docked = false, frame?: Stack
     const d = Math.min(i, shown - 1);
     if (d === 0) {
       out.set(item.id, { space: 'rig', pos: anchor.clone().setX(anchor.x + shift), rot: new THREE.Euler(0, 0, 0, 'YXZ'), scale, faceUp: true, order: 200 });
+      return;
+    }
+    if (phone.on) {
+      // on a phone there's no room to turn them: each older one lies flat behind, its left edge and title showing
+      const step = Math.min(d, 4), at = anchor.clone().add(new THREE.Vector3(shift - step * 0.17 * CARD_W * scale, step * 0.075 * h, -d * 0.12));
+      out.set(item.id, { space: 'rig', pos: at, rot: new THREE.Euler(0, 0, step * 0.02, 'YXZ'), scale, faceUp: true, order: 200 - d });
       return;
     }
     const rot = new THREE.Euler(0, STACK_FAN.turn, d * delta, 'YXZ');
@@ -342,15 +358,15 @@ function seatOrder(state: GameState, localId: number): PlayerState[] {
 /** The Classic board's seats: a panel each, on its way to a duel's while the table closes up. */
 function gridSeats(state: GameState, localId: number): Seat[] {
   const order = seatOrder(state, localId);
-  const panels = gridPanels(order.length);
+  const panels = phone.on ? phonePanels(order.length) : gridPanels(order.length);
   const m = seating.morph;
-  const duel = m ? gridPanels(2) : null;
+  const duel = m ? (phone.on ? phonePanels(2, 0) : gridPanels(2)) : null;
   return order.map((player, i) => {
     const local = i === 0;
     let panel = panels[Math.min(i, panels.length - 1)];
     if (m && duel && m.survivors.has(player.id)) panel = panelBetween(panel, duel[local ? 0 : 1], m.t);
     const at = (k: number) => {
-      const c = slotCentre(panel.slots[k]);
+      const c = slotCentre(panel.slots[k], panel.phone ? 0 : undefined);
       return new THREE.Vector3(c.x, 0, c.z);
     };
     const { lands, other } = lowerSplit(panel, local, 0, 0);
@@ -456,7 +472,7 @@ export function tableMats(state: GameState, localId: number): THREE.Vector4[] {
 
 /** The Classic board: the corners of all its panels, for `n` players (the camera frames them). */
 export function gridCorners(n: number): THREE.Vector3[] {
-  return gridPanels(n).flatMap(({ rect: r }) => [[r.x, r.z], [r.x + r.w, r.z], [r.x + r.w, r.z + r.h], [r.x, r.z + r.h]].map(([x, z]) => new THREE.Vector3(x, 0, z)));
+  return (phone.on ? phonePanels(n) : gridPanels(n)).flatMap(({ rect: r }) => [[r.x, r.z], [r.x + r.w, r.z], [r.x + r.w, r.z + r.h], [r.x, r.z + r.h]].map(([x, z]) => new THREE.Vector3(x, 0, z)));
 }
 
 /** The Classic board: each player's header strip, as its corners on the table (top left, bottom left, bottom right). */
@@ -626,7 +642,8 @@ export function computeLayout(
   const flat = new THREE.Euler(-Math.PI / 2, 0, 0, 'YXZ');
 
   const localSeat = seats.find((s) => s.local);
-  const strip = localSeat ? (localSeat.player.exilePlayable ?? []).filter((id) => cards[id]?.zone === 'Exile') : [];
+  let phoneHand: number[] | null = null;
+  let strip = localSeat ? (localSeat.player.exilePlayable ?? []).filter((id) => cards[id]?.zone === 'Exile') : [];
 
   // Equipment and Auras tuck under what they're attached to, whoever controls each: an Aura of yours on an
   // opponent's creature sits under it on their side, not loose on yours
@@ -637,9 +654,10 @@ export function computeLayout(
     const p = seat.player;
     const regions: Regions = seat.regions;
     // ---- battlefield ----
-    const groups = rowsOf(cards, p, attachments);
+    if (seat.panel?.phone) phoneBoard(out, seat, cards, attachments);
+    const groups = seat.panel?.phone ? { creatures: [], lands: [], other: [] } : rowsOf(cards, p, attachments);
     const far = !!seat.panel && upended(seat.panel);
-    if (seat.panel) {
+    if (seat.panel && !seat.panel.phone) {
       const split = lowerSplit(seat.panel, seat.local, rowWidth(groups.lands, regions.lands), rowWidth(groups.other, regions.other));
       regions.lands.rect = split.lands;
       regions.other.rect = split.other;
@@ -736,11 +754,14 @@ export function computeLayout(
       const height = libraryHeight(p.zones.LibraryCount);
       const rot = flat.clone();
       rot.y = seat.rotY;
-      out.set(p.zones.LibraryTop, { space: 'table', pos: seatToWorld(seat, seat.piles.library.clone().setY(height + 0.02)), rot, scale: pileScale, faceUp: true, order: 0 });
+      out.set(p.zones.LibraryTop, { space: 'table', pos: seatToWorld(seat, seat.piles.library.clone().setY(height + 0.02)), rot, scale: seat.panel?.phone ? seat.panel.phone.commandScale * 0.85 : pileScale, faceUp: true, order: 0 });
     }
     pile(p.zones.Graveyard, seat.piles.graveyard, pileScale, true);
     pile(p.zones.Exile, seat.piles.exile, pileScale, true);
-    if (seat.local) {
+    if (seat.panel?.phone) {
+      // (partners side by side, each with an edge to tap)
+      p.zones.Command.forEach((id, i) => pile([id], seat.piles.command.clone().add(new THREE.Vector3(p.zones.Command.length > 1 ? (i - 0.5) * (34 / unit()) : 0, i * 0.03, 0)), seat.panel!.phone!.commandScale, true));
+    } else if (seat.local) {
       // your commanders take the front of the slot; anything else there (speed, emblems) fans out behind them
       const command = [...p.zones.Command].sort((a, b) => Number(!!state.cards[b]?.commander) - Number(!!state.cards[a]?.commander));
       command.forEach((id, i) => {
@@ -764,12 +785,16 @@ export function computeLayout(
     if (seat.local) {
       const order = opts.handOrder.filter((id) => p.zones.Hand.includes(id));
       for (const id of p.zones.Hand) if (!order.includes(id)) order.push(id);
-      layoutLocalHand(order, opts.hoveredHand, out, opts.liftedHand);
+      if (seat.panel?.phone) {
+        phoneHand = [...order, ...strip];
+        strip = [];
+      } else layoutLocalHand(order, opts.hoveredHand, out, opts.liftedHand);
     } else if (seat.panel) {
       // the Classic board: fanned face down in their panel
       const { hand } = seat.panel;
       const n = p.zones.Hand.length;
-      const scale = Math.min(1, (hand.h - 0.5) / CARD_H);
+      // (on a phone it's a number on their board: the cards come out from behind their name)
+      const scale = seat.panel.phone ? 0.03 : Math.min(1, (hand.h - 0.5) / CARD_H);
       const step = Math.min(CARD_W * scale * 0.62, (hand.w - CARD_W * scale - 0.6) / Math.max(1, n - 1));
       p.zones.Hand.forEach((id, i) => {
         const k = i - (n - 1) / 2;
@@ -807,6 +832,9 @@ export function computeLayout(
     out.set(id, { space: 'table', pos, rot: flat.clone(), scale: hits.scale, faceUp: true, order: hi++ });
   }
 
+  // (last, as what's playable from an exile pile is taken out of it)
+  if (phoneHand) layoutPhoneHand(phoneHand, opts.hoveredHand, out, opts.liftedHand);
+
   // ---- cards you may play from exile, laid out just below your mat (wherever their owner's exile is) ----
   if (localSeat && strip.length) {
     const { start, step, z, scale } = stripSpacing(strip.length, localSeat);
@@ -834,6 +862,8 @@ function stripSpacing(n: number, seat: Seat): { start: number; step: number; z: 
 
 /** Where the "Playable from exile" label sits (just above the band's first card), or null when it's empty. */
 export function exileStripAnchor(state: GameState, localId: number): THREE.Vector3 | null {
+  // (on a phone they're in your hand)
+  if (phone.on) return null;
   const seat = seatsFor(state, localId).find((s) => s.local);
   const n = (seat?.player.exilePlayable ?? []).filter((id) => state.cards[id]?.zone === 'Exile').length;
   if (!seat || n === 0) return null;
@@ -852,6 +882,48 @@ export function nearestHandSlot(n: number, x: number): number {
     if (Math.abs(xi - x) < Math.abs(xb - x)) best = i;
   }
   return best;
+}
+
+/** How much of an attachment shows above what it's on, on a phone's board: its name (points). */
+const PHONE_PEEK = 14;
+
+/** A phone's board: art tiles in rows that wrap (phone.ts), alike lands and tokens in one pile each however many. */
+function phoneBoard(out: Map<number, Placement>, seat: Seat, cards: GameState['cards'], attachments: Map<number, number[]>): void {
+  const area = seat.panel!.creatures, u = unit();
+  const piles = new Map<string, Pile>();
+  for (const id of seat.player.zones.Battlefield) {
+    const c = cards[id];
+    if (!c || (c.attachedTo != null && attachments.get(c.attachedTo)?.includes(id))) continue;
+    const kind = categorize(c);
+    const key = stackKey(c, attachments.get(id)?.length ?? 0) ?? `#${id}`;
+    const at = piles.get(kind + key);
+    if (at) at.ids.push(id);
+    else piles.set(kind + key, { ids: [id], kind });
+  }
+  const far = !seat.local;
+  const lay = (id: number, x: number, y: number, z: number, w: number, n: number, order: number) => {
+    const c = cards[id];
+    const rot = new THREE.Euler(-Math.PI / 2, c.tapped ? -0.13 : 0, 0, 'YXZ');
+    out.set(id, { space: 'table', pos: new THREE.Vector3(area.x + x / u, y, area.z + z / u + y * LEAN), rot, scale: w / u / CARD_W, faceUp: c.visible, order, tile: { w, n } });
+  };
+  for (const [id, s] of plan([...piles.values()], area.w * u, area.h * u, far)) {
+    const c = cards[id];
+    // creatures in combat step toward the other board
+    const push = c.attacking || c.blocking ? (far ? 7 : -7) : 0;
+    const x = s.x + s.w / 2, z = s.y + s.h / 2 + push, y = 0.12 + s.layer * 0.03;
+    lay(id, x, y, z, s.w, s.n, s.layer);
+    (attachments.get(id) ?? []).forEach((aid, i) => lay(aid, x, Math.max(0.02, y - 0.03 * (i + 1)), z - PHONE_PEEK * (i + 1), s.w, 1, -1 - i));
+  }
+}
+
+/** Your hand on a phone (phone.ts), with what you may play from exile after it. */
+function layoutPhoneHand(ids: number[], picked: number | null, out: Map<number, Placement>, lifted?: Set<number>): void {
+  const at = picked == null ? -1 : ids.indexOf(picked);
+  handSpots(ids.length, at).forEach((s, i) => {
+    const front = i === at && phone.hand;
+    const { x, y, scale } = held(s.x, s.y - (lifted?.has(ids[i]) ? 26 : 0), s.w, HAND.distance);
+    out.set(ids[i], { space: 'rig', pos: new THREE.Vector3(x, y, -HAND.distance + i * 0.02 + (front ? 0.6 : 0)), rot: new THREE.Euler(0, 0, THREE.MathUtils.degToRad(-s.tilt), 'YXZ'), scale, faceUp: true, order: front ? 1000 : i, label: front ? undefined : { w: s.w, strip: s.strip } });
+  });
 }
 
 /** How far a picked hand card rises (about a third of a card). */
@@ -904,7 +976,7 @@ function layoutOpponentHand(ids: number[], out: Map<number, Placement>): void {
 /** How tall a library's pile stands. */
 export function libraryHeight(count: number): number {
   // (low on the Classic board, whose captions stand just behind it)
-  return Math.max(0.001, Math.min(1.4, count * 0.019) * (seating.grid ? 0.3 : 1));
+  return Math.max(0.001, Math.min(1.4, count * 0.019) * (phone.on ? 0.1 : seating.grid ? 0.3 : 1));
 }
 
 /** Where a player's library sits, for draw / mill animations and the pile mesh. */
@@ -934,6 +1006,7 @@ export function seatRotation(state: GameState, localId: number, playerId: number
 export function avatarAnchor(state: GameState, localId: number, playerId: number): THREE.Vector3 | null {
   const seat = seatsFor(state, localId).find((s) => s.player.id === playerId);
   if (!seat || seating.morph?.leaving.has(playerId)) return null;
+  if (seat.panel?.phone) return new THREE.Vector3(seat.panel.hand.x + (seat.local ? 1.2 : seat.panel.hand.w / 2), 0, seat.local ? (areas().act + 26 - phone.h / 2) / unit() : seat.panel.hand.z + seat.panel.hand.h / 2);
   if (seat.panel) return new THREE.Vector3(seat.panel.header.x + 1.9, 0, seat.panel.header.z + seat.panel.header.h / 2);
   if (seat.local) return seatToWorld(seat, new THREE.Vector3(-17.5, 0, 12.2));
   // the seat on your left has its plate at its far end, clear of your commander in the bottom-left corner

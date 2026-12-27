@@ -7,6 +7,8 @@
 import * as THREE from 'three';
 import type { CardState } from '../protocol';
 import { faceAssets, faceMaterial, releaseFace, showFace } from '../rebuilt/face';
+import { makesDepth } from '../cards/prepare';
+import { phone } from '../scene/phone';
 import { CLOCK } from '../rebuilt/common.js';
 import { cardImageUrl } from '../scene/textures';
 import { onSettings } from '../settings';
@@ -105,8 +107,9 @@ export function blingPreview(): { el: HTMLElement; dispose: () => void } {
         mesh.material = material;
       }
       showFace(material, a, { finish: s.cardFinish, on: s.cardFinishOn, frame: s.cardFrame });
-      note.textContent = a.depth ? 'Move the pointer over it to tilt it.' : 'Working out the art\u2019s depth\u2026';
-      void a.ready.then(() => (note.textContent = 'Move the pointer over it to tilt it.'));
+      const tilt = phone.on ? 'Slide a finger across it to tilt it.' : 'Move the pointer over it to tilt it.';
+      note.textContent = a.depth || !makesDepth ? tilt : 'Working out the art\u2019s depth\u2026';
+      void a.ready.then(() => (note.textContent = tilt));
     });
     tick();
   });

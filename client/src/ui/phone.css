@@ -1,0 +1,194 @@
+/* The game on a phone held upright (scene/phone.ts, ui/phoneUi.ts). Everything here is under .phone, set on the page as
+   it loads; the desktop's layout never sees it. */
+.phone { --top: env(safe-area-inset-top, 0px); --bottom: env(safe-area-inset-bottom, 0px); }
+/* Opened from the Home Screen, iOS paints no further down than the document goes, and makes its window too short: the
+   document itself has to be as tall as the screen (a taller body in a shorter one is cut off). */
+html.phone { height: var(--screen); overscroll-behavior: none; background: #06070a; }
+.phone body { position: relative; height: var(--screen); overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+.phone :is(#stage, #hud) { position: absolute; inset: 0 0 auto; width: 100%; height: var(--screen); }
+.phone #stage { touch-action: none; }
+
+/* the desktop's own: out of sight, but there to be pressed */
+.phone #hud > .prompt { left: -9999px; right: auto; }
+.phone #hud > .phase-wrap, .phone #hud > .corner-menu, .phone #hud > .view-bar, .phone .stack-panel.min { display: none; }
+.phone body:not(.in-game) :is(.ph-bar, .ph-acts, .ph-corner, .ph-dots, .ph-board) { display: none; }
+
+/* ---- opponents along the top (the one on the upper board in the middle, wide), you above your hand ---- */
+.phone .plate.bar { --sans: 'Alegreya Sans', sans-serif; z-index: 12; display: grid; grid-template: 1fr 1fr / auto minmax(0, max-content) minmax(max-content, 1fr); align-items: center; gap: 0 9px; height: var(--bar); padding: 0; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 13px; background: rgba(12, 14, 19, 0.74); font-size: 14px; }
+.phone .plate.bar .plate-info { display: contents; }
+.phone .bar .medal { grid-area: 1 / 1 / 3 / 2; flex: none; width: 34px; height: 34px; border-radius: 50%; box-shadow: none; }
+/* (its width asks nothing of the columns under it, which would squeeze the commander's name) */
+.phone .bar .pname { grid-area: 1 / 2 / 2 / 4; width: 0; min-width: 100%; align-self: end; font: 700 17px/1.1 Alegreya, serif; }
+.phone .bar .pname-text { overflow: hidden; text-overflow: ellipsis; }
+.phone .bar .cmd-name { grid-area: 2 / 2 / 3 / 3; align-self: start; font: 700 13px/1.25 var(--sans); }
+.phone .bar .life { grid-area: 2 / 3 / 3 / 4; align-self: start; display: flex; align-items: center; min-width: 0; font: 800 14px/1.15 var(--sans); text-align: left; text-shadow: none; }
+.phone .bar .cmd-name + .pname ~ .life::before, .phone .bar .plate-info:has(.cmd-name) + .life::before { content: ''; width: 3px; height: 3px; margin-right: 7px; border-radius: 50%; background: currentColor; opacity: 0.6; }
+.phone .bar .counts, .phone .bar .bracket-tag { display: none; }
+/* energy, poison and the rest hang under it */
+.phone .bar .extras { position: absolute; left: 4px; top: calc(100% + 2px); font-size: 11px; }
+.phone .plate.bar:not(.you) .mana { display: none; }
+
+.phone .plate.bar.on { padding: 3px 26px; border-color: color-mix(in srgb, var(--gilt) 70%, transparent); background: linear-gradient(rgba(74, 56, 26, 0.86), rgba(34, 26, 15, 0.9)); }
+.phone .plate.bar.on.alone { padding: 3px 12px; }
+.phone .plate.bar.on :is(.cmd-name, .life) { color: var(--gilt-hi); opacity: 1; }
+.ph-turnto { display: none; position: absolute; top: 50%; width: 20px; height: 20px; transform: translateY(-50%); color: var(--gilt); }
+.ph-turnto svg { display: block; width: 100%; height: 100%; }
+.ph-turnto.left { left: 4px; }
+.ph-turnto.right { right: 4px; }
+.phone .plate.bar.on:not(.alone) .ph-turnto { display: block; }
+/* the others: just their picture over their life */
+.phone .plate.bar:not(.on, .you) { grid-template: 29px 1fr / 1fr; justify-items: center; }
+.phone .plate.bar:not(.on, .you) .medal { grid-area: 1 / 1; width: 25px; height: 25px; align-self: end; }
+.phone .plate.bar:not(.on, .you) .life { grid-area: 2 / 1; align-self: center; font-size: 14px; }
+.phone .plate.bar:not(.on, .you) .life::before { content: none; }
+.phone .plate.bar:not(.on, .you) :is(.pname, .cmd-name, .extras) { display: none; }
+
+.phone .plate.bar.active:not(.you) .medal { box-shadow: 0 0 0 2px #14110a, 0 0 0 3.5px var(--gilt-hi); }
+.phone .plate.bar.targetable { border-color: var(--gilt-hi); box-shadow: 0 0 0 1px var(--gilt-hi), 0 2px 14px rgba(255, 190, 80, 0.5); }
+.phone .plate.bar:is(.defending, .aim, .attacked) { border-color: #ff6a3c; background: linear-gradient(rgba(120, 38, 24, 0.92), rgba(60, 20, 14, 0.94)); }
+.phone .plate.bar.defending::after { display: none; }
+
+/* you */
+.phone .plate.bar.you { grid-template: 1fr 1fr / auto auto minmax(0, 1fr); padding: 4px 9px 4px 8px; gap: 0 8px; border-color: rgba(255, 255, 255, 0.12); }
+.phone .plate.bar.you .medal { width: 36px; height: 36px; }
+.phone .plate.bar.you .pname { display: none; }
+.phone .plate.bar.you .cmd-name { grid-area: 1 / 2 / 2 / 4; align-self: end; font: 700 15px/1.15 Alegreya, serif; color: #f1ede2; }
+.phone .plate.bar.you .life { grid-area: 2 / 2 / 3 / 3; font: 800 21px/1 Alegreya, serif; color: #fff; }
+.phone .plate.bar.you .life::before { content: none !important; }
+.phone .plate.bar.you:not(:has(.cmd-name)) .life { grid-area: 1 / 2 / 3 / 3; align-self: center; font-size: 28px; }
+.phone .plate.bar.you .counts { grid-area: 2 / 3 / 3 / 4; display: flex; margin: 0; align-self: start; color: #b9bfcb; font: 700 14px/1.3 var(--sans); }
+.phone .plate.bar.you .counts .stat:not(.stat-hand) { display: none; }
+.phone .plate.bar.you .mana { position: absolute; right: 6px; top: -13px; display: flex; gap: 3px; flex-wrap: nowrap; }
+.phone .plate.bar.you .extras { top: auto; bottom: calc(100% + 3px); }
+.phone .hand-open .plate.bar.you { visibility: hidden; }
+.phone .hand-open :is(.plate.bar, .ph-dots, .ph-undo) { filter: brightness(0.45); }
+
+.phone .ph-corner { position: absolute; z-index: 140; top: calc(max(var(--top), 6px) + 2px); width: 44px; height: 44px; padding: 10px; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 13px; background: rgba(12, 14, 19, 0.74); color: #f1ede2; pointer-events: auto; }
+.phone .ph-corner svg { display: block; width: 100%; height: 100%; }
+.phone .ph-corner:active { background: #2b3341; }
+.phone .ph-corner:disabled { color: rgba(241, 237, 226, 0.32); }
+.ph-menu { left: 8px; }
+.phone .ph-undo { right: 8px; z-index: 30; }
+.ph-dots { position: absolute; z-index: 11; left: 0; right: 0; height: 16px; display: flex; align-items: center; justify-content: center; gap: 7px; pointer-events: none; }
+.ph-dots i { width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, 0.34); }
+.ph-dots i.on { width: 8px; height: 8px; background: var(--gilt); }
+
+/* (the page gives everything on it touches: these let them through to the table) */
+.phone #hud > :is(.ph-board, .ph-dots, .ph-acts) { pointer-events: none; }
+
+/* ---- over each board: its piles, and an opponent's life in the corner of their mat ---- */
+.ph-board { position: absolute; z-index: 4; inset: 0; pointer-events: none; transition: opacity 0.15s; }
+.phone .hand-open .ph-board { opacity: 0; }
+.phone .hand-open button.ph-pile { pointer-events: none; }
+.ph-board.lost { opacity: 0.35; }
+.phone .ph-pile { position: absolute; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; border: 1px solid rgba(217, 180, 95, 0.42); border-radius: 7px; background: linear-gradient(#2c251a, #17130d); color: var(--gilt); box-shadow: 2px 3px 6px rgba(0, 0, 0, 0.45); }
+.phone button.ph-pile { pointer-events: auto; }
+.phone button.ph-pile::after { content: ''; position: absolute; inset: -4px -2px; }
+.ph-pile svg { width: 20px; height: 20px; }
+.ph-pile b { font: 800 15px/1 'Alegreya Sans', sans-serif; color: #f1ede2; font-variant-numeric: tabular-nums; }
+.ph-pile.none { border-color: rgba(255, 255, 255, 0.12); background: rgba(10, 11, 14, 0.5); color: rgba(255, 255, 255, 0.42); box-shadow: none; }
+.ph-pile.none b { color: rgba(255, 255, 255, 0.5); }
+.ph-pile.lit { border-color: #54e08a; box-shadow: 0 0 0 1px #54e08a, 0 1px 12px rgba(84, 224, 138, 0.55); }
+.ph-pile.seen { border-color: transparent; background: none; box-shadow: none; justify-content: flex-end; }
+.ph-pile.seen svg { display: none; }
+.ph-pile.seen b { padding: 1px 5px; border-radius: 6px; background: #0b0e14; }
+.ph-life { position: absolute; right: 18px; display: flex; align-items: center; gap: 5px; color: var(--gilt-hi); filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.8)); }
+.ph-life b { font: 800 25px/1 Alegreya, serif; font-variant-numeric: lining-nums tabular-nums; }
+.ph-held { right: auto; left: 18px; color: #d5d9e1; }
+.ph-life.ph-held b { font-size: 18px; }
+.ph-life.ph-held svg { color: #aab1be; }
+.ph-life svg { width: 18px; height: 18px; color: var(--gilt); }
+
+/* ---- the bar between the boards: the phases, and under them what's asked ---- */
+.ph-bar { position: absolute; z-index: 10; left: 0; right: 0; touch-action: none; }
+.phone #hud > .ph-bar, .ph-cut { pointer-events: none; }
+.ph-cut, .ph-bar-face { position: absolute; inset: 0; }
+.ph-bar-face { box-sizing: border-box; overflow: hidden; border-block: 1px solid rgba(217, 180, 95, 0.34); background: #0d0f14; pointer-events: auto; touch-action: none; }
+.ph-steps { display: flex; justify-content: space-between; height: 30px; padding: 0 12px; }
+.ph-steps span { position: relative; height: 30px; color: #959caa; font: 700 11.5px/30px 'Alegreya Sans', sans-serif; letter-spacing: 0.02em; text-transform: uppercase; white-space: nowrap; }
+.ph-steps .on { color: var(--gilt-hi); font-weight: 800; }
+.ph-steps .on::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 1px; background: var(--gilt); }
+.ph-ask { padding: 1px 18px 9px; color: #f1ede2; font: 700 15px/1.25 'Alegreya Sans', sans-serif; text-align: center; text-wrap: balance; }
+.ph-ask b { color: var(--gilt-hi); font-weight: 800; }
+.ph-ask .sym { height: 1em; width: auto; vertical-align: -0.12em; }
+
+/* ---- the button that says what it will do, and what else can be answered beside it ---- */
+.ph-acts { position: absolute; z-index: 30; right: 8px; height: 52px; display: flex; gap: 6px; pointer-events: none; }
+.ph-acts > * { pointer-events: auto; }
+.ph-also { display: flex; flex-direction: column; gap: 4px; width: 104px; }
+.ph-also:empty { display: none; }
+.phone .ph-act { box-sizing: border-box; padding: 0 12px; border: 0; font: 800 18px/1.02 Alegreya, serif; text-wrap: balance; }
+.phone .ph-acts > .ph-act { width: 168px; height: 44px; margin: 4px; border-radius: 22px; color: #2a1d06; background: linear-gradient(#f8e2a2, #dcb055 55%, #c1923a); box-shadow: 0 0 0 2px #14110a, 0 0 0 3.5px var(--gilt), 0 5px 12px rgba(0, 0, 0, 0.5); transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.phone .ph-act:active { transform: scale(0.96); }
+.phone .ph-acts > .ph-act.red { color: #fff; background: linear-gradient(#f27a5c, #cf3f27 55%, #ac2a17); box-shadow: 0 0 0 2px #14110a, 0 0 0 3.5px #f0785a, 0 5px 12px rgba(0, 0, 0, 0.5); }
+.phone .ph-acts > .ph-act.quiet { color: #f1ede2; background: #2b3341; box-shadow: 0 0 0 2px #14110a, 0 0 0 3px #5d687d, 0 5px 12px rgba(0, 0, 0, 0.5); }
+.phone .ph-acts > .ph-act.off { color: #a3aab7; background: rgba(16, 19, 26, 0.8); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); font-size: 16px; }
+.phone .ph-act.small { flex: 1; width: 104px; min-height: 0; padding: 0 8px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 13px; color: #f1ede2; background: #232a36; font-size: 15px; }
+.phone .hand-open .ph-acts { right: 12px; bottom: calc(max(var(--bottom), 8px) + 8px); }
+
+/* ---- the menu ---- */
+.ph-over { position: absolute; z-index: 200; inset: 0; background: rgba(5, 7, 10, 0.72); pointer-events: auto; animation: ph-fade 0.16s; }
+.ph-sheet { position: absolute; left: 0; right: 0; bottom: 0; max-height: calc(100% - var(--top) - 20px); overflow-y: auto; box-sizing: border-box; padding: 20px 20px calc(var(--bottom) + 14px); border-top: 1px solid rgba(217, 180, 95, 0.5); border-radius: 22px 22px 0 0; background: #15181f; animation: ph-rise 0.28s cubic-bezier(0.16, 1, 0.3, 1); }
+.ph-sheet h2 { margin: 0 0 8px; color: var(--gilt-hi); font: 700 23px/1.15 Alegreya, serif; }
+.ph-sheet p { margin: -2px 0 12px; color: #b9bfcb; font: 700 15px/1.35 'Alegreya Sans', sans-serif; }
+.phone .ph-line { display: block; width: 100%; min-height: 50px; padding: 0 2px; border: 0; border-top: 1px solid rgba(255, 255, 255, 0.09); border-radius: 0; background: none; color: #f1ede2; font: 700 17px/1.2 'Alegreya Sans', sans-serif; text-align: left; }
+.phone .ph-line:active { background: rgba(255, 255, 255, 0.05); }
+.phone .ph-line.sure { color: #ff9c80; }
+.ph-switches { display: flex; gap: 8px; padding: 9px 0; border-top: 1px solid rgba(255, 255, 255, 0.09); }
+.phone .ph-switch { flex: 1; min-height: 44px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 12px; background: none; color: #a3aab7; font: 700 16px/1 'Alegreya Sans', sans-serif; }
+.phone .ph-switch::after { content: ' off'; }
+.phone .ph-switch[aria-pressed='true'] { border-color: var(--gilt); background: rgba(217, 180, 95, 0.14); color: var(--gilt-hi); }
+.phone .ph-switch[aria-pressed='true']::after { content: ' on'; }
+@keyframes ph-rise { from { transform: translateY(40px); opacity: 0; } }
+@keyframes ph-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .ph-over, .ph-sheet { animation: none; } }
+
+/* ---- a card held to be read ---- */
+.phone .zoom, .phone .zoom.right { left: 50%; right: auto; top: calc(var(--top) + 60px); bottom: auto; width: min(82vw, 350px); transform: translateX(-50%); z-index: 190; }
+.phone .zoom img { width: 100%; height: auto; }
+.phone .zoom.show::before { content: ''; position: fixed; z-index: -1; inset: -100vh -100vw; background: rgba(5, 7, 10, 0.84); }
+.phone .reading > :not(.zoom) { pointer-events: none !important; }
+
+/* sideways there's no room for two boards */
+.ph-turn { display: none; position: fixed; z-index: 999; inset: 0 0 auto; height: var(--screen); place-items: center; background: #0b0e14; color: #f1ede2; font: 700 20px/1.3 Alegreya, serif; }
+@media (orientation: landscape) and (max-height: 600px) { .phone .ph-turn { display: grid; } }
+
+/* the menus: nothing there that's only the desktop's */
+.phone .env-row:not(.skill-row) { display: none; }
+.phone .setup-actions { padding-bottom: calc(var(--bottom) + 10px); }
+.phone .overlay { padding-top: var(--top); }
+
+/* clear of the clock and the camera */
+.phone .menu-chips { top: calc(var(--top) + 10px); }
+
+/* ---- choices, browsers and lists: the width of the screen, above the buttons ---- */
+.phone .modal, .phone .browser, .phone .overlay { z-index: 120; }
+.phone .modal, .phone .browser { box-sizing: border-box; padding: calc(var(--top) + 6px) 8px calc(var(--bottom) + 62px); }
+.phone .modal-panel, .phone .modal:has(.thumb) .modal-panel, .phone .browser-panel.modal-panel { box-sizing: border-box; width: 100%; min-width: 0; max-width: none; max-height: 100%; margin: 0; padding: 16px 14px; border-radius: 18px; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+.phone .modal-title { font-size: 21px; }
+.phone .modal .choice-cards { gap: 10px; }
+.phone .modal .choice-cards .thumb { width: calc(50% - 6px); max-width: 190px; }
+.phone .modal .choice-cards.many .thumb, .phone .browser-cards .thumb { width: calc(33.3% - 8px); }
+.phone .modal-buttons { flex-wrap: wrap; gap: 8px; }
+.phone .modal-buttons button { flex: 1 1 40%; min-width: 0; min-height: 48px; }
+.phone .peek-btn { bottom: calc(var(--bottom) + 8px); min-height: 44px; }
+.phone .modal .source-header { flex-direction: row; width: 100%; box-sizing: border-box; }
+.phone .stops { position: absolute; z-index: 120; left: 8px; right: 8px; top: auto; bottom: calc(var(--bottom) + 8px); width: auto; max-width: none; transform: none; }
+.phone .toasts { z-index: 130; top: calc(var(--top) + 54px); max-width: 92vw; }
+.phone .stack-panel:not(.min) { left: 8px; right: 8px; top: calc(var(--top) + 54px) !important; width: auto; max-width: none; z-index: 110; }
+/* (the desktop keeps a column clear for the card under the pointer) */
+.phone, .phone body, .phone #hud { --zoom-room: 0px; }
+.phone .modal, .phone .modal:has(.thumb), .phone .modal:has(> .peek-btn) { grid-template-columns: minmax(0, 1fr); }
+.phone .modal > .modal-panel, .phone .modal:has(.thumb) > .modal-panel { grid-column: 1; }
+.phone .browser { inset: 0; }
+.phone .stops-note:last-child { display: none; }
+.phone .turn-banner { box-sizing: border-box; width: 100%; padding: 14px 12px; font-size: 32px; line-height: 1.1; text-align: center; }
+/* a choice has its own buttons: the ones under it would only confuse */
+.phone #hud:has(.modal:not(.out):not(.peek)) .ph-acts { visibility: hidden; }
+/* (the stack itself stands there, as large) */
+.phone .cast-reveal { display: none; }
+/* (fixed things are cut short with the page, opened from the Home Screen) */
+.phone .menu-art { position: absolute; inset: 0 0 auto; height: var(--screen); }
+/* a finger held on a card reads it, and mustn't pick its picture up */
+.phone .thumb { touch-action: manipulation; }
+.phone .thumb img { pointer-events: none; -webkit-user-drag: none; }

@@ -34,22 +34,25 @@ export interface InputHandlers {
  * the way Arena does; right-click is passed through (Forge reads it as "undo this declaration").
  */
 export class Input {
-  private readonly ray = new THREE.Raycaster();
-  private readonly ndc = new THREE.Vector2();
+  protected readonly ray = new THREE.Raycaster();
+  protected readonly ndc = new THREE.Vector2();
   private hovered: number | null = null;
   private drag: { id: number; startY: number; startX: number; moved: boolean; grab: THREE.Vector3; depth: number } | null = null;
   /** dragging a line from an attacker to its target, or a blocker to an attacker (Arena style) */
-  private aim: { id: number; kind: 'attack' | 'block'; startX: number; startY: number; moved: boolean; target: AimTarget | null } | null = null;
+  protected aim: { id: number; kind: 'attack' | 'block'; startX: number; startY: number; moved: boolean; target: AimTarget | null } | null = null;
   /** a selection box being drawn on empty table; pid is whose side the press landed on (for a plain click) */
   private box: { startX: number; startY: number; x: number; y: number; moved: boolean; pid: number | null; el: HTMLDivElement | null } | null = null;
 
   constructor(
-    private readonly stage: Stage,
-    private readonly table: Table,
-    private readonly handlers: InputHandlers,
+    protected readonly stage: Stage,
+    protected readonly table: Table,
+    protected readonly handlers: InputHandlers,
   ) {
     this.ray.layers.enableAll(); // hand cards live on the overlay layer
-    const canvas = stage.renderer.domElement;
+    this.listen(stage.renderer.domElement);
+  }
+
+  protected listen(canvas: HTMLCanvasElement): void {
     canvas.addEventListener('pointermove', (e) => this.onMove(e));
     canvas.addEventListener('pointerdown', (e) => this.onDown(e));
     window.addEventListener('pointerup', (e) => this.onUp(e));
@@ -57,7 +60,7 @@ export class Input {
     canvas.addEventListener('pointerleave', () => this.setHover(null));
   }
 
-  private pick(e: PointerEvent): number | null {
+  protected pick(e: PointerEvent): number | null {
     this.ndc.set((e.clientX / window.innerWidth) * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
     this.ray.setFromCamera(this.ndc, this.stage.camera);
     // 1. the popped-up hand card itself (it's wider than its slot)
@@ -210,7 +213,7 @@ export class Input {
   }
 
   /** The legal target under the pointer for an aim drag: a player's plate, a card, or their side of the table. */
-  private aimTargetAt(e: PointerEvent, a: { id: number; kind: 'attack' | 'block' }): AimTarget | null {
+  protected aimTargetAt(e: PointerEvent, a: { id: number; kind: 'attack' | 'block' }): AimTarget | null {
     const plateEl = document.elementsFromPoint(e.clientX, e.clientY).find((el) => (el as HTMLElement).dataset?.pid != null) as HTMLElement | undefined;
     const plate = plateEl ? Number(plateEl.dataset.pid) : null;
     const card = plate == null ? this.pick(e) : null;
@@ -226,7 +229,7 @@ export class Input {
   }
 
   /** The point under the cursor at a given distance in front of the camera, in camera space. */
-  private pointOnPlane(clientX: number, clientY: number, depth: number): THREE.Vector3 {
+  protected pointOnPlane(clientX: number, clientY: number, depth: number): THREE.Vector3 {
     const cam = this.stage.camera;
     const ndcX = (clientX / window.innerWidth) * 2 - 1;
     const ndcY = -(clientY / window.innerHeight) * 2 + 1;

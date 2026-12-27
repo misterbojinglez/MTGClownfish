@@ -8,6 +8,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { createPalmPass, PALM_DURATION, PALM_IMPACT } from './counterPalm';
 import { onSettings, settings } from '../settings';
 import { uiZoom } from '../uiScale';
+import { LEAN, measurePhone, phone, phoneDistance, unit } from './phone';
 import { blenderFloor, DIMIR_GROUND, envInfo, floorFragment, RITUAL_FLOOR, type EnvId } from './environments';
 import { ShoalsLife } from './shoalsLife';
 import { Platforms } from './platforms';
@@ -438,6 +439,8 @@ export class Stage {
    * ritual arena, the Blender arenas' sets and sunlight; the shoals' water moves in the floor itself).
    */
   setEnvironment(id: EnvId): void {
+    // a phone's boards are the Classic board's
+    if (phone.on) id = 'classic';
     if (id === this.env) return;
     this.env = id;
     const info = envInfo(id);
@@ -784,7 +787,7 @@ export class Stage {
       maxZ = Math.max(maxZ, m.w + 6);
     }
     const sc = this.keyLight.shadow.camera;
-    const half = Math.max(-minX, maxX, -minZ, maxZ);
+    const half = phone.on ? 20 : Math.max(-minX, maxX, -minZ, maxZ);
     sc.left = -half;
     sc.right = half;
     sc.top = half;
@@ -836,6 +839,7 @@ export class Stage {
     // the interface size zooms the page, which changes the pixels behind each CSS pixel: keep the canvas sharp
     const ratio = canvasRatio();
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
+    if (phone.on) measurePhone();
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
@@ -848,12 +852,14 @@ export class Stage {
     this.hitPass.uniforms.uAspect.value = aspect;
     this.palmPass.uniforms.uAspect.value = aspect;
     // Arena frames for 16:9; on narrower windows widen the vertical FOV so the table's width still fits.
-    if (aspect < DESIGN_ASPECT) {
+    if (aspect < DESIGN_ASPECT && !phone.on) {
       const halfH = Math.tan(THREE.MathUtils.degToRad(CAMERA_FOV / 2)) * (DESIGN_ASPECT / aspect);
       this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(halfH));
     } else {
       this.camera.fov = CAMERA_FOV;
     }
+    // (a phone's shifted lens: the camera stands below the middle of the screen, which it still shows in the middle)
+    if (phone.on) this.camera.setViewOffset(w, h, 0, -LEAN * phoneDistance() * unit(), w, h);
     this.camera.updateProjectionMatrix();
   }
 
@@ -935,6 +941,11 @@ export class Stage {
       this.view.pitch = a.pitch - 0.06 + Math.sin(k * 0.037) * 0.03;
     }
     cameraPosition(this.view, this.basePos);
+    if (phone.on) {
+      const d = phoneDistance() * (this.view.dist / 60);
+      this.view.dist = 60;
+      this.basePos.set(0, d, LEAN * d);
+    }
     // fog starts beyond whatever the camera is framing, however far back it has pulled
     const fog = this.scene.fog as THREE.Fog;
     fog.near = this.view.dist + 20;
@@ -947,7 +958,8 @@ export class Stage {
     } else {
       this.shake = 0;
     }
-    this.camera.lookAt(this.view.target);
+    if (phone.on) this.camera.rotation.set(-Math.PI / 2, 0, 0);
+    else this.camera.lookAt(this.view.target);
     // what's drawn from this frame's camera before the scene is: the hideout's mist, and its water's mirror
     for (const fn of this.beforeDraw) fn();
     this.composer.render(dt);

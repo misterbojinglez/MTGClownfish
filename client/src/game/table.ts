@@ -3,7 +3,8 @@ import gsap from 'gsap';
 import type { CardState, GameEvent, GameState, Prompt, Ref, Selection, StackItem, UpdateMsg, ZoneName } from '../protocol';
 import { CARD_H, CARD_W, CardObject, warmDissolves, type Highlight } from '../scene/cardMesh';
 import { AbilityCard, abilityItemOf } from '../scene/abilityCard';
-import { attachmentHasBadge, avatarAnchor, computeLayout, isAbilityItem, STACK_FAN, stackFanLayout, stackScale, type StackFrame, DUEL_CIRCLE, libraryAnchor, libraryHeight, libraryScale, matCentres, matIdentities, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, seating, tableMats, type Placement, stackKey } from '../scene/layout';
+import { areas, held, phone } from '../scene/phone';
+import { attachmentHasBadge, avatarAnchor, computeLayout, isAbilityItem, phoneStackW, STACK_FAN, stackFanLayout, stackScale, type StackFrame, DUEL_CIRCLE, libraryAnchor, libraryHeight, libraryScale, matCentres, matIdentities, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, seating, tableMats, type Placement, stackKey } from '../scene/layout';
 import { Arrows, colorFor, floatText, Fx, type LinkMark } from '../scene/fx';
 import { CommandAura } from '../scene/commandAura';
 import { tickStatus, type StatusContext } from '../scene/cardStatus';
@@ -253,7 +254,7 @@ export class Table {
   /** The Classic board's panels, as the table now stands. */
   private syncBoard(state: GameState): void {
     this.onGrid = seating.grid;
-    CardObject.soar = seating.grid ? 0.35 : 1;
+    CardObject.soar = phone.on ? 0.14 : seating.grid ? 0.35 : 1;
     this.stage.board.turn = state.activePlayer;
     this.stage.board.sync(state, this.localId);
   }
@@ -372,7 +373,7 @@ export class Table {
       obj?.setBadgeTop(c?.zone === 'Battlefield' && host?.zone === 'Battlefield' && attachmentHasBadge(c));
       if (obj) obj.floatWith = c?.zone === 'Battlefield' && host?.zone === 'Battlefield' && host.flying ? (this.cards.get(host.id) ?? null) : null;
     }
-    this.stackDocked = this.stackListOpen || this.fanCoversPick(state);
+    this.stackDocked = this.stackListOpen || phone.hand || this.fanCoversPick(state);
     this.layout = computeLayout(state, this.localId, this.layoutOpts());
     this.syncBoard(state);
     this.syncAbilityCards(state, prev);
@@ -695,6 +696,13 @@ export class Table {
     this.onReseated?.();
   }
 
+  /** A phone's upper board slides to another opponent, or the boards are resized: everything goes along with it, this frame. */
+  followSlide(): void {
+    if (!this.state) return;
+    this.followSeats(this.state);
+    this.stage.wake(0.3);
+  }
+
   /** Mid-reseat: every card on the table, and every library, where its seat has got to this frame. */
   private followSeats(state: GameState): void {
     const now = this.state ?? state;
@@ -703,6 +711,12 @@ export class Table {
       const p = this.layout.get(id);
       if (!p || p.space !== 'table' || obj.root.parent !== this.stage.scene) continue;
       if (this.flying.has(id) || this.buried.has(id)) continue;
+      if (phone.on) {
+        gsap.killTweensOf(obj.root.position);
+        gsap.killTweensOf(obj.root.scale);
+        obj.setTile(p.tile ?? null);
+        obj.setLabel(p.label ?? null);
+      }
       obj.root.position.copy(p.pos);
       obj.root.quaternion.setFromEuler(p.rot);
       obj.root.scale.setScalar(p.scale);
@@ -791,6 +805,12 @@ export class Table {
    * board it stands in the middle of the screen.
    */
   private stackFrame(): StackFrame {
+    if (phone.on) {
+      // in the middle of the screen, over the bar between the boards; while that asks something, standing on it at the left
+      const a = areas(), w = phoneStackW(), more = Math.min((this.state?.stack.length ?? 1) - 1, 4), asks = w < 150;
+      const { x, y, scale } = held(asks ? 14 + w / 2 + more * 19 : phone.w / 2 + more * 14, asks ? a.strip - 6 - w * 0.7 : a.strip + phone.bar / 2, w, -STACK_FAN.anchor.z);
+      return { right: x + (CARD_W * scale) / 2, top: y + (CARD_H * scale) / 2 };
+    }
     if (seating.grid) return { right: (CARD_W * stackScale()) / 2, top: (CARD_H * stackScale()) / 2 };
     const cam = this.stage.camera;
     const halfH = Math.tan(THREE.MathUtils.degToRad(cam.fov / 2)) * -STACK_FAN.anchor.z;
@@ -820,6 +840,13 @@ export class Table {
     const still = Math.abs(top - this.stackWantedTop) < 0.005;
     this.stackWantedTop = top;
     if (still && !(Math.abs(top - this.stackPlacedTop) < 0.02)) this.replaceStack();
+  }
+
+  /** A phone's hand opened over the table, or closed: the stack goes out of its way. */
+  handOpened(): void {
+    this.stackDocked = this.stackListOpen || phone.hand || (this.state ? this.fanCoversPick(this.state) : false);
+    this.relayout(0.3);
+    this.refreshArrows();
   }
 
   /** The whole Stack list opened or closed in the panel: the fan moves aside for it, or comes back. */
@@ -957,12 +984,14 @@ export class Table {
   private updateHandZones(): void {
     const me = this.state?.players.find((p) => p.id === this.localId);
     const hand = new Set(me?.zones.Hand ?? []);
+    if (phone.on) for (const id of me?.exilePlayable ?? []) if (this.state?.cards[id]?.zone === 'Exile') hand.add(id);
     for (const [id, zone] of this.handZones) {
       if (!hand.has(id)) {
         zone.removeFromParent();
         this.handZones.delete(id);
       }
     }
+    for (const [id, obj] of this.cards) obj.inHand = phone.on && hand.has(id);
     if (!this.state || hand.size === 0) return;
     const rest = computeLayout(this.state, this.localId, { ...this.layoutOpts(), hoveredHand: null });
     for (const id of hand) {
@@ -1068,6 +1097,8 @@ export class Table {
     if (obj.disposed) return;
     if (this.buried.has(obj.id)) return;
     obj.setSpace(p.space === 'table');
+    obj.setTile(p.tile ?? null);
+    obj.setLabel(p.label ?? null);
     const parent = this.parentFor(p.space);
     if (obj.root.parent !== parent) parent.attach(obj.root);
     const root = obj.root;
@@ -1150,6 +1181,8 @@ export class Table {
           // disposed before it lands): it stays gone, not re-attached half-drawn where it was headed
           if (obj.disposed) return resolve();
           obj.setSpace(p.space === 'table');
+          obj.setTile(p.tile ?? null);
+          obj.setLabel(p.label ?? null);
           this.parentFor(p.space).attach(root);
           root.position.copy(p.pos);
           root.quaternion.setFromEuler(p.rot);
@@ -2498,7 +2531,7 @@ export class Table {
       } else mats[2] = tops.printed;
       const scale = libraryScale(state, this.localId, p.id);
       const height = libraryHeight(p.zones.LibraryCount);
-      mesh.visible = p.zones.LibraryCount > 0 && !this.sunk.has(p.id);
+      mesh.visible = !phone.on && p.zones.LibraryCount > 0 && !this.sunk.has(p.id);
       mesh.scale.set(scale, height, scale);
       mesh.position.set(anchor.x, height / 2, anchor.z);
       mesh.rotation.y = seatRotation(state, this.localId, p.id)?.rotY ?? 0;
@@ -2573,6 +2606,7 @@ export class Table {
     const must = new Set(this.isDeclaringAttack() ? this.prompt.mustAttack?.map((m) => m.card) : []);
     for (const [id, obj] of this.cards) {
       const c = obj.state;
+      obj.inHand = this.handZones.has(id);
       obj.setMustAttack(must.has(id) && !c.attacking);
       obj.setDim(band.has(id) && !actionable.has(id) && !selectable.has(id) && !chosen.has(id));
       let h: Highlight = 'none';
@@ -2604,6 +2638,8 @@ export class Table {
    * commanders: other things in your command zone (speed's "Start Your Engines!", emblems) sit beside them plain.
    */
   private syncCommandAura(): void {
+    // (on a phone they lie among your piles, too small for it)
+    if (phone.on) return;
     const me = this.state?.players.find((p) => p.id === this.localId);
     const out: { id: number; root: THREE.Object3D; colors: string }[] = [];
     for (const id of me?.zones.Command ?? []) {
@@ -2724,6 +2760,17 @@ export class Table {
   isLocalHand(id: number): boolean {
     const me = this.state?.players.find((p) => p.id === this.localId);
     return !!me?.zones.Hand.includes(id);
+  }
+
+  /** Whether what's asked can be answered with this card, or with its place on the stack. */
+  canPick(id: number): boolean {
+    const item = this.stackItemFor(id);
+    return this.selection.cards.includes(id) || this.selection.targets.some((t) => t?.card === id || (item != null && t?.stack === item));
+  }
+
+  /** Whether a card is among those along the bottom of a phone: your hand, and what you may play from exile. */
+  inPhoneHand(id: number): boolean {
+    return this.handZones.has(id);
   }
 
   stackItemFor(cardId: number): number | null {
