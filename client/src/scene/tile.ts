@@ -4,6 +4,7 @@
  */
 import { symbolImages } from '../rebuilt/scryfall.js';
 import { CANVAS_FONT, roundRect } from './textures';
+import { fontAt, titleFont } from './titleFont';
 
 /** a tile's height in card units, for a card's width */
 export const TILE_H = 2.5 / 0.86;
@@ -38,11 +39,11 @@ function nameLines(g: CanvasRenderingContext2D, name: string, w: number, max: nu
 }
 
 /** nameLines as large as `px`, or smaller (to 10) when a word of it wouldn't fit; the font is left set. */
-export function fitName(g: CanvasRenderingContext2D, name: string, w: number, max: number, px: number): { lines: string[]; line: number } {
+export function fitName(g: CanvasRenderingContext2D, name: string, w: number, max: number, px: number, font = (at: number) => `800 ${at}px ${FONT}`, least = 10): { lines: string[]; line: number } {
   for (;; px -= 0.5) {
-    g.font = `800 ${px}px ${FONT}`;
+    g.font = font(px);
     const lines = nameLines(g, name, w, max);
-    if (px <= 10 || lines.every((t) => g.measureText(t).width <= w + 1)) return { lines, line: px + 0.5 };
+    if (px <= least || lines.every((t) => g.measureText(t).width <= w + 1)) return { lines, line: px + 0.5 };
   }
 }
 
@@ -56,7 +57,10 @@ export interface TileSize {
   far?: boolean;
 }
 /** strip, cost: in your hand, how much of the tile shows from its left edge (points), and what the card costs */
-export interface TileText { w: number; n: number; name: string; colors: string; tapped: boolean; sick: boolean; strip?: number; cost?: string }
+export interface TileText { w: number; n: number; name: string; colors: string; tapped: boolean; sick: boolean; strip?: number; cost?: string;
+  /** a creature on a board: its name along its foot, as it was when it was held up (livingCard.ts), its P/T over it at the top */
+  foot?: boolean;
+}
 
 /** a mana symbol at its largest, and the space between two (points) */
 const PIP = 17, PIP_GAP = 1;
@@ -116,7 +120,34 @@ export function drawTile(canvas: HTMLCanvasElement, t: TileText): boolean {
     g.fillStyle = `rgba(5, 7, 11, ${t.tapped ? 0.5 : 0.22})`;
     g.fillRect(0, 0, w, h);
   }
-  if (t.name) {
+  if (t.name && t.foot) {
+    const f = titleFont(t.colors);
+    const { lines, line } = fitName(g, shortName(t.name).replace(/^(The|A) /, ''), w - 8, 2, w >= 78 ? 15 : 12.5, (px) => fontAt(f, px * f.size), 7.5);
+    const top = h - 4 - lines.length * line, fade = h - top + 10;
+    const band = g.createLinearGradient(0, h, 0, h - fade);
+    band.addColorStop(0, 'rgba(6, 8, 12, 0.8)');
+    band.addColorStop(0.6, 'rgba(6, 8, 12, 0.45)');
+    band.addColorStop(1, 'rgba(6, 8, 12, 0)');
+    g.fillStyle = band;
+    g.fillRect(0, h - fade, w, fade);
+    Object.assign(g, { textAlign: 'center', textBaseline: 'middle', lineJoin: 'round', lineWidth: 3.4, strokeStyle: 'rgba(8, 9, 13, 0.94)' });
+    lines.forEach((s, i) => {
+      const y = top + (i + 0.5) * line, fill = g.createLinearGradient(0, y - line * 0.4, 0, y + line * 0.4);
+      fill.addColorStop(0, '#ffffff');
+      fill.addColorStop(1, '#f0d9a2');
+      g.strokeText(s, w / 2, y);
+      g.fillStyle = fill;
+      g.fillText(s, w / 2, y);
+      if (f.bold) {
+        g.save();
+        g.lineWidth = f.bold;
+        g.strokeStyle = fill;
+        g.strokeText(s, w / 2, y);
+        g.restore();
+      }
+    });
+    g.textAlign = 'left';
+  } else if (t.name) {
     // two lines of it (smaller when a word wouldn't fit), or three in the narrow part that shows in a full hand
     const room = Math.min(w, t.strip ?? w) - 8;
     const name = shortName(t.name).replace(/^(The|A) /, ''), max = room < 52 ? 3 : 2;
@@ -147,13 +178,14 @@ export function drawTile(canvas: HTMLCanvasElement, t: TileText): boolean {
     g.textBaseline = 'middle';
     const pw = g.measureText(text).width + 10;
     g.fillStyle = '#0b0e14';
-    roundRect(g, 2, h - 20, pw, 18, 7);
+    const y = t.foot ? 2 : h - 20;
+    roundRect(g, 2, y, pw, 18, 7);
     g.fill();
     g.lineWidth = 1;
     g.strokeStyle = '#7a8498';
     g.stroke();
     g.fillStyle = '#fff';
-    g.fillText(text, 7, h - 10.5);
+    g.fillText(text, 7, y + 9.5);
   }
   return resized;
 }

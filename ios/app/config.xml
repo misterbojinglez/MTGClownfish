@@ -20,5 +20,5 @@
   <exportedSymbols><symbol>clownfish_entry</symbol><symbol>Java_tabletop_ios_App_*</symbol></exportedSymbols>
   <iosInfoPList>@ROOT@/ios/app/Info.plist</iosInfoPList>
   <resources><resource><directory>@BUILD@/stage</directory><skipPngCrush>true</skipPngCrush></resource></resources>
-  <frameworks><framework>UIKit</framework><framework>WebKit</framework><framework>Foundation</framework><framework>CoreGraphics</framework><framework>QuartzCore</framework></frameworks>
+  <frameworks><framework>UIKit</framework><framework>WebKit</framework><framework>Foundation</framework><framework>CoreGraphics</framework><framework>QuartzCore</framework><framework>Vision</framework><framework>CoreVideo</framework></frameworks>
 </config>

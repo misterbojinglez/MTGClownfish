@@ -116,7 +116,9 @@ async function holdStack(msg: UpdateMsg): Promise<void> {
   const least = !phone.on || loopRunning ? 0 : table.state.stack.length > 3 ? 0.45 : 0.9;
   const hold = Math.max(Number(settings.stackHold) || 0, least);
   if (!(hold > 0)) return;
-  const still = new Set(msg.state.stack.map((x) => x.id));
+  // (a permanent leaves for the battlefield a moment before its spell is off the stack)
+  const landing = (x: (typeof msg.state.stack)[number]) => phone.on && !x.ability && !x.trigger && x.source != null && msg.state.cards[x.source]?.zone === 'Battlefield';
+  const still = new Set(msg.state.stack.filter((x) => !landing(x)).map((x) => x.id));
   const now = performance.now();
   let wait = 0;
   for (const item of table.state.stack) {

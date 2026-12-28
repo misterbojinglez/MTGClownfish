@@ -54,6 +54,8 @@ export interface Settings {
   autoDecisionScope: AutoDecisionScope;
   /** on a phone: the names on opponents' lands, artifacts and enchantments; off, they're read by holding the card */
   enemyNames: OnOff;
+  /** on a phone: whether a creature is held up as it arrives (scene/livingCard.ts), and for how long */
+  cardPlay: 'full' | 'quick' | 'off';
   uiSize: UiSize;
   cardStyle: CardStyle;
   cardFinish: CardFinish;
@@ -65,7 +67,7 @@ export interface Settings {
 
 export type AutoDecisionScope = 'game' | 'session' | 'always';
 
-export const DEFAULT_SETTINGS: Settings = { environment: 'orzhov', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on', enemyNames: 'off', autoDecisions: 'on', autoDecisionScope: 'session', uiSize: '100', cardStyle: 'print', cardFinish: 'rainbow', cardFrame: 'bordered', cardFinishOn: 'card', cardAi: 'off' };
+export const DEFAULT_SETTINGS: Settings = { environment: 'orzhov', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on', enemyNames: 'off', cardPlay: 'full', autoDecisions: 'on', autoDecisionScope: 'session', uiSize: '100', cardStyle: 'print', cardFinish: 'rainbow', cardFrame: 'bordered', cardFinishOn: 'card', cardAi: 'off' };
 
 const STORE_KEY = 'mtgclownfish.settings';
 const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
@@ -85,6 +87,7 @@ const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
   autoDecisionScope: ['game', 'session', 'always'],
   attackCount: ['off', 'on'],
   enemyNames: ['off', 'on'],
+  cardPlay: ['full', 'quick', 'off'],
   uiSize: UI_SIZES,
   cardStyle: ['print', '3d'],
   cardFinish: ['none', 'rainbow', 'gold', 'ghost', 'aurora', 'diamond', 'molten'],

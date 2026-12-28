@@ -825,7 +825,10 @@ export function computeLayout(
   const fan = stackFanLayout(state.stack, opts.stackDocked, opts.stackFrame);
   for (const item of state.stack) {
     const p = fan.get(item.id);
-    if (p && !isAbilityItem(item)) out.set(item.source!, p);
+    if (!p || isAbilityItem(item)) continue;
+    // (a permanent is on the battlefield a moment before its spell is off the stack: it goes straight to its place there)
+    if (phone.on && state.cards[item.source!]?.zone === 'Battlefield') continue;
+    out.set(item.source!, p);
   }
 
   // ---- exiled cards with hit counters, gathered in the middle of the table (they face you, to be read) ----

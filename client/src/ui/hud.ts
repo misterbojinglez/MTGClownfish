@@ -922,6 +922,7 @@ export class Hud {
     row('autoReplacements', 'Order replacements for me', 'When several effects would change the same event, the game picks the order.', onOff);
     row('autoDamage', 'Assign damage for me', 'Combat damage goes lethal to each blocker in turn, and the rest tramples over.', onOff);
     row('confirmCosts', 'Confirm activation costs', 'Ask before paying life or sacrificing a card for an ability you activate, such as a fetchland. Costs an opponent’s card asks of you always ask.', onOff);
+    if (phone.on) row('cardPlay', 'Creatures arriving', 'A creature is held up large for a moment before it lands. Full gives commanders and big creatures longer.', [['full', 'Full'], ['quick', 'Quick'], ['off', 'Off']]);
     if (phone.on) row('enemyNames', 'Opponents’ card names', 'Creatures always show theirs. Lands, artifacts and enchantments show just their art until you hold one to read it.', [['off', 'Creatures'], ['on', 'All cards']]);
     row('attackCount', 'Attack count for stacks', 'Clicking a stack of creatures while declaring attackers asks how many of them attack.', onOff);
     rows.append(h('div', 'settings-group', 'Remembered answers'));

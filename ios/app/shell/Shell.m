@@ -6,6 +6,7 @@
  * handed to the page.
  */
 #import <UIKit/UIKit.h>
+#import <Vision/Vision.h>
 #import <WebKit/WebKit.h>
 #import <jni.h>
 #import <os/proc.h>
@@ -74,6 +75,60 @@ JNIEXPORT void JNICALL Java_tabletop_ios_App_send(JNIEnv *env, jclass c, jbyteAr
 }
 
 // ---- the page ----
+
+/*
+ * Where in a picture its subject is: a grey picture of the same size (PNG), white on whoever or whatever stands in front.
+ * Nothing on iOS 16, or when it finds none.
+ */
+static NSData *subjectOf(NSData *picture) {
+  if (@available(iOS 17.0, *)) {
+    VNGenerateForegroundInstanceMaskRequest *ask = [VNGenerateForegroundInstanceMaskRequest new];
+    VNImageRequestHandler *in = [[VNImageRequestHandler alloc] initWithData:picture options:@{}];
+    if (![in performRequests:@[ ask ] error:nil] || !ask.results.count) return nil;
+    VNInstanceMaskObservation *found = ask.results.firstObject;
+    CVPixelBufferRef mask = [found generateScaledMaskForImageForInstances:found.allInstances fromRequestHandler:in error:nil];
+    if (!mask) return nil;
+    CVPixelBufferLockBaseAddress(mask, kCVPixelBufferLock_ReadOnly);
+    size_t w = CVPixelBufferGetWidth(mask), h = CVPixelBufferGetHeight(mask), row = CVPixelBufferGetBytesPerRow(mask);
+    const char *from = CVPixelBufferGetBaseAddress(mask);
+    NSMutableData *grey = [NSMutableData dataWithLength:w * h];
+    unsigned char *to = grey.mutableBytes;
+    BOOL known = CVPixelBufferGetPixelFormatType(mask) == kCVPixelFormatType_OneComponent32Float;
+    if (known) for (size_t y = 0; y < h; y++) {
+      const float *line = (const float *)(from + y * row);
+      for (size_t x = 0; x < w; x++) to[y * w + x] = (unsigned char)(fminf(1, fmaxf(0, line[x])) * 255);
+    }
+    CVPixelBufferUnlockBaseAddress(mask, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferRelease(mask);
+    if (!known) return nil;
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
+    CGContextRef c = CGBitmapContextCreate(to, w, h, 8, w, space, (CGBitmapInfo)kCGImageAlphaNone);
+    CGImageRef image = CGBitmapContextCreateImage(c);
+    NSData *png = UIImagePNGRepresentation([UIImage imageWithCGImage:image]);
+    CGImageRelease(image);
+    CGContextRelease(c);
+    CGColorSpaceRelease(space);
+    return png;
+  }
+  return nil;
+}
+
+/* The page asks for a picture's subject (both ways in base64). */
+@interface Cutter : NSObject <WKScriptMessageHandlerWithReply>
+@end
+@implementation Cutter
+- (void)userContentController:(WKUserContentController *)c didReceiveScriptMessage:(WKScriptMessage *)m replyHandler:(void (^)(id, NSString *))reply {
+  static dispatch_queue_t line;
+  if (!line) line = dispatch_queue_create("cutter", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_USER_INITIATED, 0));
+  NSData *picture = [m.body isKindOfClass:NSString.class] ? [[NSData alloc] initWithBase64EncodedString:m.body options:0] : nil;
+  dispatch_async(line, ^{
+    @autoreleasepool {
+      NSString *cut = picture ? [subjectOf(picture) base64EncodedStringWithOptions:0] : nil;
+      dispatch_async(dispatch_get_main_queue(), ^{ reply(cut ?: NSNull.null, nil); });
+    }
+  });
+}
+@end
 
 @interface Page : NSObject <WKURLSchemeHandler, WKScriptMessageHandler, WKNavigationDelegate>
 @end
@@ -154,6 +209,7 @@ JNIEXPORT void JNICALL Java_tabletop_ios_App_send(JNIEnv *env, jclass c, jbyteAr
     WKWebViewConfiguration *c = [WKWebViewConfiguration new];
     [c setURLSchemeHandler:page forURLScheme:@"clownfish"];
     [c.userContentController addScriptMessageHandler:page name:@"engine"];
+    [c.userContentController addScriptMessageHandlerWithReply:[Cutter new] contentWorld:WKContentWorld.pageWorld name:@"cutout"];
     c.allowsInlineMediaPlayback = YES;
     c.mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeNone;
     web = [[WKWebView alloc] initWithFrame:screen.view.bounds configuration:c];

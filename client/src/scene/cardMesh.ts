@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OVERLAY_LAYER } from './stage';
+import { titlesReady } from './titleFont';
 import type { CardState } from '../protocol';
 import { CANVAS_FONT, cardBackTexture, cardFaceTexture, roundRect } from './textures';
 import { CardStatus, type StatusContext } from './cardStatus';
@@ -802,8 +803,17 @@ export class CardObject {
     this.briefFace.face.show(cardBrief(s), this.briefW!);
   }
 
+  /** whether its P/T was last placed for a name along the foot */
+  private footed = false;
+  /** A creature's tile on a board has its name along its foot (not when it's tucked behind what it's attached to). */
+  private get foot(): boolean {
+    const s = this.state;
+    return !!this.tile && s.zone === 'Battlefield' && (!!s.creature || !!s.faceDownPT) && !this.badgeTop;
+  }
+
   private drawTile(): void {
     const t = this.tile, s = this.state;
+    if (t && this.footed !== this.foot) this.setBadgeTop(this.badgeTop, true);
     if (!t) {
       if (this.tileFace) this.tileFace.visible = false;
       return;
@@ -823,12 +833,12 @@ export class CardObject {
     const named = shown && (!t.far || settings.enemyNames === 'on' || !!s.creature || !/Land|Artifact|Enchantment/.test(s.typeLine ?? ''));
     // (in your hand)
     const cost = t.strip != null && shown ? s.manaCost ?? '' : '', held = t.strip != null;
-    const key = `${Math.round(t.w)}|${t.n}|${named ? s.name : ''}|${s.colors}|${s.tapped}|${s.sick && s.creature}|${held ? Math.round(t.strip!) : ''}|${cost}`;
+    const key = `${Math.round(t.w)}|${t.n}|${named ? s.name : ''}|${s.colors}|${s.tapped}|${s.sick && s.creature}|${held ? Math.round(t.strip!) : ''}|${cost}|${this.foot}|${titlesReady()}`;
     if (key === this.tileKey) return;
     this.tileKey = key;
     const map = (this.tileFace.material as THREE.MeshBasicMaterial).map as THREE.CanvasTexture;
     const draw = () => {
-      if (drawTile(map.image as HTMLCanvasElement, { w: t.w, n: t.n, name: named ? s.name ?? '' : '', colors: s.colors ?? '', tapped: !held && s.tapped, sick: !held && !!s.sick && !!s.creature, strip: t.strip, cost })) map.dispose();
+      if (drawTile(map.image as HTMLCanvasElement, { w: t.w, n: t.n, name: named ? s.name ?? '' : '', colors: s.colors ?? '', tapped: !held && s.tapped, sick: !held && !!s.sick && !!s.creature, strip: t.strip, cost, foot: this.foot })) map.dispose();
       map.needsUpdate = true;
     };
     draw();
@@ -852,7 +862,8 @@ export class CardObject {
     this.badgeTop = on;
     if (this.tile) {
       // (its P/T to the corner of the tile, whichever way it's shown)
-      this.badge.position.set(CARD_W * (0.5 - 0.46 * TILE_BADGE) + 0.07, -TILE_H / 2 + BADGE_H * TILE_BADGE * 0.42, 0.015);
+      this.footed = this.foot;
+      this.badge.position.set(CARD_W * (0.5 - 0.46 * TILE_BADGE) + 0.07, (this.footed ? 1 : -1) * (TILE_H / 2 - BADGE_H * TILE_BADGE * 0.42), 0.015);
       return;
     }
     this.badge.position.set(0, 0, 0.05);

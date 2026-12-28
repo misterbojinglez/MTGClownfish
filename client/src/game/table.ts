@@ -15,6 +15,9 @@ import { GhostSkulls } from '../scene/ghostSkull';
 import { Frame, Magic, type Hue } from '../scene/magic';
 import { ManaFlow, type ManaTarget } from '../scene/manaFlow';
 import { Spotlight, spotPlace } from '../scene/spotlight';
+import { LivingCard } from '../scene/livingCard';
+import { loadTitleFonts } from '../scene/titleFont';
+import { layersOf, prepareLayers } from '../scene/cutout';
 import { TILE_H } from '../scene/tile';
 import { Cultists } from '../scene/cultists';
 import { BEATEN, COMES, Demons, type Offering } from '../scene/demon';
@@ -257,7 +260,7 @@ export class Table {
    * shader as it's needed stops the game for a good fraction of a second.
    */
   rehearse(): Promise<void> {
-    return (this.rehearsed ??= loadFxModels().then(() => {
+    return (this.rehearsed ??= Promise.all([loadFxModels(), phone.on ? loadTitleFonts() : null]).then(() => {
       const far = new THREE.Vector3(0, 0, 900), to = new THREE.Vector3(3, 0, 900);
       const away = (list: (THREE.Object3D | null)[]) => {
         for (const o of list) o?.position.copy(far);
@@ -265,7 +268,9 @@ export class Table {
       };
       let inset: (() => void) | undefined;
       const ability = new AbilityCard({ id: 0, text: '', source: null, controller: null, ability: true, trigger: false, targets: [] }, undefined);
+      const living = phone.on ? new LivingCard() : null;
       return this.stage.rehearse([
+        ...(living ? [() => living.rehearse()] : []),
         () => this.spotlight.rehearse(true),
         () => {
           this.spotlight.rehearse(false);
@@ -315,6 +320,8 @@ export class Table {
     for (const a of this.abilityCards.values()) a.dispose();
     this.abilityCards.clear();
     this.stackDocked = false;
+    this.livingEnd?.();
+    this.livingEnd = null;
     this.spotlit.clear();
     this.demons.clear();
     this.cultists.clear();
@@ -357,6 +364,7 @@ export class Table {
     if (prev) this.stateSounds(prev, msg.state.cards);
     const state: GameState = { ...msg.state, cards };
     this.state = state;
+    this.prepareLiving(state);
     for (const [pid, shown] of this.lifeShown) {
       const life = state.players.find((p) => p.id === pid)?.life;
       if (life !== shown.base) this.lifeShown.delete(pid);
@@ -578,7 +586,7 @@ export class Table {
       // on the stack without being seen to leave anywhere in sight (a copy of a spell, one cast from a library's
       // hidden top): it appears in its place in the stack's fan
       else if (obj.state.zone === 'Stack' && !before && !this.flying.has(id)) this.intoStackFan(obj, target);
-      else if (zoneChanged) tasks.push(this.fly(obj, before.zone, obj.state.zone, target));
+      else if (zoneChanged) tasks.push(this.present(obj, before.zone, target));
       else if (fromLibrary.has(id)) tasks.push(this.fly(obj, 'Library' as ZoneName, obj.state.zone, target));
       else if (!this.flying.has(id)) {
         // (a neighbour of a card playing out its exit waits for it to be gone, then closes up)
@@ -1274,16 +1282,7 @@ export class Table {
           root.position.copy(p.pos);
           root.quaternion.setFromEuler(p.rot);
           root.scale.setScalar(p.scale);
-          if (to === 'Battlefield') {
-            const s = obj.state;
-            if (s.land) sfx.land(this.panOf(end), s.typeLine);
-            else sfx.etb(s.colors, s.power ?? 0, this.panOf(end));
-            this.fx.etb(end, colorFor(s.colors), p.scale * (s.creature ? 1 : 0.7));
-            // anything cast arrives in its colours; bigger creatures make a bigger entrance
-            if (!s.land && from === 'Stack') this.magic.burst(end, s.colors, s.creature ? 0.8 + Math.min(0.8, (s.power ?? 0) / 6) : 0.65);
-            if (s.commander && from === 'Stack') this.commanderLands(end, s.colors, p.scale);
-            else if (s.creature && (s.power ?? 0) >= 5) this.stage.addShake(0.35);
-          }
+          if (to === 'Battlefield') this.arrive(obj, end, p.scale, from);
           else if (to === 'Graveyard' || to === 'Exile' || to === 'Command') sfx.place(this.panOf(end));
           if (reveal) obj.body.position.set(0, 0, 0);
           resolve();
@@ -1296,6 +1295,158 @@ export class Table {
     });
     this.landings.set(obj.id, landed);
     return landed;
+  }
+
+  /** What a permanent's landing sounds and looks like on the table. */
+  private arrive(obj: CardObject, at: THREE.Vector3, scale: number, from: ZoneName | null): void {
+    const s = obj.state;
+    if (s.land) sfx.land(this.panOf(at), s.typeLine);
+    else sfx.etb(s.colors, s.power ?? 0, this.panOf(at));
+    this.fx.etb(at, colorFor(s.colors), scale * (s.creature ? 1 : 0.7));
+    // anything cast arrives in its colours; bigger creatures make a bigger entrance
+    if (!s.land && from === 'Stack') this.magic.burst(at, s.colors, s.creature ? 0.8 + Math.min(0.8, (s.power ?? 0) / 6) : 0.65);
+    if (s.commander && from === 'Stack') this.commanderLands(at, s.colors, scale);
+    else if (s.creature && (s.power ?? 0) >= 5) this.stage.addShake(0.35);
+  }
+
+  /** on a phone: the creature being held up as it arrives (one at a time), and what ends it early */
+  private living: LivingCard | null = null;
+  private livingEnd: (() => void) | null = null;
+
+  /** Has the layers of the creatures on the stack made while they wait there, for `present`. */
+  private prepareLiving(state: GameState): void {
+    if (!phone.on || settings.cardPlay === 'off') return;
+    for (const x of state.stack) {
+      const c = x.source != null && !x.ability ? state.cards[x.source] : null;
+      if (!c?.creature || !c.visible || c.faceDown || layersOf(c)) continue;
+      void prepareLayers(c).then((l) => {
+        for (const t of [l?.art, l?.mask, l?.ground]) if (t) this.stage.renderer.initTexture(t);
+      });
+    }
+  }
+
+  /**
+   * A creature arrives, on a phone: off the stack into the air in front of the table, held there with whoever it pictures
+   * standing out of it, then slammed down in its place. Longer for commanders and big creatures. False when it should
+   * just fly: with one already up, or no picture in time.
+   */
+  private async present(obj: CardObject, from: ZoneName | null, p: Placement): Promise<void> {
+    const s = obj.state;
+    const plain = () => this.fly(obj, from, s.zone, p);
+    if (!phone.on || settings.cardPlay === 'off' || from !== 'Stack' || s.zone !== 'Battlefield' || !s.creature || !s.visible || s.faceDown
+      || !p.tile || p.space !== 'table' || this.livingEnd) return plain();
+    let give = () => {};
+    const ended = new Promise<void>((resolve) => (give = resolve));
+    this.livingEnd = give;
+    this.flying.add(obj.id);
+    this.landings.set(obj.id, ended);
+    // (made while it was on the stack; hardly ever waited for)
+    const layers = layersOf(s) ?? await Promise.race([prepareLayers(s), new Promise<null>((r) => setTimeout(() => r(null), 250))]);
+    if (this.livingEnd !== give || obj.disposed || !layers) {
+      if (this.livingEnd === give) this.livingEnd = null;
+      if (this.landings.get(obj.id) === ended) this.landings.delete(obj.id);
+      give();
+      return obj.disposed ? undefined : plain();
+    }
+
+    const card = (this.living ??= new LivingCard()), rig = this.stage.cameraRig;
+    rig.add(card.root);
+    this.stage.scene.add(card.shade);
+    card.wear(s, layers);
+    const big = settings.cardPlay === 'full' && (!!s.commander || (s.power ?? 0) >= 5);
+    // (it hurries less than the rest when updates pile up: a bot's turn always has some waiting)
+    const pace = Math.max(1, this.timeScale / 1.35);
+    const [rise, hold, slam] = (big ? [0.26, 0.56, 0.17] : [0.17, 0.2, 0.14]).map((t) => t / pace);
+
+    // where it is now, in the rig
+    rig.updateWorldMatrix(true, false);
+    obj.root.updateWorldMatrix(true, false);
+    const turn = new THREE.Quaternion(), size = new THREE.Vector3(), root = card.root;
+    new THREE.Matrix4().copy(rig.matrixWorld).invert().multiply(obj.root.matrixWorld).decompose(root.position, turn, size);
+    root.quaternion.copy(turn);
+    root.scale.copy(size);
+    // and where it goes: its place may shift while it's up, as its row makes room
+    const place = () => {
+      const now = this.layout.get(obj.id);
+      return now?.space === 'table' && now.tile ? now : p;
+    };
+    const down = { at: new THREE.Vector3(), turn: new THREE.Quaternion(), size: new THREE.Vector3() };
+    // (on a board that's out of sight, it comes down in the small picture of it)
+    const pictured = () => (s.controller == null ? null : this.inPicture?.(s.controller, place().pos) ?? null);
+    const aim = () => {
+      const small = pictured();
+      if (small) {
+        const h = held(small.x, small.y, 30, 22);
+        down.at.set(h.x, h.y, -22);
+        down.turn.identity();
+        down.size.setScalar(h.scale);
+        return;
+      }
+      rig.updateWorldMatrix(true, false);
+      new THREE.Matrix4().copy(rig.matrixWorld).invert().multiply(this.targetWorld(place())).decompose(down.at, down.turn, down.size);
+    };
+    // the card itself waits, unseen, where it will be
+    this.settle(obj, p, 0);
+    obj.root.visible = false;
+    root.visible = true;
+
+    // held up in the middle; a smaller one is held nearer to where it's going
+    const spot = pictured() ?? this.toScreen(new THREE.Vector3().setFromMatrixPosition(this.targetWorld(p)));
+    const w = big ? 268 : 226, off = big ? 0 : 0.22, half = w * 0.62;
+    const x = THREE.MathUtils.clamp(phone.w / 2 + (spot.x - phone.w / 2) * off, half, phone.w - half);
+    const up = held(x, phone.h * 0.46 + (spot.y - phone.h * 0.46) * off, w, 22);
+    const poseAt = new THREE.Vector3(up.x, up.y, -22), flat = new THREE.Quaternion();
+    const side = spot.x < phone.w / 2 ? -1 : 1;
+    const look = card.look, fall = { t: 0 }, startAt = root.position.clone(), lift = { t: 0 };
+    Object.assign(look, { y: -1.15 * side, x: 0.25, pop: 0, alpha: 0 });
+
+    const tl = gsap.timeline({ onUpdate: () => {
+      if (fall.t > 0) {
+        aim();
+        root.position.lerpVectors(poseAt, down.at, fall.t);
+        root.quaternion.slerpQuaternions(flat, down.turn, fall.t);
+        root.scale.setScalar(up.scale + (down.size.x - up.scale) * fall.t);
+      } else {
+        root.position.lerpVectors(startAt, poseAt, lift.t);
+        root.quaternion.slerpQuaternions(turn, flat, Math.min(1, lift.t));
+        root.scale.setScalar(size.x + (up.scale - size.x) * lift.t);
+      }
+      // its shadow draws in and darkens as it comes down
+      const to = place();
+      card.shadow(to.pos, to.scale, fall.t);
+      card.apply();
+    } });
+    tl.to(look, { alpha: 1, duration: rise * 0.35 }, 0)
+      .to(lift, { t: 1, duration: rise, ease: 'back.out(1.25)' }, 0)
+      .to(look, { y: 0.3 * side, x: -0.1, duration: rise, ease: 'power2.out' }, 0)
+      .to(look, { pop: 1, duration: rise * 1.1, ease: 'back.out(2)' }, rise * 0.45)
+      // it sways as it's held, the light crossing it
+      .to(look, { y: -0.26 * side, x: 0.12, duration: hold, ease: 'sine.inOut' }, rise)
+      .fromTo(look, { sweep: -0.15 }, { sweep: 1.2, duration: hold * 0.9 + rise * 0.4, ease: 'sine.inOut' }, rise * 0.7)
+      // drawn back a little, then down
+      .to(look, { x: 0.34, y: 0, duration: hold * 0.3, ease: 'power2.in' }, rise + hold * 0.7)
+      .to(fall, { t: 1, duration: slam, ease: 'power3.in' }, rise + hold)
+      .to(look, { x: 0, y: 0, pop: 0, bend: 1.5, duration: slam, ease: 'power2.in' }, rise + hold)
+      .add(() => {
+        const to = place();
+        this.settle(obj, to, 0);
+        obj.root.visible = true;
+        this.flying.delete(obj.id);
+        this.arrive(obj, to.pos.clone(), to.scale, from);
+        // the card under it takes the blow with it
+        gsap.fromTo(obj.body.scale, { x: 1.1, y: 1.1 }, { x: 1, y: 1, duration: 0.34 / pace, ease: 'back.out(2.6)' });
+      })
+      .to(look, { bend: 0, duration: 0.1 / pace, ease: 'power2.out' })
+      .to(look, { alpha: 0, duration: 0.14 / pace }, '<0.03');
+    void tl.then(() => give());
+    await ended;
+    tl.kill();
+    card.hide();
+    obj.body.scale.set(1, 1, 1);
+    if (!obj.disposed) obj.root.visible = true;
+    this.flying.delete(obj.id);
+    if (this.livingEnd === give) this.livingEnd = null;
+    if (this.landings.get(obj.id) === ended) this.landings.delete(obj.id);
   }
 
   /**
