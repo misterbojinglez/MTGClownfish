@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { pointScale } from './insets';
 import gsap from 'gsap';
+import { phone } from './phone';
 import type { Stage } from './stage';
 import { particleAllowed } from '../settings';
 
@@ -762,6 +763,8 @@ export class Magic {
   }
 
   private light(pos: THREE.Vector3, color: string, intensity: number, duration: number): void {
+    // (as in Fx.flash)
+    if (phone.on) return;
     const l = new THREE.PointLight(color, intensity, 16, 2);
     l.position.copy(pos).add(v3(0, 1.6, 0));
     this.stage.scene.add(l);

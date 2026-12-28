@@ -124,7 +124,8 @@ export class ManaFlow {
     add.emit({ pos: orb.pos, vel: v3(0, 0, 0), frame: manaFrame(orb.hue), color: new THREE.Color(c).lerp(WHITE, 0.45), size: 0.78 * scale * shimmer, life: 0.05, alpha: 0.95, rot: 0, fadeIn: 0 });
   }
 
-  /** what it leaves behind: motes in its colour drifting off the path, and now and then its colour's own touch */
+  /** what it leaves behind: motes in its colour drifting off the path (no leaves or flames: on their
+   *  way into a spell they'd be taken for the spell's own colour) */
   private shed(orb: Orb, prev: THREE.Vector3, dt: number): void {
     const c = hueColor(orb.hue);
     const step = orb.pos.clone().sub(prev);
@@ -136,7 +137,6 @@ export class ManaFlow {
       const vel = back.clone().multiplyScalar(r(0.4, 1.4)).add(v3(r(-0.5, 0.5), r(-0.2, 0.7), r(-0.5, 0.5)));
       this.magic.add.emit({ pos: at, vel, frame: Frame.Dot, color: WHITE, colorEnd: c, size: r(0.14, 0.26), life: r(0.3, 0.55), drag: 2.4, alpha: 0.85, fadeIn: 0 });
     }
-    if (Math.random() < 0.35) this.magic.trail(orb.pos, orb.hue, 0.5);
   }
 
   /** setting off: a glint at the source and a few sparks lifting off it */

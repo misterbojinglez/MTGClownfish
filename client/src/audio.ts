@@ -1,11 +1,13 @@
 /**
- * Sound: an original, fully synthesized set (WebAudio, no sample files). Every effect is built from
- * oscillators and filtered noise at play time, so spells can be tinted by colour and impacts scaled
- * by size. Effects go through a shared reverb; a quiet ambient bed sits underneath. During a game, licensed
+ * Sound: an original, synthesized set (WebAudio). Nearly every effect is built from oscillators and filtered
+ * noise at play time, so spells can be tinted by colour and impacts scaled by size; casting a spell, a commander
+ * and playing a land are designed recordings (public/sfx/set, made by sound/design.py), a few takes of each. Effects go through a shared reverb; a quiet ambient bed sits underneath. During a game, licensed
  * music tracks (public/music) take over from the ambient bed: one per game, drawn without replacement.
  */
 
 import { settings, type Environment } from './settings';
+import { SET, type SetSound } from './sfxSet';
+import { phone } from './scene/phone';
 
 type Color = 'W' | 'U' | 'B' | 'R' | 'G' | 'M' | 'C';
 
@@ -47,6 +49,8 @@ const DEFAULTS = { muted: false, volume: 0.8, fx: true, music: true };
 const MUSIC_KEY = 'tabletop.music';
 /** the tracks' share of the master volume (they're mastered far louder than the effects) */
 const MUSIC_LEVEL = 0.35;
+/** how loud the designed sounds play among the others, under the music (they're all made equally loud) */
+const SET_LEVEL = { cast: 0.45, land: 0.7, commander: 0.9 };
 /** punch recordings for damage, trimmed so the hit lands at the start (credited on the start screen's Credits) */
 const PUNCHES = ['/sfx/punch-1.mp3', '/sfx/punch-2.mp3', '/sfx/punch-3.mp3'];
 /** per-recording gain, evening out their loudness */
@@ -151,6 +155,9 @@ class AudioEngine {
   private samples: Partial<Record<Sample, AudioBuffer>> = {};
   private lastPunch = -1;
   private lastSplat = 0;
+  /** the designed sounds' takes, and which of each was heard last */
+  private takes = new Map<string, AudioBuffer>();
+  private lastTake = new Map<string, number>();
   /** the water going down a trapdoor's shaft, while it can be heard */
   private pour: GainNode | null = null;
 
@@ -176,14 +183,44 @@ class AudioEngine {
     }
   }
 
+  /** a silent track, on a phone (holdSession) */
+  private silence: HTMLAudioElement | null = null;
+  /** the context's clock when it was last looked at, and when that was */
+  private clock = { ctx: -1, at: 0 };
+
+  /**
+   * On an iPhone, effects alone count as something in the background, which its silent switch mutes; what makes them heard
+   * is a media player running, as the music's does. With the music off a silent track is played in its place, for as long
+   * as there's anything to hear.
+   */
+  private holdSession(): void {
+    if (!phone.on) return;
+    if (this.muted || !this.fx) return this.silence?.pause();
+    if (!this.silence) {
+      this.silence = new Audio(silentTrack());
+      this.silence.loop = true;
+    }
+    if (this.silence.paused) this.silence.play().catch(() => undefined); // (refused: at the next touch)
+  }
+
+  /** A context can say it's running after an interruption and stand still, on an iPhone: it's stopped and started again. */
+  private checkClock(ctx: AudioContext): void {
+    const now = performance.now();
+    if (now - this.clock.at < 1000) return;
+    const stuck = ctx.currentTime === this.clock.ctx;
+    this.clock = { ctx: ctx.currentTime, at: now };
+    if (stuck) void ctx.suspend().then(() => ctx.resume()).catch(() => undefined);
+  }
+
   private unlock(): void {
+    this.holdSession();
     if (this.musicPending) this.applyMusic();
     if (this.ctx && this.ctx.state !== 'closed') {
       // suspended (no qualifying gesture yet), or interrupted (output device changed, machine slept): wake it
       if (this.ctx.state !== 'running') {
         void this.ctx.resume().catch(() => undefined);
         this.kick();
-      }
+      } else this.checkClock(this.ctx);
       return;
     }
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -221,6 +258,7 @@ class AudioEngine {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     this.startAmbient();
     this.loadPunches(ctx);
+    this.loadSet(ctx);
     for (const [k, url] of Object.entries(SAMPLES) as [Sample, string][]) {
       fetch(url)
         .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
@@ -241,6 +279,35 @@ class AudioEngine {
         .catch(() => undefined); // missing or undecodable: that one stays synthesized
     });
     this.punches.length = PUNCHES.length;
+  }
+
+  private loadSet(ctx: AudioContext): void {
+    for (const [id, n] of Object.entries(SET)) {
+      for (let i = 1; i <= n; i++) {
+        fetch(`/sfx/set/${id}_${i}.mp3`)
+          .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status)))))
+          .then((data) => ctx.decodeAudioData(data))
+          .then((buf) => void this.takes.set(`${id}_${i}`, buf))
+          .catch(() => undefined); // missing or undecodable: the synthesized sound plays
+      }
+    }
+  }
+
+  /** Plays a designed sound at t, never the take just heard; false when it isn't there, and the synthesized one should play. */
+  private play(id: SetSound, t: number, pan: number, level: number): boolean {
+    const n: number = SET[id], last = this.lastTake.get(id);
+    // (1 to n: any at first, then one to n - 1 on from the last)
+    const pick = last == null ? 1 + Math.floor(Math.random() * n) : n < 2 ? 1 : ((last + Math.floor(Math.random() * (n - 1))) % n) + 1;
+    const buf = this.takes.get(`${id}_${pick}`);
+    if (!buf) return false;
+    this.lastTake.set(id, pick);
+    const ctx = this.ctx!, src = ctx.createBufferSource(), g = ctx.createGain();
+    src.buffer = buf;
+    g.gain.value = level;
+    src.connect(g);
+    this.out(g, pan, 0);
+    src.start(t, lead(buf));
+    return true;
   }
 
   /** WebKit unlocks a context when a source starts inside a gesture: play one silent sample. */
@@ -266,6 +333,7 @@ class AudioEngine {
   }
 
   private save(): void {
+    this.holdSession();
     this.changeListeners.forEach((fn) => fn());
     try {
       localStorage.setItem(STORE_KEY, JSON.stringify({ muted: this.muted, volume: this.volume, fx: this.fx, music: this.music }));
@@ -673,9 +741,12 @@ class AudioEngine {
     this.tone(this.vary(120), t, 0.13, 0.14, { glide: 60, pan, wet: 0.05 });
   }
 
-  land(pan = 0): void {
+  /** A land arrives, as the ground it is (its first basic type; `types`: its type line). */
+  land(pan = 0, types = ''): void {
     const t = this.begin('land', 0.08);
     if (t == null) return;
+    const kind = ([['Plains', 'land_w'], ['Island', 'land_u'], ['Swamp', 'land_b'], ['Mountain', 'land_r'], ['Forest', 'land_g']] as const).find(([k]) => types.includes(k));
+    if (this.play(kind?.[1] ?? 'land_c', t, pan, SET_LEVEL.land)) return;
     this.tone(this.vary(85, 50), t, 0.32, 0.32, { glide: 38, pan, wet: 0.15 });
     this.noise(t, 0.22, 0.16, { filter: 'lowpass', from: 520, to: 140, pan, wet: 0.1 });
     this.noise(t + 0.02, 0.1, 0.05, { filter: 'bandpass', from: 2400, q: 2, pan, wet: 0.1 });
@@ -698,7 +769,7 @@ class AudioEngine {
   /** A spell heads to the stack: a rising whoosh and a colour chord swelling in. */
   cast(colors?: string, pan = 0): void {
     const t = this.begin('cast', 0.12);
-    if (t == null) return;
+    if (t == null || this.play(`cast_${colorOf(colors).toLowerCase()}` as SetSound, t, pan, SET_LEVEL.cast)) return;
     const chord = CHORDS[colorOf(colors)];
     this.noise(t, 0.5, 0.12, { from: 260, to: 3200, q: 1.2, attack: 0.25, pan, wet: 0.3 });
     chord.forEach((f, i) => this.tone(f, t + 0.05 + i * 0.045, 0.9, 0.035, { type: 'triangle', attack: 0.3, vibrato: 0.004, pan, wet: 0.6 }));
@@ -716,7 +787,8 @@ class AudioEngine {
     if (t == null) return;
     const chord = CHORDS[colorOf(colors)];
     const triad = chord.slice(0, 3);
-    this.noise(t, 1.6, 0.07, { from: 400, to: 5200, q: 0.8, attack: 0.6, wet: 0.7 });
+    // the curtain of light and the drums under it are recorded; its colours are the chord's
+    if (!this.play('commander_cast', t, 0, SET_LEVEL.commander)) this.noise(t, 1.6, 0.07, { from: 400, to: 5200, q: 0.8, attack: 0.6, wet: 0.7 });
     chord.forEach((f, i) => {
       const pan = (i / (chord.length - 1) - 0.5) * 0.8;
       this.tone(f, t + 0.1 + i * 0.12, 2.0, 0.04, { type: 'triangle', attack: 0.5, vibrato: 0.005, pan: pan * 0.5, wet: 0.8 });
@@ -1316,6 +1388,38 @@ class AudioEngine {
     };
     setTimeout(sparkle, 4000);
   }
+}
+
+/** Two seconds of nothing, as a WAV made here: a player has it at once. */
+function silentTrack(): string {
+  const rate = 8000, n = rate * 2, v = new DataView(new ArrayBuffer(44 + n * 2));
+  const word = (at: number, s: string) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  word(0, 'RIFF');
+  v.setUint32(4, 36 + n * 2, true);
+  word(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  word(36, 'data');
+  v.setUint32(40, n * 2, true);
+  return URL.createObjectURL(new Blob([v], { type: 'audio/wav' }));
+}
+
+/** Seconds of digital silence a buffer starts with (what an MP3 encoder puts there, where the browser leaves it in). */
+const leads = new WeakMap<AudioBuffer, number>();
+function lead(buf: AudioBuffer): number {
+  let s = leads.get(buf);
+  if (s == null) {
+    const d = buf.getChannelData(0), end = Math.min(d.length, buf.sampleRate * 0.08);
+    let i = 0;
+    while (i < end && Math.abs(d[i]) < 2e-4) i++;
+    leads.set(buf, (s = i / buf.sampleRate));
+  }
+  return s;
 }
 
 export const sfx = new AudioEngine();

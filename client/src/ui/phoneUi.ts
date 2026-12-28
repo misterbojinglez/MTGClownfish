@@ -387,7 +387,8 @@ export class PhoneUi {
     phone.asks = !!line;
     this.strip.classList.toggle('asks', !!line);
     // (closing, the words stay until it's shut)
-    if (line) this.ask.innerHTML = line;
+    // (a name with a hyphen stays on one line)
+    if (line) this.ask.innerHTML = line.replace(/(<[^>]*>|&[^;\s]+;)|[\w'’]+(?:-[\w'’]+)+[?.,:;]?/g, (m, tag) => (tag ? m : `<span style="white-space:nowrap">${m}</span>`));
     const to = BAR_H + (line ? this.ask.offsetHeight : 0);
     this.opening?.kill();
     if (Math.abs(phone.bar - to) < 1) return;
@@ -475,13 +476,16 @@ export class PhoneUi {
   private sheet(): void {
     this.open('Menu', '', (close) => {
       const sound = el('div', 'ph-switches');
+      // (one turned on lifts the mute, which changes what the others say)
+      const shows: (() => void)[] = [];
       for (const [label, get, set] of [
         ['Sound', () => !sfx.muted && sfx.fx, (v: boolean) => (v && sfx.setMuted(false), sfx.setFx(v))],
         ['Music', () => !sfx.muted && sfx.music, (v: boolean) => (v && sfx.setMuted(false), sfx.setMusic(v))],
       ] as [string, () => boolean, (v: boolean) => void][]) {
         const b = el('button', 'ph-switch', label);
         const show = () => b.setAttribute('aria-pressed', String(get()));
-        b.onclick = () => (set(!get()), show());
+        shows.push(show);
+        b.onclick = () => (set(!get()), shows.forEach((f) => f()));
         show();
         sound.append(b);
       }

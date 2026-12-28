@@ -172,6 +172,10 @@ const SHARED: Partial<Record<Kind, THREE.ShaderMaterial>> = {};
 function sharedMaterial(kind: Kind): THREE.ShaderMaterial {
   return (SHARED[kind] ??= frameMaterial(kind));
 }
+/** One of each of the effects above, for Stage.rehearse (the shield's model has to be loaded). */
+export function statusSamples(): (THREE.Object3D | null)[] {
+  return [...(Object.keys(KIND_ID) as Kind[]).map((k) => new THREE.Mesh(FRAME_GEO, frameMaterial(k))), fxPiece('Shield', shieldMaterial())];
+}
 const PER_CARD = new Set<Kind>(['goad', 'hexproof', 'ward']);
 
 // ---- emblems and notches (one texture each, shared) ----------------------------------------------------

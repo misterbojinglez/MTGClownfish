@@ -8,7 +8,8 @@ import { onTable, phone, unit } from './phone';
 import type { Stage } from './stage';
 import { loadSymbols, symbol } from './tile';
 
-/** the tallest the bar gets, in points (a question of several lines) */
+/** the heights its picture is made in, in points: no larger than it needs to be, as every change of it is sent to the GPU whole */
+const HEIGHTS = [40, 100, 240];
 const MAX_H = 240;
 
 export class PhoneStrip {
@@ -56,7 +57,8 @@ export class PhoneStrip {
 
   private paint(h: number): void {
     const { canvas, g } = this, k = Math.min(3, window.devicePixelRatio || 1);
-    const cw = Math.round(phone.w * k), ch = Math.round(MAX_H * k);
+    const full = HEIGHTS.find((x) => x >= h) ?? MAX_H;
+    const cw = Math.round(phone.w * k), ch = Math.round(full * k);
     if (canvas.width !== cw || canvas.height !== ch || !this.map) {
       canvas.width = cw;
       canvas.height = ch;
@@ -68,12 +70,12 @@ export class PhoneStrip {
       this.mesh.material.map = this.map;
       this.mesh.material.needsUpdate = true;
     }
-    // the canvas is as tall as the bar can get: only the part it fills now is shown
-    this.map.repeat.set(1, h / MAX_H);
-    this.map.offset.set(0, 1 - h / MAX_H);
+    // the canvas is often taller than the bar: only the part it fills now is shown
+    this.map.repeat.set(1, h / full);
+    this.map.offset.set(0, 1 - h / full);
     g.setTransform(k, 0, 0, k, 0, 0);
     g.fillStyle = '#0d0f14';
-    g.fillRect(0, 0, phone.w, MAX_H);
+    g.fillRect(0, 0, phone.w, full);
     const o = this.face.getBoundingClientRect(), missing: string[] = [];
     const walk = document.createTreeWalker(this.face, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT), range = document.createRange();
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
@@ -96,8 +98,19 @@ export class PhoneStrip {
         for (const m of text.matchAll(/\S+/g)) {
           range.setStart(n, m.index);
           range.setEnd(n, m.index + m[0].length);
-          const r = range.getBoundingClientRect();
-          if (r.width) g.fillText(s.textTransform === 'uppercase' ? m[0].toUpperCase() : m[0], r.left - o.left, r.top - o.top + (r.height - up - down) / 2 + up);
+          // (one broken over two lines, as at a hyphen, in the pieces it was broken into)
+          const pieces: { text: string; r: DOMRect }[] = [];
+          if (range.getClientRects().length < 2) pieces.push({ text: m[0], r: range.getBoundingClientRect() });
+          else {
+            for (let i = 0; i < m[0].length; i++) {
+              range.setStart(n, m.index + i);
+              range.setEnd(n, m.index + i + 1);
+              const r = range.getBoundingClientRect(), last = pieces[pieces.length - 1];
+              if (last && Math.abs(last.r.top - r.top) < r.height / 2) last.text += m[0][i];
+              else pieces.push({ text: m[0][i], r });
+            }
+          }
+          for (const { text: part, r } of pieces) if (r.width) g.fillText(s.textTransform === 'uppercase' ? part.toUpperCase() : part, r.left - o.left, r.top - o.top + (r.height - up - down) / 2 + up);
         }
       }
     }

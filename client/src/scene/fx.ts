@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { pointScale } from './insets';
 import gsap from 'gsap';
+import { phone } from './phone';
 import type { Stage } from './stage';
 import { particleAllowed } from '../settings';
 
@@ -250,6 +251,8 @@ export class Fx {
 
   /** A soft light bloom that fades out. */
   flash(pos: THREE.Vector3, color: string, radius: number, duration: number): void {
+    // (a light more in the scene has everything it lights compiled again; flat tiles on a phone hardly show it)
+    if (phone.on) return;
     const light = new THREE.PointLight(color, 40, radius * 6, 2);
     light.position.copy(pos).add(new THREE.Vector3(0, 1.2, 0));
     this.stage.scene.add(light);

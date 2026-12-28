@@ -1,9 +1,11 @@
 import { native } from '../native';
 import { phone } from '../scene/phone';
-import { onHold } from './hold';
+import { holdToRead } from './hold';
 import { autoYieldKey, type AutoDecisions, type BracketTag, type CardState, type ChoiceOption, type GameState, type PlayerState, type Prompt, type RequestMsg, type ResolvingSource, type Selection } from '../protocol';
 import { DEFAULT_SETTINGS, onSettings, setSetting, type CardFinish, type CardStyle, type Settings } from '../settings';
 import { cardArtUrl } from '../scene/textures';
+import { cardBrief } from '../scene/brief';
+import { briefThumb } from './briefThumb';
 import { previewUrl, wearsBling } from '../rebuilt/snapshot';
 import { blingPreview } from './blingPreview';
 import { STEPS, fullControl, onStops, resetStops, setFullControl, setStop, stopsNow } from '../stops';
@@ -741,6 +743,7 @@ export class Hud {
     group('Music of the Selesnya Enclave', 'geoffharvey · harumachimusic', '“Little Paradise” and “Pastorale (Idyllic Irish Harp)”, licensed from Pixabay');
     group('End-of-game theme', 'alexzavesa', '“Inspiring Epic Logo”, licensed from Pixabay');
     group('Sound effects', 'universfield · olivia_parker', 'Punches, impacts and blood splatter (“Wet Splat Impact” and “Blood Splatter”), licensed from Pixabay');
+    group('Spells, lands and commanders', 'Freesound contributors · Surge Synth Team', 'Made for the game from public-domain (CC0) recordings in the FSD50K collection, synthesis and Surge XT');
     group('Sounds of the brambles', 'floraphonic · soumages · kave_msri', 'Rope stretching, dry earth crumbling and crows calling, licensed from Pixabay');
     group('Sounds of the Dimir Hideout', 'dragon-studio · freesound_community', '“Heavy River Flow” and “Door Slam”, licensed from Pixabay');
     panel.append(list);
@@ -919,6 +922,7 @@ export class Hud {
     row('autoReplacements', 'Order replacements for me', 'When several effects would change the same event, the game picks the order.', onOff);
     row('autoDamage', 'Assign damage for me', 'Combat damage goes lethal to each blocker in turn, and the rest tramples over.', onOff);
     row('confirmCosts', 'Confirm activation costs', 'Ask before paying life or sacrificing a card for an ability you activate, such as a fetchland. Costs an opponent’s card asks of you always ask.', onOff);
+    if (phone.on) row('enemyNames', 'Opponents’ card names', 'Creatures always show theirs. Lands, artifacts and enchantments show just their art until you hold one to read it.', [['off', 'Creatures'], ['on', 'All cards']]);
     row('attackCount', 'Attack count for stacks', 'Clicking a stack of creatures while declaring attackers asks how many of them attack.', onOff);
     rows.append(h('div', 'settings-group', 'Remembered answers'));
     row('autoDecisions', 'Remember answers', 'Offer “always pass” on abilities in The Stack and “Always yes / Always no” on optional triggers, and use what you chose. Off: you’re asked every time.', onOff);
@@ -1790,7 +1794,7 @@ export class Hud {
     const el = h('div', 'source-header');
     const card = src.card != null ? state?.cards[src.card] : undefined;
     const art = h('div', 'source-art');
-    if (card) void previewUrl(card, 'normal').then((url) => { if (url) art.style.backgroundImage = `url("${url}")`; });
+    if (card) void (phone.on ? cardArtUrl(card) : previewUrl(card, 'normal')).then((url) => { if (url) art.style.backgroundImage = `url("${url}")`; });
     const body = h('div', 'source-body');
     const kind = src.trigger ? 'Triggered ability' : src.ability ? 'Ability' : 'Spell';
     const who = src.controller != null ? state?.players.find((p) => p.id === src.controller)?.name : undefined;
@@ -2449,6 +2453,8 @@ export class Hud {
 
   /** notes: extra chips above the card (how many are in a hovered stack) */
   showZoom(card: CardState | null, side: 'left' | 'right' = 'left', notes: string[] = []): void {
+    // (a phone's come up out of the card itself: ui/peek.ts)
+    if (phone.on) return void (card ?? this.onRead?.(null));
     if (!card || !card.visible) {
       this.zoom.classList.remove('show');
       this.zoomFor = -1;
@@ -2698,7 +2704,7 @@ export class Hud {
       panel.append(title);
       // Forge's caption for trigger ordering is just "Resolve first"; say how the picking works instead
       const caption = req.kind === 'order' && /^resolve first$/i.test(req.caption ?? '')
-        ? 'Click them in the order they should resolve: 1 resolves first.'
+        ? `${phone.on ? 'Tap' : 'Click'} them in the order they should resolve: 1 resolves first.`
         : req.caption;
       if (caption && caption !== req.message) panel.append(h('div', 'modal-sub', caption));
       const done = (value: unknown) => {
@@ -3050,7 +3056,7 @@ export class Hud {
       hint.textContent = short >= 0
         ? `${places[short].label} needs ${places[short].min - inPlace[short].length} more.`
         : places.length === 1 ? 'Use the arrows to change the order they’ll be drawn in.'
-          : places.length === 2 ? `Click a card to move it between ${places[0].label.toLowerCase()} and ${places[1].label.toLowerCase()}.`
+          : places.length === 2 ? `${phone.on ? 'Tap' : 'Click'} a card to move it between ${places[0].label.toLowerCase()} and ${places[1].label.toLowerCase()}.`
             : 'Use the buttons under each card to say where it goes.';
       const [keep, away] = [inPlace[0].length, (inPlace[1] ?? []).length];
       const gone = places[1]?.kind === 'graveyard' ? 'graveyard' : 'bottom';
@@ -3549,6 +3555,11 @@ export class Hud {
 
   private cardThumb(card: CardState): HTMLElement {
     const el = h('button', 'thumb');
+    if (phone.on && card.name) {
+      el.append(briefThumb(cardBrief(card)));
+      this.readable(el, () => card);
+      return el;
+    }
     if (card.foil && !wearsBling(card)) el.classList.add(card.foil);
     const img = h('img');
     img.alt = card.name ?? '';
@@ -3563,18 +3574,18 @@ export class Hud {
 
   /** A card on the page shows large while it's hovered; on a phone, when it's held. */
   private readable(el: HTMLElement, card: () => CardState, side: () => 'left' | 'right' = () => 'right'): void {
-    if (phone.on) return onHold(el, () => this.onRead?.(card()));
+    if (phone.on) return holdToRead(el, () => this.onRead?.(card(), el), () => this.onRead?.(null));
     el.onmouseenter = () => this.showZoom(card(), side());
     el.onmouseleave = () => this.showZoom(null);
   }
 
-  /** On a phone: a card on the page was held to be read. */
-  onRead: ((card: CardState) => void) | null = null;
+  /** On a phone: a card on the page is held to be read, or no longer (null). */
+  onRead: ((card: CardState | null, from?: HTMLElement) => void) | null = null;
 }
 
 /** Forge tags card names with their object ids ("Island (70)"); players don't need those. */
 /** "5/5 · base 2/2 · counters +2/+2 · effects +1/+1", as coloured spans; empty when nothing changed. */
-function ptBreakdown(c: CardState): HTMLElement[] {
+export function ptBreakdown(c: CardState): HTMLElement[] {
   if (c.zone !== 'Battlefield' || !c.creature || c.power === undefined || c.basePower === undefined || c.baseToughness === undefined) return [];
   const t = c.toughness ?? 0;
   const dmg = c.damage ?? 0;

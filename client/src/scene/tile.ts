@@ -12,7 +12,8 @@ export const ART = { w: 0.536, h: 0.445, y: 0.667 };
 
 const FONT = `'Alegreya Sans', ${CANVAS_FONT}`;
 
-const FRAMES: Record<string, string> = { W: '#ece3c4', U: '#4f94d8', B: '#8a7a94', R: '#d9583a', G: '#4fa864' };
+/** the colour round a card of one colour */
+export const FRAMES: Record<string, string> = { W: '#ece3c4', U: '#4f94d8', B: '#8a7a94', R: '#d9583a', G: '#4fa864' };
 
 const symbols = new Map<string, CanvasImageSource>();
 /** A mana symbol ("{W}"), if it's loaded. */
@@ -49,7 +50,11 @@ export function fitName(g: CanvasRenderingContext2D, name: string, w: number, ma
 export const shortName = (name: string): string => name.split(' // ')[0].split(',')[0];
 
 /** How a card is shown as a tile (Placement.tile). */
-export interface TileSize { w: number; n: number; strip?: number }
+export interface TileSize {
+  w: number; n: number; strip?: number;
+  /** an opponent's permanent */
+  far?: boolean;
+}
 /** strip, cost: in your hand, how much of the tile shows from its left edge (points), and what the card costs */
 export interface TileText { w: number; n: number; name: string; colors: string; tapped: boolean; sick: boolean; strip?: number; cost?: string }
 

@@ -125,6 +125,18 @@ export class Insets {
     return inset;
   }
 
+  /** One drawn off the edge of the screen, for Stage.rehearse; returns what takes it away. */
+  rehearse(): () => void {
+    const inset = this.add();
+    inset.opacity = 1;
+    inset.rect = { x: -5000, y: 0, w: 1, h: 1 };
+    return () => {
+      this.list.delete(inset);
+      inset.quad.removeFromParent();
+      inset.target.dispose();
+    };
+  }
+
   /**
    * Called by the Stage once the scene is on screen, before what's held up in front of it. `mainRatio`: the main view's
    * pixels per CSS pixel. (The pictures always have the canvas's: small as they are, they need it.)

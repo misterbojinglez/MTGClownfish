@@ -130,6 +130,11 @@ export class Spotlight {
     stage.onBusy(() => this.live);
   }
 
+  /** Drawn, though dark, so that its shader is made before a commander is cast (Stage.rehearse). */
+  rehearse(on: boolean): void {
+    if (!this.live) this.mesh.visible = on;
+  }
+
   /**
    * Pours the light in, holds it for `hold` seconds, and fades it with the vignette. Resolves when the hold
    * ends (the card can move on while the light fades).

@@ -7,8 +7,8 @@ import { areas, held, LEAN, phone } from '../scene/phone';
 import { attachmentHasBadge, avatarAnchor, computeLayout, isAbilityItem, phoneStackW, STACK_FAN, stackFanLayout, stackScale, type StackFrame, DUEL_CIRCLE, libraryAnchor, libraryHeight, libraryScale, matCentres, matIdentities, nearestHandSlot, seatAt, seatFrames, seatRotation, seatsFor, seating, tableMats, type Placement, stackKey } from '../scene/layout';
 import { Arrows, colorFor, floatText, Fx, type LinkMark } from '../scene/fx';
 import { CommandAura } from '../scene/commandAura';
-import { tickStatus, type StatusContext } from '../scene/cardStatus';
-import { CardFx, tickFx, type WarpSwirl } from '../scene/cardFx';
+import { statusSamples, tickStatus, type StatusContext } from '../scene/cardStatus';
+import { CardFx, loadFxModels, tickFx, type WarpSwirl } from '../scene/cardFx';
 import { Blood } from '../scene/blood';
 import { MonarchDust } from '../scene/monarchDust';
 import { GhostSkulls } from '../scene/ghostSkull';
@@ -247,6 +247,50 @@ export class Table {
       this.followBadges();
       this.syncCommandAura();
     });
+  }
+
+  /** the colours of what was on the stack before this update */
+  private readonly castColors = new Map<number, string | undefined>();
+  private rehearsed: Promise<void> | null = null;
+  /**
+   * Has the effects a game may come to drawn once, out of sight, behind the loading screen. On a phone, where making a
+   * shader as it's needed stops the game for a good fraction of a second.
+   */
+  rehearse(): Promise<void> {
+    return (this.rehearsed ??= loadFxModels().then(() => {
+      const far = new THREE.Vector3(0, 0, 900), to = new THREE.Vector3(3, 0, 900);
+      const away = (list: (THREE.Object3D | null)[]) => {
+        for (const o of list) o?.position.copy(far);
+        return list;
+      };
+      let inset: (() => void) | undefined;
+      const ability = new AbilityCard({ id: 0, text: '', source: null, controller: null, ability: true, trigger: false, targets: [] }, undefined);
+      return this.stage.rehearse([
+        () => this.spotlight.rehearse(true),
+        () => {
+          this.spotlight.rehearse(false);
+          this.magic.burst(far, 'WUBRG', 1);
+          this.magic.slash(far, 1, 0);
+          this.fx.shockwave(far, '#000000');
+          this.ghosts.spawn(far, 'B');
+        },
+        () => {
+          void this.fx.bolt(far, to, '#000000', 0.1);
+          this.arrows.set((['fire', 'sigil-blue', 'sigil-violet'] as const).map((mark) => ({ from: far, to, color: '#000000', mark })));
+        },
+        () => {
+          this.arrows.set([]);
+          inset = this.stage.insets.rehearse();
+        },
+        () => {
+          inset?.();
+          return away([ability.root]);
+        },
+        () => ability.dispose(),
+        ...statusSamples().map((o) => () => away([o])),
+        ...this.cardFx.samples().map((make) => () => away(make())),
+      ]);
+    }).catch((err) => console.warn('rehearsing the effects failed', err)));
   }
 
   /** whether the cards were last laid out for the Classic board */
@@ -561,6 +605,9 @@ export class Table {
     }
     void Promise.all(exitTasks).then(() => releaseRows());
 
+    // (as it stood on the stack: once it's left, a card with two faces is its front one again)
+    this.castColors.clear();
+    for (const x of prev?.stack ?? []) if (x.source != null) this.castColors.set(x.source, prev!.cards[x.source]?.colors ?? state.cards[x.source]?.colors);
     tasks.push(this.playEvents(msg.events, snapshots).finally(releaseDeaths));
     if (prev) this.resolutions(prev, state, msg.events, snapshots);
     this.cultists.singing = !state.gameOver;
@@ -716,6 +763,7 @@ export class Table {
         gsap.killTweensOf(obj.root.position);
         gsap.killTweensOf(obj.root.scale);
         obj.setTile(p.tile ?? null);
+        obj.setBrief(p.brief ?? null);
       }
       obj.root.position.copy(p.pos);
       obj.root.quaternion.setFromEuler(p.rot);
@@ -739,7 +787,7 @@ export class Table {
     }
     for (const item of prev.stack) {
       if (still.has(item.id) || item.source == null) continue;
-      const colors = state.cards[item.source]?.colors ?? prev.cards[item.source]?.colors;
+      const colors = this.castColors.get(item.source);
       const from = this.effectOrigin(item.source, snaps.get(item.source));
       let aimed = false;
       for (const t of item.targets) {
@@ -954,6 +1002,7 @@ export class Table {
     for (const [id, card] of this.abilityCards) {
       const p = fan.get(id);
       if (!p) continue;
+      if (p.brief) card.setBrief(p.brief);
       const root = card.root;
       gsap.killTweensOf(root.position);
       gsap.killTweensOf(root.scale);
@@ -980,6 +1029,18 @@ export class Table {
     const root = isAbilityItem(top) ? this.abilityCards.get(top.id)?.root : top.source != null ? this.cards.get(top.source)?.root : undefined;
     if (!root?.visible || root.parent !== this.stage.cameraRig) return false;
     return isAbilityItem(top) || (!this.flying.has(top.source!) && this.cards.get(top.source!)?.state.zone === 'Stack');
+  }
+
+  /** Where a card (or an ability's, by what picking reports) is on the screen, in points; null when it isn't shown. */
+  screenBox(pickId: number): { x: number; y: number; w: number; h: number } | null {
+    const itemId = abilityItemOf(pickId), mesh = (itemId != null ? this.abilityCards.get(itemId)?.meshes : this.cards.get(pickId)?.meshes)?.[0] as THREE.Mesh | undefined;
+    if (!mesh) return null;
+    mesh.geometry.boundingBox ?? mesh.geometry.computeBoundingBox();
+    const { min, max } = mesh.geometry.boundingBox!;
+    mesh.updateWorldMatrix(true, false);
+    const at = [[min.x, min.y], [max.x, min.y], [max.x, max.y], [min.x, max.y]].map(([x, y]) => this.toScreen(corner.set(x, y, 0).applyMatrix4(mesh.matrixWorld)));
+    const xs = at.map((p) => p.x), ys = at.map((p) => p.y), x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
   }
 
   /** The stack item an ability card stands for, from the id picking reports for it (null for anything else). */
@@ -1113,6 +1174,7 @@ export class Table {
     if (this.buried.has(obj.id)) return;
     obj.setSpace(p.space === 'table');
     obj.setTile(p.tile ?? null);
+    obj.setBrief(p.brief ?? null);
     const parent = this.parentFor(p.space);
     if (obj.root.parent !== parent) parent.attach(obj.root);
     const root = obj.root;
@@ -1165,7 +1227,10 @@ export class Table {
     };
     const mid = between(new THREE.Vector3());
     // (a tile is a whole card again as soon as it leaves for where it's shown as one)
-    if (phone.on && !p.tile) obj.setTile(null);
+    if (phone.on && !p.tile) {
+      obj.setTile(null);
+      obj.setBrief(p.brief ?? null);
+    }
     const curve = new THREE.QuadraticBezierCurve3(startPos, mid, end);
     const trailColor = colorFor(obj.state.colors);
     const st = { t: 0 };
@@ -1204,13 +1269,14 @@ export class Table {
           if (obj.disposed) return resolve();
           obj.setSpace(p.space === 'table');
           obj.setTile(p.tile ?? null);
+          obj.setBrief(p.brief ?? null);
           this.parentFor(p.space).attach(root);
           root.position.copy(p.pos);
           root.quaternion.setFromEuler(p.rot);
           root.scale.setScalar(p.scale);
           if (to === 'Battlefield') {
             const s = obj.state;
-            if (s.land) sfx.land(this.panOf(end));
+            if (s.land) sfx.land(this.panOf(end), s.typeLine);
             else sfx.etb(s.colors, s.power ?? 0, this.panOf(end));
             this.fx.etb(end, colorFor(s.colors), p.scale * (s.creature ? 1 : 0.7));
             // anything cast arrives in its colours; bigger creatures make a bigger entrance
@@ -1849,7 +1915,7 @@ export class Table {
   /** Damage from one source to many targets at once: every target is struck together, one sound, one punch. */
   private async sweep(hits: GameEvent[]): Promise<void> {
     const srcId = (hits[0].source as Ref)?.card;
-    const colors = srcId != null ? (this.cards.get(srcId)?.state.colors ?? this.state?.cards[srcId]?.colors) : undefined;
+    const colors = this.sourceColors(srcId);
     let biggest = 0;
     const centre = new THREE.Vector3();
     let n = 0;
@@ -2170,6 +2236,12 @@ export class Table {
     });
   }
 
+  /** The colours of what deals damage: the spell it was, if it has just left the stack. */
+  private sourceColors(id: number | undefined): string | undefined {
+    if (id == null) return undefined;
+    return this.castColors.get(id) ?? this.cards.get(id)?.state.colors ?? this.state?.cards[id]?.colors;
+  }
+
   private async spellDamage(e: GameEvent, snaps?: Map<number, Snapshot>): Promise<void> {
     const srcId = (e.source as Ref)?.card;
     const targetPlayer = (e.target as Ref)?.player;
@@ -2177,8 +2249,8 @@ export class Table {
     const from = srcId != null ? this.effectOrigin(srcId, snaps?.get(srcId)) : null;
     const to = targetPlayer != null ? this.playerArrowEnd(targetPlayer) : targetCard != null ? this.cardWorld(targetCard) : null;
     const amount = e.amount as number;
-    if (from && to) sfx.zap(this.cards.get(srcId!)?.state.colors, this.panOf(from));
-    const colors = srcId != null ? (this.cards.get(srcId)?.state.colors ?? this.state?.cards[srcId]?.colors) : undefined;
+    const colors = this.sourceColors(srcId);
+    if (from && to) sfx.zap(colors, this.panOf(from));
     if (from && to) await this.magic.bolt(from, to, colors, 0.5 / this.timeScale, 0.8 + Math.min(0.8, amount / 6));
     if (to) sfx.hit(amount, targetPlayer != null, this.panOf(to));
     if (to) this.magic.wound(to, amount, from, targetPlayer != null);

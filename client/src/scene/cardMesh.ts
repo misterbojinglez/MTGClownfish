@@ -10,6 +10,7 @@ import { CLOCK } from '../rebuilt/common.js';
 import { blingOwner } from '../rebuilt/snapshot';
 import { ART, drawTile, loadSymbols, TILE_H, type TileSize } from './tile';
 import { phone } from './phone';
+import { BriefFace, cardBrief } from './brief';
 
 /** everything Card Bling decides (a card's faces are made again when it changes) */
 const blingKey = (s: Readonly<Settings>) => `${s.cardStyle}|${s.cardFinish}|${s.cardFrame}|${s.cardFinishOn}|${s.cardAi}`;
@@ -539,6 +540,9 @@ export class CardObject {
   private tile: TileSize | null = null;
   private tileFace: THREE.Mesh | null = null;
   private tileKey = '';
+  /** in brief instead of as printed (brief.ts): how wide on the screen, and the face it's drawn on */
+  private briefW: number | null = null;
+  private briefFace: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; face: BriefFace } | null = null;
   private glowStrength = 0;
   private time = Math.random() * 10;
   private hurtT = 0;
@@ -630,6 +634,7 @@ export class CardObject {
     this.update(state);
     // Card Bling changed: the faces and sleeves again
     this.unsubSettings = onSettings((st) => {
+      this.drawTile(); // (enemyNames)
       const k = blingKey(st);
       if (k === this.styleKey) return;
       this.styleKey = k;
@@ -710,6 +715,7 @@ export class CardObject {
     this.drawBadge();
     this.tokenTag.visible = !this.tile && !!state.token && state.zone === 'Battlefield' && state.visible;
     this.drawTile();
+    this.drawBrief();
     // (a 3D card's finish is Card Bling's, not the printing's foil)
     this.showFoil(shown && !bling ? state.foil : undefined);
     this.status.sync(state, this.onTable, this.statusContext);
@@ -753,6 +759,7 @@ export class CardObject {
   setTile(tile: TileSize | null): void {
     const was = !!this.tile;
     this.tile = tile;
+    if (tile) this.setBrief(null);
     if (was !== !!tile) {
       this.front.geometry = tile ? TILE_GEO : FACE_GEO;
       this.back.geometry = tile ? TILE_GEO : FACE_GEO;
@@ -765,6 +772,34 @@ export class CardObject {
       this.setBadgeTop(this.badgeTop, true);
       this.update(this.state);
     } else if (tile) this.drawTile();
+  }
+
+  /** Shown in brief, `w` points wide on the screen (the stack, a card picked out in your hand); or as it's printed (null). */
+  setBrief(w: number | null): void {
+    if (w === this.briefW) return;
+    this.briefW = w;
+    this.drawBrief();
+    this.showFoil(this.state.visible && !blingOwner(this.state.owner) ? this.state.foil : undefined);
+  }
+
+  private drawBrief(): void {
+    const s = this.state, on = this.briefW != null && s.visible && !s.faceDown;
+    if (!on) {
+      if (this.briefFace) this.briefFace.mesh.visible = false;
+      return;
+    }
+    if (!this.briefFace) {
+      const face = new BriefFace();
+      const mesh = new THREE.Mesh(FACE_GEO, new THREE.MeshBasicMaterial({ map: face.map, transparent: true, depthWrite: false, toneMapped: false }));
+      mesh.position.z = 0.0135;
+      mesh.renderOrder = BADGE_ORDER - 1;
+      // (it's only ever held up in front of the table, or on its way there)
+      mesh.layers.set(OVERLAY_LAYER);
+      this.lift.add(mesh);
+      this.briefFace = { mesh, face };
+    }
+    this.briefFace.mesh.visible = this.dissolve.uDissolve.value === 0;
+    this.briefFace.face.show(cardBrief(s), this.briefW!);
   }
 
   private drawTile(): void {
@@ -784,14 +819,16 @@ export class CardObject {
     }
     this.tileFace.visible = this.dissolve.uDissolve.value === 0;
     const shown = s.visible && !s.faceDown;
+    // an opponent's board names its creatures (and planeswalkers), and the rest only if you've asked for that
+    const named = shown && (!t.far || settings.enemyNames === 'on' || !!s.creature || !/Land|Artifact|Enchantment/.test(s.typeLine ?? ''));
     // (in your hand)
     const cost = t.strip != null && shown ? s.manaCost ?? '' : '', held = t.strip != null;
-    const key = `${Math.round(t.w)}|${t.n}|${shown ? s.name : ''}|${s.colors}|${s.tapped}|${s.sick && s.creature}|${held ? Math.round(t.strip!) : ''}|${cost}`;
+    const key = `${Math.round(t.w)}|${t.n}|${named ? s.name : ''}|${s.colors}|${s.tapped}|${s.sick && s.creature}|${held ? Math.round(t.strip!) : ''}|${cost}`;
     if (key === this.tileKey) return;
     this.tileKey = key;
     const map = (this.tileFace.material as THREE.MeshBasicMaterial).map as THREE.CanvasTexture;
     const draw = () => {
-      if (drawTile(map.image as HTMLCanvasElement, { w: t.w, n: t.n, name: shown ? s.name ?? '' : '', colors: s.colors ?? '', tapped: !held && s.tapped, sick: !held && !!s.sick && !!s.creature, strip: t.strip, cost })) map.dispose();
+      if (drawTile(map.image as HTMLCanvasElement, { w: t.w, n: t.n, name: named ? s.name ?? '' : '', colors: s.colors ?? '', tapped: !held && s.tapped, sick: !held && !!s.sick && !!s.creature, strip: t.strip, cost })) map.dispose();
       map.needsUpdate = true;
     };
     draw();
@@ -823,7 +860,7 @@ export class CardObject {
   }
 
   private showFoil(kind: 'foil' | 'etched' | undefined): void {
-    if (!kind || this.tile) {
+    if (!kind || this.tile || this.briefW != null) {
       if (this.foil) this.foil.visible = false;
       return;
     }
@@ -1064,6 +1101,7 @@ export class CardObject {
     if (edge) this.dissolve.uEdge.value.set(edge);
     this.badge.visible = v === 0 && this.badge.visible;
     if (this.tileFace) this.tileFace.visible = v === 0 && !!this.tile;
+    if (this.briefFace) this.briefFace.mesh.visible = v === 0 && this.briefW != null && this.state.visible && !this.state.faceDown;
   }
 
   /** The blood gone out of it (0..1): its colours pale away, as a phased-out card's do. */
@@ -1212,6 +1250,8 @@ export class CardObject {
       m.map?.dispose();
       m.dispose();
     }
+    this.briefFace?.face.dispose();
+    this.briefFace?.mesh.material.dispose();
     this.status.dispose();
     // the tag's texture and shape are shared by every token
     (this.tokenTag.material as THREE.Material).dispose();
@@ -1237,7 +1277,8 @@ function ptCounter(k: string): [number, number] | null {
   return [v(m[1], m[2]), v(m[3], m[4])];
 }
 
-function prettyCounter(k: string): string {
+/** A counter's name as players write it ("+1/+1", "Loyalty"). */
+export function prettyCounter(k: string): string {
   const pt = ptCounter(k);
   if (pt) return pt.map((n) => (n < 0 ? `−${-n}` : `+${n}`)).join('/');
   if (k.toUpperCase() === 'LOYALTY') return 'Loyalty';

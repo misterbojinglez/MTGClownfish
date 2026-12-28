@@ -1,0 +1,60 @@
+{
+ "schema": "sfx-surge-take/1",
+ "key": "099e1451750523c08f743877a858e0b86d32a5997862daccb3a7db73fc1571c0",
+ "performance": {
+  "format": 1,
+  "patch": "argitoth/winds/block",
+  "notes": [
+   [
+    0,
+    53,
+    0.8,
+    90
+   ],
+   [
+    0.03,
+    60,
+    0.8,
+    90
+   ],
+   [
+    0.06,
+    65,
+    0.8,
+    90
+   ],
+   [
+    0.09,
+    69,
+    0.8,
+    90
+   ]
+  ],
+  "macros": {},
+  "bend": [],
+  "bend_range": 2,
+  "wheel": [],
+  "bpm": 120,
+  "tail": 1,
+  "slot": "cast_g/argitoth/winds/block/0/0"
+ },
+ "wav": "b0d2a852db518f2e578f366ca761f401e7b064f091b9351fc5c8637eefc4d190.wav",
+ "wav_sha256": "b0d2a852db518f2e578f366ca761f401e7b064f091b9351fc5c8637eefc4d190",
+ "frames": 90720,
+ "patch": {
+  "name": "Block",
+  "source": "Argitoth",
+  "category": "Winds",
+  "license": null,
+  "sha256": "2fa1829f4f4b60ca84e2bcd59f159b75661028f28372f22a264dd9966e97614e",
+  "transpose": 0,
+  "id": "argitoth/winds/block"
+ },
+ "made_with": {
+  "surge": "1.3.4",
+  "plugin_sha256": "3006e82d0a15e2a31fb8e14b62038f96789c9d87bcdf561444d1318ac412bc9d",
+  "pedalboard": "0.9.26",
+  "host_sha256": "86f52f8c6b4617975520e41b531df23ab6cf0d9c1e5a7c990164b80f989075bc",
+  "music_production": "0.19.0"
+ }
+}

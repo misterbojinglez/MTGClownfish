@@ -1,0 +1,4 @@
+render_*/
+.sfx-trash/
+*.log
+__pycache__/

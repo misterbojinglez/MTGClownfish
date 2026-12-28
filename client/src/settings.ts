@@ -52,6 +52,8 @@ export interface Settings {
   autoDecisions: OnOff;
   /** how long a newly remembered answer lasts */
   autoDecisionScope: AutoDecisionScope;
+  /** on a phone: the names on opponents' lands, artifacts and enchantments; off, they're read by holding the card */
+  enemyNames: OnOff;
   uiSize: UiSize;
   cardStyle: CardStyle;
   cardFinish: CardFinish;
@@ -63,7 +65,7 @@ export interface Settings {
 
 export type AutoDecisionScope = 'game' | 'session' | 'always';
 
-export const DEFAULT_SETTINGS: Settings = { environment: 'orzhov', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on', autoDecisions: 'on', autoDecisionScope: 'session', uiSize: '100', cardStyle: 'print', cardFinish: 'rainbow', cardFrame: 'bordered', cardFinishOn: 'card', cardAi: 'off' };
+export const DEFAULT_SETTINGS: Settings = { environment: 'orzhov', frameRate: 'auto', particles: 'full', floorDetail: 'high', resolution: 'high', stackHold: '0', autoPassOwn: 'off', autoTriggers: 'off', autoReplacements: 'off', autoDamage: 'off', warnings: 'on', confirmCosts: 'off', attackCount: 'on', enemyNames: 'off', autoDecisions: 'on', autoDecisionScope: 'session', uiSize: '100', cardStyle: 'print', cardFinish: 'rainbow', cardFrame: 'bordered', cardFinishOn: 'card', cardAi: 'off' };
 
 const STORE_KEY = 'mtgclownfish.settings';
 const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
@@ -82,6 +84,7 @@ const CHOICES: { [K in keyof Settings]: readonly Settings[K][] } = {
   autoDecisions: ['off', 'on'],
   autoDecisionScope: ['game', 'session', 'always'],
   attackCount: ['off', 'on'],
+  enemyNames: ['off', 'on'],
   uiSize: UI_SIZES,
   cardStyle: ['print', '3d'],
   cardFinish: ['none', 'rainbow', 'gold', 'ghost', 'aurora', 'diamond', 'molten'],

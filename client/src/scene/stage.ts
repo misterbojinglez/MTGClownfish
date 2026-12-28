@@ -912,7 +912,7 @@ export class Stage {
     // the pass runs only while a blow or the spotlight is showing
     this.hitPass.uniforms.uAmt.value = this.hitAmt;
     this.hitPass.uniforms.uSpot.value = this.spotAmt;
-    this.hitPass.enabled = this.hitAmt > 0 || this.spotAmt > 0.002;
+    this.hitPass.enabled = this.hitAmt > 0 || this.spotAmt > 0.002 || this.rehearsing;
     if (this.palmT >= 0) {
       const before = this.palmT;
       this.palmT += dt;
@@ -966,6 +966,53 @@ export class Stage {
     this.composer.render(dt);
     this.insets.draw(this.composerRatio);
     this.renderOverlay();
+    this.keepPrograms();
+    if (this.drawn.length) for (const done of this.drawn.splice(0)) done();
+  }
+
+  /** programs already held on to (keepPrograms) */
+  private readonly kept = new WeakSet<object>();
+  /**
+   * three throws a shader program away with the last material using it, and an effect's material goes when it's over: the
+   * same few were compiled again at every spell and blow, hundreds of times a game, each a small hitch. Counted as used
+   * once more than they are, they stay.
+   */
+  private keepPrograms(): void {
+    for (const p of this.renderer.info.programs ?? []) {
+      if (this.kept.has(p)) continue;
+      this.kept.add(p);
+      (p as unknown as { usedTimes: number }).usedTimes++;
+    }
+  }
+
+  /** called once the next frame has been drawn */
+  private readonly drawn: (() => void)[] = [];
+  private rehearsing = false;
+  /**
+   * Draws things once where nobody sees them, so that their shaders are made now and not in the middle of a game, where
+   * the first of each stops everything for a moment. Each step makes some (or starts effects that add their own) and has
+   * a frame to itself. They must be placed out of sight.
+   */
+  async rehearse(steps: (() => (THREE.Object3D | null)[] | void)[]): Promise<void> {
+    // (a page in the background draws nothing: it goes on without)
+    const frame = () => new Promise<void>((resolve) => {
+      this.wake(0.5);
+      this.drawn.push(resolve);
+      window.setTimeout(resolve, 1500);
+    });
+    this.rehearsing = true;
+    this.palmPass.enabled = true;
+    await frame();
+    this.palmPass.enabled = this.palmT >= 0;
+    this.rehearsing = false;
+    for (const step of steps) {
+      const before = new Set(this.scene.children);
+      const made = (step() ?? []).filter((o): o is THREE.Object3D => !!o);
+      if (made.length) this.scene.add(...made);
+      for (const o of this.scene.children) if (!before.has(o)) o.traverse((x) => (x.frustumCulled = false));
+      await frame();
+      for (const o of made) o.removeFromParent();
+    }
   }
 
   /**

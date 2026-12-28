@@ -339,6 +339,22 @@ export class CardFx {
     return this.env;
   }
 
+  /** What the effects below are made of, for Stage.rehearse, in steps of about equal weight (their models have to be loaded). */
+  samples(): (() => (THREE.Object3D | null)[])[] {
+    const hand = () => {
+      const h = fxPiece('Hand', phantasm({ core: '#000', rim: '#000' }));
+      if (h?.userData.mesh) (h.userData.mesh as THREE.Mesh).morphTargetInfluences = [0];
+      return h;
+    };
+    const flat = new THREE.PlaneGeometry(1, 1);
+    return [
+      () => [new THREE.Mesh(flat, vortexMaterial(0)), new THREE.Mesh(flat, gashMaterial(new THREE.Vector2(1, 0)))],
+      () => [hand()],
+      () => [fxPiece('Claw', phantasm({ core: '#000', rim: '#000' })), fxPiece('Tornado', windMaterial())],
+      () => [loadedDagger(this.steelEnv())],
+    ];
+  }
+
   /**
    * A targeted exile: the void opens on the card, a hand reaches out of it, closes on the card and drags it down; the
    * card twists and shrinks into the dark, and the void closes behind it. Resolves with the card gone from sight.

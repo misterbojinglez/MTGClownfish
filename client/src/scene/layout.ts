@@ -26,6 +26,8 @@ export interface Placement {
    * with its cost, and how much of it shows from its left edge
    */
   tile?: TileSize;
+  /** on a phone: shown in brief (brief.ts), this wide on screen (points) */
+  brief?: number;
 }
 
 
@@ -256,13 +258,13 @@ export function stackFanLayout(stack: StackItem[], docked = false, frame?: Stack
     // past the tenth, older cards wait under the oldest shown
     const d = Math.min(i, shown - 1);
     if (d === 0) {
-      out.set(item.id, { space: 'rig', pos: anchor.clone().setX(anchor.x + shift), rot: new THREE.Euler(0, 0, 0, 'YXZ'), scale, faceUp: true, order: 200 });
+      out.set(item.id, { space: 'rig', pos: anchor.clone().setX(anchor.x + shift), rot: new THREE.Euler(0, 0, 0, 'YXZ'), scale, faceUp: true, order: 200, brief: phone.on ? phoneStackW() : undefined });
       return;
     }
     if (phone.on) {
       // on a phone there's no room to turn them: each older one lies flat behind, its left edge and title showing
       const step = Math.min(d, 4), at = anchor.clone().add(new THREE.Vector3(shift - step * 0.17 * CARD_W * scale, step * 0.075 * h, -d * 0.12));
-      out.set(item.id, { space: 'rig', pos: at, rot: new THREE.Euler(0, 0, step * 0.02, 'YXZ'), scale, faceUp: true, order: 200 - d });
+      out.set(item.id, { space: 'rig', pos: at, rot: new THREE.Euler(0, 0, step * 0.02, 'YXZ'), scale, faceUp: true, order: 200 - d, brief: phoneStackW() });
       return;
     }
     const rot = new THREE.Euler(0, STACK_FAN.turn, d * delta, 'YXZ');
@@ -905,7 +907,7 @@ function phoneBoard(out: Map<number, Placement>, seat: Seat, cards: GameState['c
   const lay = (id: number, x: number, y: number, z: number, w: number, n: number, order: number) => {
     const c = cards[id];
     const rot = new THREE.Euler(-Math.PI / 2, c.tapped ? -0.13 : 0, 0, 'YXZ');
-    out.set(id, { space: 'table', pos: new THREE.Vector3(area.x + x / u, y, area.z + z / u + y * LEAN), rot, scale: w / u / CARD_W, faceUp: c.visible, order, tile: { w, n } });
+    out.set(id, { space: 'table', pos: new THREE.Vector3(area.x + x / u, y, area.z + z / u + y * LEAN), rot, scale: w / u / CARD_W, faceUp: c.visible, order, tile: { w, n, far } });
   };
   for (const [id, s] of plan([...piles.values()], area.w * u, area.h * u, far)) {
     const c = cards[id];
@@ -924,7 +926,7 @@ function layoutPhoneHand(ids: number[], picked: number | null, out: Map<number, 
     const front = i === at && phone.hand;
     const depth = HAND.distance - i * 0.02 - (front ? 0.6 : 0);
     const { x, y, scale } = held(s.x, s.y - (lifted?.has(ids[i]) ? (phone.hand ? 10 : 26) : 0), s.w, depth);
-    out.set(ids[i], { space: 'rig', pos: new THREE.Vector3(x, y, -depth), rot: new THREE.Euler(0, 0, 0, 'YXZ'), scale, faceUp: true, order: front ? 1000 : i, tile: front ? undefined : { w: s.w, n: 1, strip: s.strip } });
+    out.set(ids[i], { space: 'rig', pos: new THREE.Vector3(x, y, -depth), rot: new THREE.Euler(0, 0, 0, 'YXZ'), scale, faceUp: true, order: front ? 1000 : i, tile: front ? undefined : { w: s.w, n: 1, strip: s.strip }, brief: front ? s.w : undefined });
   });
 }
 

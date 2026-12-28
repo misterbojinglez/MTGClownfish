@@ -1,0 +1,2671 @@
+{
+ "schema": "sound-effects/1",
+ "title": "Clownfish table",
+ "sounds": [
+  {
+   "id": "land_w",
+   "category": "foley",
+   "notes": "Plains: turf set down, a breath of open wind, one warm harp note over it.",
+   "layers": [
+    {
+     "source": {
+      "type": "osc",
+      "wave": "sine"
+     },
+     "start": 0.0,
+     "length": 0.24,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.003,
+       1,
+       "db"
+      ],
+      [
+       0.24,
+       0
+      ]
+     ],
+     "gain_db": -9,
+     "pitch": [
+      [
+       0,
+       105,
+       "exp"
+      ],
+      [
+       0.08,
+       48
+      ]
+     ],
+     "drive": 0.45
+    },
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-dev",
+      "file": "166510",
+      "offset": 0.03
+     },
+     "start": 0.0,
+     "length": 0.3,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.003,
+       1
+      ],
+      [
+       0.26,
+       1,
+       "cos"
+      ],
+      [
+       0.3,
+       0
+      ]
+     ],
+     "gain_db": -8,
+     "filter": {
+      "type": "lowpass",
+      "cutoff": 2600,
+      "q": 0.7071
+     }
+    },
+    {
+     "source": {
+      "type": "noise",
+      "color": "pink"
+     },
+     "start": 0.02,
+     "length": 0.7,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.24499999999999997,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0
+      ]
+     ],
+     "gain_db": 2,
+     "filter": {
+      "type": "bandpass",
+      "cutoff": [
+       [
+        0,
+        500,
+        "exp"
+       ],
+       [
+        0.24499999999999997,
+        1500,
+        "exp"
+       ],
+       [
+        0.7,
+        500
+       ]
+      ],
+      "q": 1.5
+     }
+    },
+    {
+     "source": {
+      "type": "instrument",
+      "program": 46,
+      "notes": [
+       [
+        0,
+        67,
+        0.9,
+        70
+       ],
+       [
+        0.06,
+        74,
+        0.9,
+        60
+       ]
+      ]
+     },
+     "start": 0.05,
+     "length": 1.0,
+     "gain_db": -7,
+     "env": {
+      "attack": 0.002,
+      "hold": 0.698,
+      "decay": 0.3
+     }
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "variants": 2,
+   "trim_db": -4,
+   "vary": {
+    "pitch_cents": 25
+   }
+  },
+  {
+   "id": "land_u",
+   "category": "foley",
+   "notes": "Island: a weight into deep water, and the drops coming down.",
+   "layers": [
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-eval",
+      "file": "390005",
+      "offset": 0.293,
+      "cents": -500
+     },
+     "start": 0.0,
+     "length": 1.1,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.003,
+       1
+      ],
+      [
+       1.06,
+       1,
+       "cos"
+      ],
+      [
+       1.1,
+       0
+      ]
+     ]
+    },
+    {
+     "source": {
+      "type": "osc",
+      "wave": "sine"
+     },
+     "start": 0.0,
+     "length": 0.3,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.003,
+       1,
+       "db"
+      ],
+      [
+       0.3,
+       0
+      ]
+     ],
+     "gain_db": -11,
+     "pitch": [
+      [
+       0,
+       95,
+       "exp"
+      ],
+      [
+       0.08,
+       42
+      ]
+     ],
+     "drive": 0.45
+    },
+    {
+     "source": {
+      "type": "drops",
+      "rate": 260,
+      "r_min_mm": 1,
+      "r_max_mm": 4,
+      "size_slope": 2
+     },
+     "start": 0.12,
+     "length": 0.8,
+     "gain_db": -12,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.02,
+       1,
+       "db"
+      ],
+      [
+       0.8,
+       0
+      ]
+     ]
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "variants": 2,
+   "trim_db": -4,
+   "vary": {
+    "pitch_cents": 60
+   }
+  },
+  {
+   "id": "land_b",
+   "category": "foley",
+   "notes": "Swamp: mud taking hold, and gas coming up through it.",
+   "layers": [
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-dev",
+      "file": [
+       {
+        "file": "30934",
+        "offset": 0.005
+       },
+       {
+        "file": "30934",
+        "offset": 2.052
+       }
+      ],
+      "cents": -500
+     },
+     "start": 0.0,
+     "length": 0.32,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.003,
+       1
+      ],
+      [
+       0.28,
+       1,
+       "cos"
+      ],
+      [
+       0.32,
+       0
+      ]
+     ],
+     "gain_db": 3,
+     "filter": {
+      "type": "lowpass",
+      "cutoff": 3500,
+      "q": 0.7071
+     }
+    },
+    {
+     "source": {
+      "type": "osc",
+      "wave": "sine"
+     },
+     "start": 0.0,
+     "length": 0.32,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.003,
+       1,
+       "db"
+      ],
+      [
+       0.32,
+       0
+      ]
+     ],
+     "gain_db": -9,
+     "pitch": [
+      [
+       0,
+       80,
+       "exp"
+      ],
+      [
+       0.08,
+       38
+      ]
+     ],
+     "drive": 0.45
+    },
+    {
+     "source": {
+      "type": "drops",
+      "rate": 26,
+      "r_min_mm": 4,
+      "r_max_mm": 12,
+      "size_slope": 2
+     },
+     "start": 0.14,
+     "length": 0.8,
+     "gain_db": -5,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.05,
+       1
+      ],
+      [
+       0.5,
+       1,
+       "cos"
+      ],
+      [
+       0.8,
+       0
+      ]
+     ]
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "variants": 2,
+   "trim_db": -4,
+   "vary": {
+    "pitch_cents": 40
+   }
+  },
+  {
+   "id": "land_r",
+   "category": "foley",
+   "notes": "Mountain: a boulder grinding home, grit running off it.",
+   "layers": [
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 5,
+      "hardness": 0.75,
+      "detune_cents": 25,
+      "ratios": [
+       1,
+       1.47,
+       2.09,
+       2.56,
+       3.39,
+       4.08
+      ]
+     },
+     "start": 0.0,
+     "length": 0.4,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.27999999999999997,
+       1,
+       "cos"
+      ],
+      [
+       0.4,
+       0
+      ]
+     ],
+     "gain_db": -4,
+     "pitch": 310
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 5,
+      "hardness": 0.75,
+      "detune_cents": 25,
+      "ratios": [
+       1,
+       1.47,
+       2.09,
+       2.56,
+       3.39,
+       4.08
+      ]
+     },
+     "start": 0.055,
+     "length": 0.4,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.27999999999999997,
+       1,
+       "cos"
+      ],
+      [
+       0.4,
+       0
+      ]
+     ],
+     "gain_db": -5,
+     "pitch": 236
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 5,
+      "hardness": 0.75,
+      "detune_cents": 25,
+      "ratios": [
+       1,
+       1.47,
+       2.09,
+       2.56,
+       3.39,
+       4.08
+      ]
+     },
+     "start": 0.13,
+     "length": 0.25,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.175,
+       1,
+       "cos"
+      ],
+      [
+       0.25,
+       0
+      ]
+     ],
+     "gain_db": -11,
+     "pitch": 520
+    },
+    {
+     "source": {
+      "type": "osc",
+      "wave": "sine"
+     },
+     "start": 0.0,
+     "length": 0.4,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.003,
+       1,
+       "db"
+      ],
+      [
+       0.4,
+       0
+      ]
+     ],
+     "gain_db": -7,
+     "pitch": [
+      [
+       0,
+       100,
+       "exp"
+      ],
+      [
+       0.08,
+       36
+      ]
+     ],
+     "drive": 0.45
+    },
+    {
+     "source": {
+      "type": "noise",
+      "color": "brown"
+     },
+     "start": 0.0,
+     "length": 0.8,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.01,
+       1,
+       "db"
+      ],
+      [
+       0.8,
+       0
+      ]
+     ],
+     "gain_db": -2,
+     "filter": {
+      "type": "lowpass",
+      "cutoff": 140,
+      "q": 0.7071
+     }
+    },
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-dev",
+      "file": "166510",
+      "offset": 0.03,
+      "cents": -400
+     },
+     "start": 0.08,
+     "length": 0.42,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.003,
+       1
+      ],
+      [
+       0.38,
+       1,
+       "cos"
+      ],
+      [
+       0.42,
+       0
+      ]
+     ],
+     "gain_db": 4
+    },
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-dev",
+      "file": "166510",
+      "offset": 0.09,
+      "cents": 100
+     },
+     "start": 0.26,
+     "length": 0.4,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.003,
+       1
+      ],
+      [
+       0.36000000000000004,
+       1,
+       "cos"
+      ],
+      [
+       0.4,
+       0
+      ]
+     ],
+     "gain_db": 9
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "variants": 2,
+   "trim_db": -3,
+   "vary": {
+    "pitch_cents": 40
+   }
+  },
+  {
+   "id": "land_g",
+   "category": "foley",
+   "notes": "Forest: a root cracking, leaves shaken loose.",
+   "layers": [
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-dev",
+      "file": [
+       {
+        "file": "164472",
+        "offset": 0.168
+       },
+       {
+        "file": "354102",
+        "offset": 0.345
+       }
+      ],
+      "cents": -400
+     },
+     "start": 0.0,
+     "length": 0.2,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.003,
+       1
+      ],
+      [
+       0.16,
+       1,
+       "cos"
+      ],
+      [
+       0.2,
+       0
+      ]
+     ]
+    },
+    {
+     "source": {
+      "type": "osc",
+      "wave": "sine"
+     },
+     "start": 0.005,
+     "length": 0.28,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.003,
+       1,
+       "db"
+      ],
+      [
+       0.28,
+       0
+      ]
+     ],
+     "gain_db": -10,
+     "pitch": [
+      [
+       0,
+       110,
+       "exp"
+      ],
+      [
+       0.08,
+       45
+      ]
+     ],
+     "drive": 0.45
+    },
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-dev",
+      "file": [
+       {
+        "file": "368453",
+        "offset": 5.9
+       },
+       {
+        "file": "368453",
+        "offset": 6.5
+       }
+      ]
+     },
+     "start": 0.04,
+     "length": 0.9,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.06,
+       1,
+       "db"
+      ],
+      [
+       0.9,
+       0
+      ]
+     ],
+     "gain_db": -2,
+     "filter": {
+      "type": "highpass",
+      "cutoff": 700,
+      "q": 0.7071
+     }
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "variants": 2,
+   "trim_db": -4,
+   "vary": {
+    "pitch_cents": 40
+   }
+  },
+  {
+   "id": "land_c",
+   "category": "foley",
+   "notes": "Any other land: a flagstone settling, faintly ringing.",
+   "layers": [
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 5,
+      "hardness": 0.75,
+      "detune_cents": 25,
+      "ratios": [
+       1,
+       1.47,
+       2.09,
+       2.56,
+       3.39,
+       4.08
+      ]
+     },
+     "start": 0.0,
+     "length": 0.35,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.24499999999999997,
+       1,
+       "cos"
+      ],
+      [
+       0.35,
+       0
+      ]
+     ],
+     "gain_db": -3,
+     "pitch": 390
+    },
+    {
+     "source": {
+      "type": "osc",
+      "wave": "sine"
+     },
+     "start": 0.0,
+     "length": 0.32,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.003,
+       1,
+       "db"
+      ],
+      [
+       0.32,
+       0
+      ]
+     ],
+     "gain_db": -7,
+     "pitch": [
+      [
+       0,
+       100,
+       "exp"
+      ],
+      [
+       0.08,
+       42
+      ]
+     ],
+     "drive": 0.45
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 0.01,
+     "length": 1.0,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.7,
+       1,
+       "cos"
+      ],
+      [
+       1.0,
+       0
+      ]
+     ],
+     "gain_db": -19,
+     "pitch": 261.6
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 0.01,
+     "length": 0.9,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.63,
+       1,
+       "cos"
+      ],
+      [
+       0.9,
+       0
+      ]
+     ],
+     "gain_db": -23,
+     "pitch": 392
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "variants": 2,
+   "trim_db": -4,
+   "vary": {
+    "pitch_cents": 30
+   }
+  },
+  {
+   "id": "cast_w",
+   "category": "magic",
+   "notes": "White: high clear voices and a bright bell, light opening.",
+   "layers": [
+    {
+     "source": {
+      "type": "surge",
+      "patch": "giana_brotherz/pads/oah_choir",
+      "notes": [
+       [
+        0.0,
+        72,
+        0.9,
+        90
+       ],
+       [
+        0.03,
+        76,
+        0.9,
+        90
+       ],
+       [
+        0.06,
+        79,
+        0.9,
+        90
+       ]
+      ],
+      "tail": 1.0
+     },
+     "start": 0,
+     "length": 1.6,
+     "gain_db": 0,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.45,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0.8
+      ],
+      [
+       1.5,
+       0
+      ]
+     ],
+     "filter": {
+      "type": "lowpass",
+      "cutoff": 5200,
+      "q": 0.7071
+     }
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 0.45,
+     "length": 1.0,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.7,
+       1,
+       "cos"
+      ],
+      [
+       1.0,
+       0
+      ]
+     ],
+     "gain_db": -13,
+     "pitch": 1046.5
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 0.5,
+     "length": 0.9,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.63,
+       1,
+       "cos"
+      ],
+      [
+       0.9,
+       0
+      ]
+     ],
+     "gain_db": -17,
+     "pitch": 1568
+    },
+    {
+     "source": {
+      "type": "noise",
+      "color": "pink"
+     },
+     "start": 0.0,
+     "length": 0.7,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.42,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0
+      ]
+     ],
+     "gain_db": -2,
+     "filter": {
+      "type": "bandpass",
+      "cutoff": [
+       [
+        0,
+        600,
+        "exp"
+       ],
+       [
+        0.42,
+        4200,
+        "exp"
+       ],
+       [
+        0.7,
+        600
+       ]
+      ],
+      "q": 1.5
+     }
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "variants": 3,
+   "trim_db": -5,
+   "vary": {
+    "pitch_cents": 12,
+    "gain_db": 1
+   }
+  },
+  {
+   "id": "cast_u",
+   "category": "magic",
+   "notes": "Blue: water drawn up through glass.",
+   "layers": [
+    {
+     "source": {
+      "type": "surge",
+      "patch": "slowboat/atmospheres/ocean_shimmer_1",
+      "notes": [
+       [
+        0.0,
+        69,
+        0.9,
+        90
+       ],
+       [
+        0.03,
+        74,
+        0.9,
+        90
+       ],
+       [
+        0.06,
+        76,
+        0.9,
+        90
+       ]
+      ],
+      "tail": 1.0
+     },
+     "start": 0,
+     "length": 1.7,
+     "gain_db": 0,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.45,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0.8
+      ],
+      [
+       1.5,
+       0
+      ]
+     ]
+    },
+    {
+     "source": {
+      "type": "drops",
+      "rate": 420,
+      "r_min_mm": 0.8,
+      "r_max_mm": 3,
+      "size_slope": 2
+     },
+     "start": 0,
+     "length": 0.9,
+     "gain_db": -6,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.54,
+       1,
+       "cos"
+      ],
+      [
+       0.9,
+       0
+      ]
+     ]
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 126,
+      "hardness": 0.3,
+      "detune_cents": 15.0,
+      "modes": 3
+     },
+     "start": 0.45,
+     "length": 0.9,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.63,
+       1,
+       "cos"
+      ],
+      [
+       0.9,
+       0
+      ]
+     ],
+     "gain_db": -13,
+     "pitch": 1174.7
+    },
+    {
+     "source": {
+      "type": "noise",
+      "color": "pink"
+     },
+     "start": 0.0,
+     "length": 0.65,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.39,
+       1,
+       "cos"
+      ],
+      [
+       0.65,
+       0
+      ]
+     ],
+     "filter": {
+      "type": "bandpass",
+      "cutoff": [
+       [
+        0,
+        300,
+        "exp"
+       ],
+       [
+        0.39,
+        2600,
+        "exp"
+       ],
+       [
+        0.65,
+        300
+       ]
+      ],
+      "q": 1.5
+     }
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "variants": 3,
+   "trim_db": -5,
+   "vary": {
+    "pitch_cents": 12,
+    "gain_db": 1
+   }
+  },
+  {
+   "id": "cast_b",
+   "category": "magic",
+   "notes": "Black: a breath drawn in, low voices close together, a flutter of dread.",
+   "layers": [
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-eval",
+      "file": "341908",
+      "offset": 0.8,
+      "cents": -700,
+      "reverse": true
+     },
+     "start": 0.0,
+     "length": 0.62,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.527,
+       1,
+       "cos"
+      ],
+      [
+       0.62,
+       0
+      ]
+     ],
+     "gain_db": 2,
+     "filter": {
+      "type": "lowpass",
+      "cutoff": 3500,
+      "q": 0.7071
+     }
+    },
+    {
+     "source": {
+      "type": "surge",
+      "patch": "giana_brotherz/pads/deep_choir",
+      "notes": [
+       [
+        0.0,
+        55,
+        1.0,
+        90
+       ],
+       [
+        0.03,
+        58,
+        1.0,
+        90
+       ],
+       [
+        0.06,
+        62,
+        1.0,
+        90
+       ],
+       [
+        0.09,
+        67,
+        1.0,
+        90
+       ],
+       [
+        0.12,
+        70,
+        1.0,
+        90
+       ]
+      ],
+      "tail": 1.0
+     },
+     "start": 0,
+     "length": 1.8,
+     "gain_db": 2,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.45,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0.8
+      ],
+      [
+       1.5,
+       0
+      ]
+     ]
+    },
+    {
+     "source": {
+      "type": "osc",
+      "wave": "saw"
+     },
+     "start": 0.1,
+     "length": 1.2,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.45,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0.8
+      ],
+      [
+       1.2,
+       0
+      ]
+     ],
+     "gain_db": -13,
+     "filter": {
+      "type": "lowpass",
+      "cutoff": 1400,
+      "q": 0.7071
+     },
+     "tremolo": {
+      "rate_hz": 42,
+      "depth": 0.6
+     },
+     "pitch": [
+      [
+       0,
+       196
+      ],
+      [
+       1.2,
+       185
+      ]
+     ]
+    },
+    {
+     "source": {
+      "type": "osc",
+      "wave": "sine"
+     },
+     "start": 0.45,
+     "length": 0.5,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.003,
+       1,
+       "db"
+      ],
+      [
+       0.5,
+       0
+      ]
+     ],
+     "gain_db": -12,
+     "pitch": [
+      [
+       0,
+       90,
+       "exp"
+      ],
+      [
+       0.08,
+       40
+      ]
+     ],
+     "drive": 0.45
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "variants": 3,
+   "trim_db": -5,
+   "vary": {
+    "pitch_cents": 12,
+    "gain_db": 1
+   }
+  },
+  {
+   "id": "cast_r",
+   "category": "magic",
+   "notes": "Red: fire catching all at once.",
+   "layers": [
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-eval",
+      "file": [
+       {
+        "file": "381855",
+        "offset": 0.45
+       },
+       {
+        "file": "381856",
+        "offset": 0.45
+       },
+       {
+        "file": "381862",
+        "offset": 0.45
+       }
+      ]
+     },
+     "start": 0.0,
+     "length": 1.3,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.4,
+       1,
+       "cos"
+      ],
+      [
+       1.3,
+       0
+      ]
+     ],
+     "gain_db": 7,
+     "filter": {
+      "type": "highpass",
+      "cutoff": 260,
+      "q": 0.7071
+     }
+    },
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-dev",
+      "file": [
+       {
+        "file": "376837",
+        "offset": 0.6
+       },
+       {
+        "file": "376837",
+        "offset": 1.1
+       },
+       {
+        "file": "376837",
+        "offset": 3.0
+       }
+      ]
+     },
+     "start": 0.35,
+     "length": 0.9,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.003,
+       1
+      ],
+      [
+       0.86,
+       1,
+       "cos"
+      ],
+      [
+       0.9,
+       0
+      ]
+     ],
+     "gain_db": 1,
+     "filter": {
+      "type": "highpass",
+      "cutoff": 900,
+      "q": 0.7071
+     }
+    },
+    {
+     "source": {
+      "type": "osc",
+      "wave": "sine"
+     },
+     "start": 0.38,
+     "length": 0.5,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.003,
+       1,
+       "db"
+      ],
+      [
+       0.5,
+       0
+      ]
+     ],
+     "gain_db": -10,
+     "pitch": [
+      [
+       0,
+       120,
+       "exp"
+      ],
+      [
+       0.08,
+       40
+      ]
+     ],
+     "drive": 0.45
+    },
+    {
+     "source": {
+      "type": "osc",
+      "wave": "saw"
+     },
+     "start": 0.02,
+     "length": 1.1,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.42,
+       1
+      ],
+      [
+       1.1,
+       0
+      ]
+     ],
+     "gain_db": -13,
+     "filter": {
+      "type": "lowpass",
+      "cutoff": 1100,
+      "q": 0.7071
+     },
+     "pitch": [
+      [
+       0,
+       165
+      ],
+      [
+       0.45,
+       330
+      ],
+      [
+       1.1,
+       311
+      ]
+     ]
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "crackle": true,
+   "variants": 3,
+   "trim_db": -5,
+   "vary": {
+    "pitch_cents": 12,
+    "gain_db": 1
+   }
+  },
+  {
+   "id": "cast_g",
+   "category": "magic",
+   "notes": "Green: wood bending, leaves stirring, a deep drum under it.",
+   "layers": [
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-dev",
+      "file": [
+       {
+        "file": "368453",
+        "offset": 5.85
+       },
+       {
+        "file": "368453",
+        "offset": 6.4
+       },
+       {
+        "file": "368453",
+        "offset": 7.0
+       }
+      ]
+     },
+     "start": 0.0,
+     "length": 1.2,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.45,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0.8
+      ],
+      [
+       1.2,
+       0
+      ]
+     ],
+     "gain_db": -1,
+     "filter": {
+      "type": "highpass",
+      "cutoff": 500,
+      "q": 0.7071
+     }
+    },
+    {
+     "source": {
+      "type": "surge",
+      "patch": "argitoth/winds/block",
+      "notes": [
+       [
+        0.0,
+        53,
+        0.8,
+        90
+       ],
+       [
+        0.03,
+        60,
+        0.8,
+        90
+       ],
+       [
+        0.06,
+        65,
+        0.8,
+        90
+       ],
+       [
+        0.09,
+        69,
+        0.8,
+        90
+       ]
+      ],
+      "tail": 1.0
+     },
+     "start": 0,
+     "length": 1.5,
+     "gain_db": -3,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.45,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0.8
+      ],
+      [
+       1.5,
+       0
+      ]
+     ]
+    },
+    {
+     "source": {
+      "type": "instrument",
+      "program": 116,
+      "notes": [
+       [
+        0,
+        48,
+        0.8,
+        90
+       ]
+      ]
+     },
+     "start": 0.42,
+     "length": 0.9,
+     "gain_db": -3,
+     "env": {
+      "attack": 0.002,
+      "hold": 0.5980000000000001,
+      "decay": 0.3
+     }
+    },
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-dev",
+      "file": "144890",
+      "offset": 1.08,
+      "cents": -900
+     },
+     "start": 0.3,
+     "length": 0.5,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.003,
+       1
+      ],
+      [
+       0.46,
+       1,
+       "cos"
+      ],
+      [
+       0.5,
+       0
+      ]
+     ],
+     "gain_db": -6
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "variants": 3,
+   "trim_db": -5,
+   "vary": {
+    "pitch_cents": 12,
+    "gain_db": 1
+   }
+  },
+  {
+   "id": "cast_m",
+   "category": "magic",
+   "notes": "More than one colour: gold, a wide chord with sparks running up it.",
+   "layers": [
+    {
+     "source": {
+      "type": "surge",
+      "patch": "factory/pads/retro_choir",
+      "notes": [
+       [
+        0.0,
+        67,
+        0.9,
+        90
+       ],
+       [
+        0.03,
+        71,
+        0.9,
+        90
+       ],
+       [
+        0.06,
+        73,
+        0.9,
+        90
+       ],
+       [
+        0.09,
+        78,
+        0.9,
+        90
+       ]
+      ],
+      "tail": 1.0
+     },
+     "start": 0,
+     "length": 1.6,
+     "gain_db": 0,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.45,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0.8
+      ],
+      [
+       1.5,
+       0
+      ]
+     ]
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 0.3,
+     "length": 0.8,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.5599999999999999,
+       1,
+       "cos"
+      ],
+      [
+       0.8,
+       0
+      ]
+     ],
+     "gain_db": -15,
+     "pitch": 784
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 0.36,
+     "length": 0.8,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.5599999999999999,
+       1,
+       "cos"
+      ],
+      [
+       0.8,
+       0
+      ]
+     ],
+     "gain_db": -16,
+     "pitch": 988
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 0.42,
+     "length": 0.8,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.5599999999999999,
+       1,
+       "cos"
+      ],
+      [
+       0.8,
+       0
+      ]
+     ],
+     "gain_db": -17,
+     "pitch": 1109
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 0.48,
+     "length": 0.8,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.5599999999999999,
+       1,
+       "cos"
+      ],
+      [
+       0.8,
+       0
+      ]
+     ],
+     "gain_db": -18,
+     "pitch": 1480
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 0.54,
+     "length": 0.8,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.5599999999999999,
+       1,
+       "cos"
+      ],
+      [
+       0.8,
+       0
+      ]
+     ],
+     "gain_db": -19,
+     "pitch": 1976
+    },
+    {
+     "source": {
+      "type": "noise",
+      "color": "pink"
+     },
+     "start": 0.0,
+     "length": 0.7,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.42,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0
+      ]
+     ],
+     "filter": {
+      "type": "bandpass",
+      "cutoff": [
+       [
+        0,
+        500,
+        "exp"
+       ],
+       [
+        0.42,
+        3800,
+        "exp"
+       ],
+       [
+        0.7,
+        500
+       ]
+      ],
+      "q": 1.5
+     }
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "variants": 3,
+   "trim_db": -5,
+   "vary": {
+    "pitch_cents": 12,
+    "gain_db": 1
+   }
+  },
+  {
+   "id": "cast_c",
+   "category": "magic",
+   "notes": "Colourless: old machinery of brass waking, a hollow fifth.",
+   "layers": [
+    {
+     "source": {
+      "type": "osc",
+      "wave": "saw"
+     },
+     "start": 0.0,
+     "length": 1.4,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.45,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0.8
+      ],
+      [
+       1.4,
+       0
+      ]
+     ],
+     "gain_db": -10,
+     "filter": {
+      "type": "lowpass",
+      "cutoff": 900,
+      "q": 0.7071
+     },
+     "pitch": 130.8
+    },
+    {
+     "source": {
+      "type": "osc",
+      "wave": "triangle"
+     },
+     "start": 0.0,
+     "length": 1.4,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.45,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0.8
+      ],
+      [
+       1.4,
+       0
+      ]
+     ],
+     "gain_db": -11,
+     "pitch": 196
+    },
+    {
+     "source": {
+      "type": "osc",
+      "wave": "triangle"
+     },
+     "start": 0.0,
+     "length": 1.4,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.45,
+       1,
+       "cos"
+      ],
+      [
+       0.7,
+       0.8
+      ],
+      [
+       1.4,
+       0
+      ]
+     ],
+     "gain_db": -16,
+     "pitch": 523.3
+    },
+    {
+     "source": {
+      "type": "sample",
+      "library": "fsd50k-dev",
+      "file": "386111",
+      "cents": -500
+     },
+     "start": 0.42,
+     "length": 1.1,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       0.002,
+       1,
+       "db"
+      ],
+      [
+       1.1,
+       0
+      ]
+     ],
+     "gain_db": -3
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 0.43,
+     "length": 0.9,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.63,
+       1,
+       "cos"
+      ],
+      [
+       0.9,
+       0
+      ]
+     ],
+     "gain_db": -12,
+     "pitch": 523
+    },
+    {
+     "source": {
+      "type": "noise",
+      "color": "pink"
+     },
+     "start": 0.0,
+     "length": 0.6,
+     "env": [
+      [
+       0,
+       0,
+       "cos"
+      ],
+      [
+       0.36,
+       1,
+       "cos"
+      ],
+      [
+       0.6,
+       0
+      ]
+     ],
+     "gain_db": 2,
+     "filter": {
+      "type": "bandpass",
+      "cutoff": [
+       [
+        0,
+        250,
+        "exp"
+       ],
+       [
+        0.36,
+        1700,
+        "exp"
+       ],
+       [
+        0.6,
+        250
+       ]
+      ],
+      "q": 1.5
+     }
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "variants": 3,
+   "trim_db": -5,
+   "vary": {
+    "pitch_cents": 12,
+    "gain_db": 1
+   }
+  },
+  {
+   "id": "commander_cast",
+   "category": "magic",
+   "notes": "A commander is cast: under the chord the game plays in its colours, a great curtain of light coming down, drums far below. The swell crests at a second.",
+   "layers": [
+    {
+     "source": {
+      "type": "noise",
+      "color": "white"
+     },
+     "start": 0.0,
+     "length": 2.8,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       1.0,
+       1,
+       "cos"
+      ],
+      [
+       2.8,
+       0
+      ]
+     ],
+     "gain_db": 4,
+     "filter": {
+      "type": "bandpass",
+      "cutoff": [
+       [
+        0,
+        700
+       ],
+       [
+        1.1,
+        4200
+       ],
+       [
+        2.8,
+        1500
+       ]
+      ],
+      "q": 0.7
+     },
+     "spread": 0.9
+    },
+    {
+     "source": {
+      "type": "surge",
+      "patch": "giana_brotherz/pads/deep_choir",
+      "notes": [
+       [
+        0,
+        38,
+        2.0,
+        90
+       ],
+       [
+        0,
+        45,
+        2.0,
+        90
+       ],
+       [
+        0,
+        50,
+        2.0,
+        90
+       ]
+      ],
+      "tail": 1.0
+     },
+     "start": 0,
+     "length": 3.0,
+     "gain_db": -2,
+     "env": [
+      [
+       0,
+       0
+      ],
+      [
+       1.0,
+       1,
+       "cos"
+      ],
+      [
+       2.0,
+       0.7
+      ],
+      [
+       3.0,
+       0
+      ]
+     ]
+    },
+    {
+     "source": {
+      "type": "instrument",
+      "program": 47,
+      "notes": [
+       [
+        0,
+        38,
+        1.0,
+        95
+       ],
+       [
+        0.5,
+        38,
+        1.0,
+        105
+       ],
+       [
+        1.0,
+        38,
+        1.8,
+        120
+       ]
+      ]
+     },
+     "start": 0,
+     "length": 2.8,
+     "gain_db": 1,
+     "env": {
+      "attack": 0.002,
+      "hold": 2.4979999999999998,
+      "decay": 0.3
+     }
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 1.0,
+     "length": 1.3,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.9099999999999999,
+       1,
+       "cos"
+      ],
+      [
+       1.3,
+       0
+      ]
+     ],
+     "gain_db": -19,
+     "pitch": 1174.7
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 1.09,
+     "length": 1.3,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.9099999999999999,
+       1,
+       "cos"
+      ],
+      [
+       1.3,
+       0
+      ]
+     ],
+     "gain_db": -19,
+     "pitch": 1760
+    },
+    {
+     "source": {
+      "type": "modal",
+      "t_d": 700,
+      "hardness": 0.5,
+      "detune_cents": 4,
+      "ratios": [
+       1,
+       2.0,
+       2.76,
+       4.07,
+       5.4
+      ]
+     },
+     "start": 1.18,
+     "length": 1.3,
+     "env": [
+      [
+       0,
+       1,
+       "hold"
+      ],
+      [
+       0.9099999999999999,
+       1,
+       "cos"
+      ],
+      [
+       1.3,
+       0
+      ]
+     ],
+     "gain_db": -19,
+     "pitch": 2349
+    }
+   ],
+   "chain": {
+    "room": {
+     "size": 1.3,
+     "decay": 1.3,
+     "mix": 0.18
+    }
+   },
+   "channels": 2,
+   "variants": 1,
+   "trim_db": -3
+  }
+ ],
+ "variants": 4,
+ "style": {
+  "space": {
+   "size": 0.8,
+   "decay": 0.55,
+   "mix": 0.09
+  },
+  "tilt_db": -1
+ },
+ "level": {
+  "target_lufs": -17.094
+ },
+ "flows": [
+  {
+   "name": "Land, red spell, commander",
+   "sounds": [
+    "land_r",
+    "cast_r",
+    "commander_cast"
+   ],
+   "gap": 0.2
+  }
+ ]
+}

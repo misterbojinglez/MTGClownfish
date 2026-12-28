@@ -1,0 +1,60 @@
+{
+ "schema": "sfx-surge-take/1",
+ "key": "ea7814d2c944ddd242855acb76ce496a325e9893582b8ecb7e6b5e4fef3f8334",
+ "performance": {
+  "format": 1,
+  "patch": "factory/pads/retro_choir",
+  "notes": [
+   [
+    0,
+    67,
+    0.9,
+    90
+   ],
+   [
+    0.03,
+    71,
+    0.9,
+    90
+   ],
+   [
+    0.06,
+    73,
+    0.9,
+    90
+   ],
+   [
+    0.09,
+    78,
+    0.9,
+    90
+   ]
+  ],
+  "macros": {},
+  "bend": [],
+  "bend_range": 2,
+  "wheel": [],
+  "bpm": 120,
+  "tail": 1,
+  "slot": "cast_m/factory/pads/retro_choir/0/1"
+ },
+ "wav": "6abc657b48c134f96489f2928bf8947ce36c356763150a07c4606e911d684708.wav",
+ "wav_sha256": "6abc657b48c134f96489f2928bf8947ce36c356763150a07c4606e911d684708",
+ "frames": 95519,
+ "patch": {
+  "name": "Retro Choir",
+  "source": "factory",
+  "category": "Pads",
+  "license": null,
+  "sha256": "be2ac10499bf8879148f801fa541270d829bc562cef009d41d3610be086c8f8e",
+  "transpose": 0,
+  "id": "factory/pads/retro_choir"
+ },
+ "made_with": {
+  "surge": "1.3.4",
+  "plugin_sha256": "3006e82d0a15e2a31fb8e14b62038f96789c9d87bcdf561444d1318ac412bc9d",
+  "pedalboard": "0.9.26",
+  "host_sha256": "86f52f8c6b4617975520e41b531df23ab6cf0d9c1e5a7c990164b80f989075bc",
+  "music_production": "0.19.0"
+ }
+}

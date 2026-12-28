@@ -1,0 +1,66 @@
+{
+ "schema": "sfx-surge-take/1",
+ "key": "ed5e8d8c6c918e397ea345723933c0a5f8cf4d54ed6afe224d39348a38c9d4e5",
+ "performance": {
+  "format": 1,
+  "patch": "giana_brotherz/pads/deep_choir",
+  "notes": [
+   [
+    0,
+    55,
+    1,
+    90
+   ],
+   [
+    0.03,
+    58,
+    1,
+    90
+   ],
+   [
+    0.06,
+    62,
+    1,
+    90
+   ],
+   [
+    0.09,
+    67,
+    1,
+    90
+   ],
+   [
+    0.12,
+    70,
+    1,
+    90
+   ]
+  ],
+  "macros": {},
+  "bend": [],
+  "bend_range": 2,
+  "wheel": [],
+  "bpm": 120,
+  "tail": 1,
+  "slot": "cast_b/giana_brotherz/pads/deep_choir/0/2"
+ },
+ "wav": "a8ffa60a4ad2eea57ab4ed631c18b2b03193b5a05f8cee88c3ca7a4a6ea23637.wav",
+ "wav_sha256": "a8ffa60a4ad2eea57ab4ed631c18b2b03193b5a05f8cee88c3ca7a4a6ea23637",
+ "frames": 101760,
+ "patch": {
+  "name": "Deep Choir",
+  "source": "Giana Brotherz",
+  "category": "Pads",
+  "license": null,
+  "sha256": "7a84d374e678bec9ac7673937c5f3cd34badcf33cde8d53cfb6379a64ed776bb",
+  "transpose": 12,
+  "id": "giana_brotherz/pads/deep_choir"
+ },
+ "made_with": {
+  "surge": "1.3.4",
+  "plugin_sha256": "3006e82d0a15e2a31fb8e14b62038f96789c9d87bcdf561444d1318ac412bc9d",
+  "pedalboard": "0.9.26",
+  "host_sha256": "86f52f8c6b4617975520e41b531df23ab6cf0d9c1e5a7c990164b80f989075bc",
+  "music_production": "0.19.0"
+ }
+}

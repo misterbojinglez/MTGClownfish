@@ -19,10 +19,12 @@ import { Table } from './game/table';
 import { Input, type AimTarget, type InputHandlers } from './game/input';
 import { PhoneInput } from './game/phoneInput';
 import { ACT_H, areas, chipRect, phone } from './scene/phone';
+import { Peek } from './ui/peek';
+import { abilityBrief, cardBrief, type Brief, type Note } from './scene/brief';
 import { PhoneUi } from './ui/phoneUi';
 import { CameraDirector } from './game/camera';
 import { happenings, OffscreenBoards } from './game/offscreen';
-import { CONVOKE_INPUT, Hud } from './ui/hud';
+import { CONVOKE_INPUT, Hud, ptBreakdown } from './ui/hud';
 import type { BarPlace } from './ui/hud';
 import { TableTalk } from './ui/talk';
 import { stepAmbient } from './ui/ambient';
@@ -393,6 +395,7 @@ async function handle(msg: ServerMsg): Promise<void> {
       // every card in the decks kept on this machine ahead of play (in the background), so they show without Scryfall
       keepDeckImages((msg.art ?? []).flatMap((d) => d.cards));
       shuffling = `Shuffling up…\n${msg.decks.join('  vs  ')}`;
+      if (phone.on) void table.rehearse();
       break;
     case 'gameStarted':
       // the loading screen holds while the art is prepared (everything after this waits in the queue behind it);
@@ -403,6 +406,7 @@ async function handle(msg: ServerMsg): Promise<void> {
         (fn) => (skipHold = fn),
       );
       skipHold = null;
+      if (phone.on) await Promise.race([table.rehearse(), new Promise((r) => setTimeout(r, 6000))]);
       if (import.meta.env.DEV) (window as unknown as { __lastHold: unknown }).__lastHold = { ms: Math.round(performance.now() - holdFrom), status: warmUpStatus() };
       stage.setAttract(false);
       menuArt.hide();
@@ -1215,27 +1219,40 @@ const onTable: InputHandlers = {
 const hudRoot = document.getElementById('hud')!;
 /** A card held to be read, on a phone. */
 let reading = false;
+const peek = new Peek(hudRoot);
 function read(id: number | null): boolean {
   const was = reading;
-  const ability = id != null ? table.abilityAt(id) : null;
-  const card = ability?.card ?? (id != null ? table.cards.get(id)?.state : undefined);
-  showReading(card ?? null, ability ? [`${ability.kind}: ${ability.text}`] : card ? stackNotes(card) : []);
+  const ability = id != null ? table.abilityAt(id) : null, card = id != null ? table.cards.get(id)?.state : undefined;
+  const from = id != null ? table.screenBox(id) : null;
+  // (one picked out in your hand is in brief already)
+  if (from && (ability || card?.visible) && !(phone.hand && id === table.hoveredHand)) {
+    reading = true;
+    peek.show(`table ${id}`, ability ? abilityBrief(ability.kind, ability.card?.name ?? 'Ability', ability.text, ability.card) : brief(card!), from);
+  } else {
+    reading = false;
+    peek.hide();
+  }
   return was;
 }
-function showReading(card: CardState | null, notes: string[] = []): void {
-  reading = !!card?.visible;
-  hudRoot.classList.toggle('reading', reading);
-  hud.showZoom(reading ? card : null, 'left', notes);
+/** A card in brief, with how many are piled with it and what its power and toughness are made up of. */
+function brief(card: CardState): Brief {
+  const parts = ptBreakdown(card).slice(1).map((el): Note => ({ text: el.textContent ?? '', tone: el.classList.contains('up') ? 'up' : el.classList.contains('down') ? 'down' : undefined }));
+  return cardBrief(card, [...stackNotes(card).map((text) => ({ text })), ...parts]);
 }
 if (phone.on) {
   // a card held in a dialog reads the same way, and the next touch anywhere only puts it away
-  hud.onRead = (card) => showReading(card);
+  hud.onRead = (card, el) => {
+    reading = !!card?.visible;
+    if (!reading || !el) return void peek.hide();
+    const r = el.getBoundingClientRect();
+    peek.show(`page ${card!.id}`, brief(card!), { x: r.left, y: r.top, w: r.width, h: r.height });
+  };
   let away = false;
   window.addEventListener('pointerdown', (e) => {
     away = reading;
     if (!reading) return;
     e.stopPropagation();
-    showReading(null);
+    read(null);
   }, true);
   window.addEventListener('click', (e) => {
     if (!away) return;

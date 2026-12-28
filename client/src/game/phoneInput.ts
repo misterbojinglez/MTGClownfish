@@ -11,7 +11,7 @@ const HOLD_MS = 330, SLOP = 10;
 const PLAY_LIFT = 90;
 
 export interface PhoneHandlers extends InputHandlers {
-  /** show a card large, until the next touch */
+  /** show a card in brief beside itself, until `stopReading` or the next touch */
   read(id: number): void;
   /** put the card being read away; whether there was one */
   stopReading(): boolean;
@@ -26,11 +26,12 @@ export interface PhoneHandlers extends InputHandlers {
   swiped(step: number): void;
 }
 
-type Kind = 'none' | 'aim' | 'swipe' | 'lift' | 'scrub' | 'dead';
+type Kind = 'none' | 'aim' | 'swipe' | 'lift' | 'scrub' | 'read' | 'dead';
 interface Press { pointer: number; id: number | null; inHand: boolean; aim: 'attack' | 'block' | null; x: number; y: number; t: number; kind: Kind; hold: number; point: THREE.Vector3 | null }
 
 /**
- * Touches on the table, on a phone: a tap does what a click does; a finger held on a card reads it. The hand opens at
+ * Touches on the table, on a phone: a tap does what a click does; a finger held on a card reads it, and the others it slides
+ * over in turn, until it lifts. The hand opens at
  * a tap; a card lifted out of it, open or not, is played. A drag from your creature aims it, and one across the upper
  * board goes to the next opponent's.
  */
@@ -70,7 +71,7 @@ export class PhoneInput extends Input {
     this.press = p;
     p.hold = window.setTimeout(() => {
       if (this.press !== p || p.kind !== 'none' || id == null) return;
-      p.kind = 'dead';
+      p.kind = 'read';
       this.on.read(id);
     }, HOLD_MS);
   }
@@ -102,7 +103,10 @@ export class PhoneInput extends Input {
       p.kind = this.begin(p, dx, dy);
       if (p.kind === 'lift') this.table.beginDrag(p.id!);
     }
-    if (p.kind === 'aim') {
+    if (p.kind === 'read') {
+      const id = this.pick(e);
+      if (id != null) this.on.read(id);
+    } else if (p.kind === 'aim') {
       const target = this.aimTargetAt(e, { id: p.id!, kind: p.aim! });
       this.on.aimMove?.(p.aim!, p.id!, target, this.tablePoint(x, y));
       this.stage.wake(0.3);
@@ -132,6 +136,9 @@ export class PhoneInput extends Input {
     clearTimeout(p.hold);
     const dx = e.clientX - p.x, dy = e.clientY - p.y;
     switch (p.kind) {
+      case 'read':
+        this.on.stopReading();
+        return;
       case 'aim': {
         this.on.aimMove?.(p.aim!, p.id!, null, null);
         const target = cancelled ? null : this.aimTargetAt(e, { id: p.id!, kind: p.aim! });

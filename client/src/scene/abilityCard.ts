@@ -3,18 +3,20 @@ import type { CardState, StackItem } from '../protocol';
 import { onSettings, type Settings } from '../settings';
 import { EDGE_GEO, FACE_GEO, foilMaterial } from './cardMesh';
 import { OVERLAY_LAYER } from './stage';
+import { phone } from './phone';
 import { CANVAS_FONT, cardBackTexture, cardFaceTexture, fit, roundRect } from './textures';
 import { effectText, tidyMessage } from '../ui/stackText';
 import { abilityFaceAssets, faceMaterial, releaseFace, showFace } from '../rebuilt/face';
 import { SLEEVE_FOR_FINISH, sleeveMaterial } from '../rebuilt/sleeve.js';
 import { CLOCK } from '../rebuilt/common.js';
 import { wearsBling } from '../rebuilt/snapshot';
+import { abilityBrief, BriefFace } from './brief';
 
 /**
  * An ability or trigger on the stack, as a card of its own in the stack's fan (Arena's StackMiniCDC). It looks as its
  * source does on the table: a printed source shows its printed image (its foil too), with what kind of ability this is
  * and what it does on a plate over the text box; a source wearing Card Bling is the same live 3D card, with the frame,
- * finish and art, its type line and text box carrying the ability instead.
+ * finish and art, its type line and text box carrying the ability instead. On a phone it's shown in brief (brief.ts).
  */
 
 /** Picking an ability card reports this id (never a real card's): the Table maps it back to the stack item. */
@@ -44,6 +46,7 @@ export class AbilityCard {
   private sleeve: THREE.ShaderMaterial | null = null;
   private readonly dissolve = { uDissolve: { value: 0 }, uEdge: { value: new THREE.Color() }, uPhase: { value: 0 } };
   private lookKey = '';
+  private brief: BriefFace | null = null;
   private readonly unsubSettings: () => void;
   private disposed = false;
 
@@ -64,7 +67,8 @@ export class AbilityCard {
     const edge = new THREE.Mesh(EDGE_GEO, new THREE.MeshBasicMaterial({ color: '#0d0d10' }));
     this.meshes = [this.front, edge, this.plate];
     for (const m of this.meshes) this.add(m);
-    this.unsubSettings = onSettings((st) => this.dress(st));
+    // (a phone's are given their size, and their face with it, as they're put in the stack)
+    this.unsubSettings = onSettings((st) => !phone.on && this.dress(st));
   }
 
   private add(m: THREE.Mesh): void {
@@ -75,6 +79,7 @@ export class AbilityCard {
 
   /** The face in the look the source wears now (by the same rules as the card on the table: CardObject.update). */
   private dress(st: Readonly<Settings>): void {
+    if (this.brief) return;
     const key = `${st.cardStyle}|${st.cardFinish}|${st.cardFrame}|${st.cardFinishOn}|${st.cardAi}`;
     if (key === this.lookKey) return;
     this.lookKey = key;
@@ -103,7 +108,7 @@ export class AbilityCard {
       return;
     }
     void cardFaceTexture(source!).then((tex) => {
-      if (this.disposed) return;
+      if (this.disposed || this.brief) return;
       this.frontMat.map = tex;
       this.frontMat.needsUpdate = true;
     });
@@ -117,6 +122,20 @@ export class AbilityCard {
       this.front.material = this.rebuilt;
       this.plate.visible = false;
     });
+  }
+
+  /** On a phone: in brief, `w` points wide on the screen. */
+  setBrief(w: number): void {
+    if (!this.brief) {
+      this.brief = new BriefFace();
+      // (what was on its way for the face as printed isn't wanted now)
+      this.lookKey = 'brief';
+      this.frontMat.map = this.brief.map;
+      this.front.material = this.frontMat;
+      this.plate.visible = false;
+      if (this.foil) this.foil.visible = false;
+    }
+    this.brief.show(abilityBrief(this.kind, this.name, this.text, this.source), w);
   }
 
   /** The source's name as it reads on the stack ("Llanowar Elves", or the start of Forge's text). */
@@ -170,6 +189,7 @@ export class AbilityCard {
     this.unsubSettings();
     this.root.removeFromParent();
     this.texture.dispose();
+    this.brief?.dispose();
     if (this.rebuilt) releaseFace(this.rebuilt);
     // (the printed and back textures are the table's, shared: only the materials go)
     for (const m of [this.frontMat, this.rebuilt, this.sleeve]) m?.dispose();
