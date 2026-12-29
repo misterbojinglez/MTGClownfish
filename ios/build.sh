@@ -91,7 +91,7 @@ compile() {
 }
 logged compile compile
 python3 -I "$ROOT/ios/app/set-entry.py" "$APP/MTGClownfish" clownfish_entry
-logged assets xcrun actool "$ROOT/ios/app/Assets.xcassets" --compile "$APP" --platform iphoneos --minimum-deployment-target 16.0 --app-icon AppIcon --output-partial-info-plist "$B/icon.plist"
+logged assets xcrun actool "$ROOT/ios/app/Assets.xcassets" "$ROOT/ios/app/AppIcon.icon" --compile "$APP" --platform iphoneos --minimum-deployment-target 16.0 --app-icon AppIcon --output-partial-info-plist "$B/icon.plist"
 rm -rf "$APP/_CodeSignature"
 echo "built $APP ($(du -sh "$APP" | cut -f1))"
 [ -n "$INSTALL" ] || exit 0
