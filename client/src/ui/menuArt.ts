@@ -252,11 +252,13 @@ class Gallery {
     let dry = false;
     /** a few pictures ahead, so there's a choice of what goes with what */
     const fill = async (n: number) => {
-      while (pool.length < n && !dry && !this.freed) {
+      // (many in a row that can't be had: no network, and it's no use going round and round)
+      for (let missed = 0; pool.length < n && !dry && missed < 40 && !this.freed; ) {
         const art = await source();
         if (!art) dry = true;
         else {
           const s = await sketch(art);
+          missed = s ? 0 : missed + 1;
           if (s) pool.push(s);
         }
       }

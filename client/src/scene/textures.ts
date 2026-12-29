@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { CardState } from '../protocol';
+import { native } from '../native';
 
 /** The interface's typeface (theme.css --display), for text drawn onto card textures. */
 export const CANVAS_FONT = 'Alegreya, Georgia, serif';
@@ -201,7 +202,9 @@ function lookups(): Promise<Cache | null> {
   lookupStore ??= typeof caches === 'undefined' ? Promise.resolve(null) : caches.open(LOOKUPS).catch(() => null);
   return lookupStore;
 }
-const lookupUrl = (k: string) => `${location.origin}/__card-lookup/${encodeURIComponent(k)}`;
+// (only http addresses can be kept under: the iPhone app's page has one of its own, so there it's one that leads nowhere)
+const keptUnder = location.protocol.startsWith('http') ? location.origin : 'https://clownfish.invalid';
+const lookupUrl = (k: string) => `${keptUnder}/__card-lookup/${encodeURIComponent(k)}`;
 
 /** Scryfall's card object for this card, as kept from an earlier lookup (null: never looked up here). */
 async function keptLookup(k: string): Promise<any | null> {
@@ -232,6 +235,22 @@ export interface KeptArt {
 
 /** where the service worker keeps images (public/card-cache-sw.js) */
 const KEPT_IMAGES = 'card-art-v1';
+/** the iPhone app can't have a service worker: there, illustrations are fetched as they're wanted and kept here, up to this many */
+const KEEP_HERE = 300;
+
+/** An illustration: the kept copy, or fetched (and, in the iPhone app, kept). */
+async function illustration(images: Cache, url: string): Promise<Blob> {
+  const kept = await images.match(url);
+  if (kept) return kept.blob();
+  const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+  if (!res.ok) throw new Error(`${res.status}: ${url}`);
+  if (native) {
+    await images.put(url, res.clone()).catch(() => {});
+    const all = await images.keys();
+    for (const old of all.slice(0, Math.max(0, all.length - KEEP_HERE))) await images.delete(old);
+  }
+  return res.blob();
+}
 
 /**
  * Every card looked up on this machine, each to be opened for its illustration (null: it has none worth showing alone,
@@ -241,6 +260,7 @@ export async function keptArt(fetching = false): Promise<(() => Promise<KeptArt 
   const [store, images] = [await lookups(), typeof caches === 'undefined' ? null : await caches.open(KEPT_IMAGES).catch(() => null)];
   if (!store || !images) return [];
   const have = new Set((await images.keys()).map((r) => r.url).filter((u) => u.includes('/art_crop/')));
+  if (native && navigator.onLine) fetching = true;
   if (!have.size && !fetching) return [];
   // (the same card can have been looked up by name and by printing: once is enough)
   const seen = new Map<string, Request>();
@@ -263,7 +283,7 @@ export async function keptArt(fetching = false): Promise<(() => Promise<KeptArt 
     return {
       name: face.printed_name ?? face.name ?? name,
       artist: face.artist ?? card.artist ?? '',
-      load: async () => ((await images.match(url)) ?? (await fetch(url, { mode: 'cors', credentials: 'omit' }))).blob(),
+      load: () => illustration(images, url),
     };
   });
 }
