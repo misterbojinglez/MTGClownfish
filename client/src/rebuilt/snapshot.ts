@@ -102,6 +102,8 @@ function render(key: string, name: string | undefined, assets: () => Promise<Fac
       g.clip();
       g.drawImage(tmp, 0, 0);
       const blob = await new Promise<Blob | null>((res) => c.toBlob(res, 'image/webp', 0.92));
+      // (WebKit holds a canvas's pixels until it's collected)
+      c.width = c.height = tmp.width = tmp.height = 0;
       return blob ? URL.createObjectURL(blob) : null;
     })().catch((e) => {
       console.warn('card still', card.name, e);

@@ -22,6 +22,7 @@ import * as THREE from 'three';
 import type { CardState } from '../protocol';
 import type { CardFinish, CardFinishOn, CardFrame } from '../settings';
 import { cardJson, cleanText } from '../scene/textures';
+import { phone } from '../scene/phone';
 import { depthOf, ensurePlate, loadImage, plateOf, subjectThreshold, type Depth } from '../cards/prepare';
 import { cardFromJson, setIcon, symbolImages } from './scryfall.js';
 import { facePanels, layoutKind } from './layout.js';
@@ -58,6 +59,9 @@ export interface FaceAssets {
   kind: any;
   /** the words, baked for a frame (full art's are pale with a shadow; made the first time they're wanted) */
   text: (fullArt: boolean) => THREE.Texture;
+  /** lets go of them, to be made again when next wanted; when they were last (performance.now()) */
+  dropText: () => void;
+  textAt: number;
   art: THREE.Texture | null;
   aspect: number;
   depth: THREE.Texture | null;
@@ -127,6 +131,35 @@ async function makeFace(state: CardState): Promise<FaceAssets | null> {
   return buildFace(state, (await cardJson(state)) ?? localCardJson(state));
 }
 
+/*
+ * A face's words are some 8 MB, made at the size of a whole card. On a phone nearly every card is a tile of its art or
+ * shown in brief, and none of them need its words: a card there asks for them as it's drawn whole (`lazy`,
+ * wordsFor), and those not drawn for a while are let go.
+ */
+const withText = new Set<FaceAssets>();
+const TEXT_KEPT_MS = 8000;
+let noWords: THREE.DataTexture | null = null;
+function noText(): THREE.Texture {
+  if (!noWords) {
+    noWords = new THREE.DataTexture(new Uint8Array(4), 1, 1);
+    noWords.needsUpdate = true;
+  }
+  return noWords;
+}
+if (phone.on) {
+  window.setInterval(() => {
+    for (const a of withText) {
+      if (performance.now() - a.textAt > TEXT_KEPT_MS && [...a.users].every((m) => m.userData.lazyWords)) a.dropText();
+    }
+  }, 4000);
+}
+
+/** As a lazy face is drawn: its words if it's `whole`, none if they don't show. */
+export function wordsFor(m: THREE.ShaderMaterial, whole: boolean): void {
+  const a = m.userData.assets as FaceAssets | undefined;
+  if (a) m.uniforms.uText.value = whole ? a.text(m.defines.FRAME === 2) : noText();
+}
+
 const abilityFaces = new Map<string, Promise<FaceAssets | null>>();
 /**
  * An ability or trigger on the stack drawn as a card of its source's: the source's frame, name and art, with the kind
@@ -169,18 +202,30 @@ async function buildFace(state: CardState, json: any): Promise<FaceAssets | null
   const [syms, icon] = await Promise.all([symbolImages(...texts), setIcon(card.set), fontsReady()]);
   const baked = new Map<boolean, THREE.Texture>();
   const text = (fullArt: boolean) => {
+    assets.textAt = performance.now();
     if (!baked.has(fullArt)) {
       const layer = drawFace(card, panels, { w: 63, h: 88 }, syms, icon, { inks: [inksFor(panel, fk, fullArt)] });
       layer.words.getContext('2d')!.drawImage(layer.symbols, 0, 0);
+      layer.symbols.width = layer.symbols.height = 0;
       const t = new THREE.CanvasTexture(layer.words);
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = 8;
       baked.set(fullArt, t);
+      withText.add(assets);
     }
     return baked.get(fullArt)!;
   };
 
-  const assets: FaceAssets = { panel, kind: fk, text, art: null, aspect: 1.37, depth: null, threshold: 0.3, plate: null, users: new Set(), url: null, ready: Promise.resolve(), plateReady: null };
+  const dropText = () => {
+    for (const t of baked.values()) {
+      t.dispose();
+      const c = t.image as HTMLCanvasElement;
+      c.width = c.height = 0;
+    }
+    baked.clear();
+    withText.delete(assets);
+  };
+  const assets: FaceAssets = { panel, kind: fk, text, dropText, textAt: 0, art: null, aspect: 1.37, depth: null, threshold: 0.3, plate: null, users: new Set(), url: null, ready: Promise.resolve(), plateReady: null };
   const url: string | null = face.art;
   if (url) {
     const img = await loadImage(url).catch(() => null);
@@ -277,8 +322,8 @@ export function setLook(m: THREE.ShaderMaterial, finish: CardFinish, frame: Card
   return true;
 }
 
-/** Shows a face's assets on a face material, the Card Bling way. */
-export function showFace(m: THREE.ShaderMaterial, a: FaceAssets, look: Look): void {
+/** Shows a face's assets on a face material, the Card Bling way. lazy: its words only once asked for (wordsFor). */
+export function showFace(m: THREE.ShaderMaterial, a: FaceAssets, look: Look, lazy = false): void {
   const prev = m.userData.assets as FaceAssets | undefined;
   if (prev && prev !== a) prev.users.delete(m);
   m.userData.assets = a;
@@ -287,7 +332,8 @@ export function showFace(m: THREE.ShaderMaterial, a: FaceAssets, look: Look): vo
   setPanel(u, a.panel, a.kind);
   const bordered = look.frame === 'bordered';
   void faceReady(a, look);
-  u.uText.value = a.text(look.frame === 'fullart');
+  m.userData.lazyWords = lazy;
+  u.uText.value = lazy ? noText() : a.text(look.frame === 'fullart');
   u.uScrim.value = look.frame === 'fullart' ? 0.7 : 0;
   u.uPop.value = bordered ? POP : 0;
   const w = a.panel.windows[0];

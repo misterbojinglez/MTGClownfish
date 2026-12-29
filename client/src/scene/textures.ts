@@ -447,7 +447,10 @@ function effectFaceUrl(card: CardState): Promise<string | null> {
       img.crossOrigin = 'anonymous';
       img.src = url;
       await img.decode();
-      return drawFaceCanvas(card, img).toDataURL('image/webp', 0.92);
+      const c = drawFaceCanvas(card, img), face = c.toDataURL('image/webp', 0.92);
+      // (WebKit holds a canvas's pixels until it's collected)
+      c.width = c.height = 0;
+      return face;
     })().catch(() => null).then((url) => {
       // (Scryfall may answer next time)
       if (!url) effectFaces.delete(key);
@@ -458,10 +461,16 @@ function effectFaceUrl(card: CardState): Promise<string | null> {
 }
 
 /** Tokens and cards Scryfall can't find get a clean, readable stand-in face. */
+const drawnFaces = new Map<string, THREE.Texture>();
 function drawnFace(card: CardState): THREE.Texture {
+  // (all that's drawn on it: the same face is the same texture, whoever asks)
+  const key = [card.name, card.colors, card.typeLine, card.effect, card.text, card.power, card.toughness].join('|');
+  const have = drawnFaces.get(key);
+  if (have) return have;
   const t = new THREE.CanvasTexture(drawFaceCanvas(card));
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
+  drawnFaces.set(key, t);
   return t;
 }
 

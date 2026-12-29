@@ -5,7 +5,7 @@ import type { CardState } from '../protocol';
 import { CANVAS_FONT, cardBackTexture, cardFaceTexture, roundRect } from './textures';
 import { CardStatus, type StatusContext } from './cardStatus';
 import { onSettings, settings, type Settings } from '../settings';
-import { faceAssets, faceMaterial, releaseFace, setLook, showFace } from '../rebuilt/face';
+import { faceAssets, faceMaterial, releaseFace, setLook, showFace, wordsFor } from '../rebuilt/face';
 import { SLEEVE_FOR_FINISH, sleeveMaterial } from '../rebuilt/sleeve.js';
 import { CLOCK } from '../rebuilt/common.js';
 import { blingOwner } from '../rebuilt/snapshot';
@@ -565,6 +565,8 @@ export class CardObject {
 
     this.front = new THREE.Mesh(FACE_GEO, this.frontMat);
     this.front.position.z = 0.011;
+    // (a tile of its art, a card shown in brief, or one in a graveyard, behind its button, has no use for the 3D face's words)
+    if (phone.on) this.front.onBeforeRender = () => { if (this.rebuilt && this.front.material === this.rebuilt) wordsFor(this.rebuilt, !this.tile && !this.briefFace?.mesh.visible && this.state.zone !== 'Graveyard'); };
     this.back = new THREE.Mesh(FACE_GEO, this.backMat);
     this.back.rotation.y = Math.PI;
     this.back.position.z = -0.011;
@@ -705,7 +707,7 @@ export class CardObject {
           faceAssets(state).then((a) => {
             if (!a || this.disposed || this.faceKey !== want || settings.cardStyle !== '3d') return;
             this.rebuilt ??= faceMaterial(this.dissolve);
-            showFace(this.rebuilt, a, look);
+            showFace(this.rebuilt, a, look, phone.on);
             this.front.material = this.dress(this.rebuilt);
           });
         } else if (this.rebuilt) {

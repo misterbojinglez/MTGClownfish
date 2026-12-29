@@ -69,8 +69,10 @@ JNIEXPORT void JNICALL Java_tabletop_ios_App_send(JNIEnv *env, jclass c, jbyteAr
     (*env)->GetByteArrayRegion(env, bytes, 0, (jsize)text.length, text.mutableBytes);
     NSString *s = [[NSString alloc] initWithData:text encoding:NSUTF8StringEncoding];
     if (!s) return;
-    NSData *quoted = [NSJSONSerialization dataWithJSONObject:@[ s ] options:0 error:nil];
-    toPage([NSString stringWithFormat:@"__engine.message(%@[0])", [[NSString alloc] initWithData:quoted encoding:NSUTF8StringEncoding]]);
+    // (as an argument of one short script: written into a script of its own, the page would compile and keep each one)
+    dispatch_async(dispatch_get_main_queue(), ^{
+      [web callAsyncJavaScript:@"__engine.message(m)" arguments:@{ @"m": s } inFrame:nil inContentWorld:WKContentWorld.pageWorld completionHandler:nil];
+    });
   }
 }
 
