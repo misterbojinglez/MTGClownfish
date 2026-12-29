@@ -524,9 +524,7 @@ export class Hud {
     const ov = h('div', 'overlay menu start');
     const title = h('h1', 'menu-logo');
     const logo = h('img');
-    logo.src = '/logo-large.webp';
-    logo.srcset = '/logo-360.webp 360w, /logo-large.webp 960w';
-    logo.sizes = 'min(560px, 72vw)';
+    logo.src = '/logo.svg';
     logo.alt = 'MTGClownfish';
     title.append(logo);
     ov.append(title, h('p', 'sub tagline', native ? 'Play Commander Arena-style!' : 'Play Commander Arena-style, with friends, bots or both!'));

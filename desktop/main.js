@@ -75,16 +75,16 @@ function portTaken(port) {
   });
 }
 
-/** The logo for the splash, inlined (the splash is a data: page): the built client's, or the source in dev. */
+/** The logo's cards, without the name, for the splash, inlined (the splash is a data: page): the built client's, or the source in dev. */
 function splashLogo() {
   const game = gameDir();
   const tries = [
-    game && path.join(game, 'client', 'logo-360.webp'),
-    path.join(__dirname, '..', 'client', 'public', 'logo-360.webp'),
+    game && path.join(game, 'client', 'logo-mark.svg'),
+    path.join(__dirname, '..', 'client', 'public', 'logo-mark.svg'),
   ];
   for (const file of tries) {
     try {
-      if (file) return 'data:image/webp;base64,' + fs.readFileSync(file).toString('base64');
+      if (file) return 'data:image/svg+xml;base64,' + fs.readFileSync(file).toString('base64');
     } catch {}
   }
   return null;
@@ -103,7 +103,7 @@ function splash(text) {
   body { display: grid; place-items: center; text-align: center;
     background: radial-gradient(ellipse at 50% 42%, #16202a 0%, #0b0b10 60%); }
   .stage { perspective: 900px; display: grid; place-items: center; }
-  .coin { position: relative; width: 220px; height: 224px; transform-style: preserve-3d;
+  .coin { position: relative; width: 220px; height: 152px; transform-style: preserve-3d;
     animation: spin 2.4s cubic-bezier(.55,.05,.35,1) infinite; }
   .coin img { position: absolute; inset: 0; width: 100%; height: 100%; backface-visibility: hidden;
     filter: drop-shadow(0 10px 24px rgba(0,0,0,.6)); }

@@ -171,7 +171,16 @@ html.phone { height: var(--screen); overscroll-behavior: none; background: #0607
 .phone .overlay { padding-top: var(--top); }
 
 /* clear of the clock and the camera */
-.phone .menu-chips { top: calc(var(--top) + 10px); }
+/* (Card Bling in one corner, Settings in the other) */
+.phone .menu-chips { top: calc(var(--top) + 10px); left: 16px; justify-content: space-between; }
+/* along the bottom: the fan-made notice, and over it whose paintings these are, a line for the card and one for the artist */
+.phone .menu-disclaimer { bottom: calc(var(--bottom) + 4px); }
+.phone .overlay.menu { padding-top: calc(var(--top) + 50px); padding-bottom: calc(var(--bottom) + 96px); }
+@media (max-height: 740px) { .phone .overlay.menu .menu-logo img { max-height: 100px; margin-bottom: 0; } .phone .overlay.menu { gap: 10px; } }
+.phone .menu-art-credit { bottom: calc(var(--bottom) + 48px); max-width: calc(50% - 22px); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.phone .menu-art-credit b { font-size: 13px; overflow: hidden; text-overflow: ellipsis; }
+.phone .menu-art-credit.left { left: 16px; }
+.phone .menu-art-credit.right { right: 16px; }
 
 /* ---- choices, browsers and lists: the width of the screen, above the buttons ---- */
 .phone .modal, .phone .browser, .phone .overlay { z-index: 120; }

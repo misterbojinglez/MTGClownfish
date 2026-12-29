@@ -2036,6 +2036,7 @@ body.menu-art-on .overlay.setup {
 
 .overlay.menu .menu-logo img {
   max-height: 44vh;
+  margin-bottom: 14px;
 }
 
 .menu .tagline {
