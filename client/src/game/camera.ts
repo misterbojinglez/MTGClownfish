@@ -150,6 +150,20 @@ export class CameraDirector {
     this.sliding = gsap.to(st, { at: to, duration: seconds, ease: 'power3.out', onUpdate: () => this.slideTo(st.at) });
   }
 
+  private lastTimer = 0;
+
+  /** Only one opponent left on a phone: once the defeat has been seen, their board slides in if a beaten one's is showing. */
+  private lastOpponent(was: GameState, now: GameState): void {
+    const left = (s: GameState) => s.players.filter((p) => !p.lost && p.id !== this.localId);
+    if (left(now).length !== 1 || left(was).length < 2) return;
+    clearTimeout(this.lastTimer);
+    this.lastTimer = window.setTimeout(() => {
+      const s = this.state, rest = s ? left(s) : [];
+      if (!s || s.gameOver || rest.length !== 1 || !s.players.find((p) => p.id === this.shownOpponent)?.lost) return;
+      this.showOpponent(rest[0].id, 0.5);
+    }, 2600);
+  }
+
   /** A finger has let go of the upper board: on to the next one that way, or back. */
   settleSlide(step: number): void {
     const all = this.opponents, now = Math.max(0, all.indexOf(this.shownOpponent ?? -1));
@@ -192,8 +206,10 @@ export class CameraDirector {
 
   /** Called with every update before it animates, so the camera is already looking where things happen. */
   update(state: GameState, localId: number, events: GameEvent[], selection: Selection, targetable: Set<number> = new Set()): void {
+    const was = this.state;
     this.state = state;
     if (this.reseating) return;
+    if (phone.on && was) this.lastOpponent(was, state);
     const seats = seatFrames(state, localId).length;
     if (this.frames.length !== seats || this.localId !== localId) {
       this.localId = localId;
@@ -394,12 +410,7 @@ export class CameraDirector {
   reseat(seconds: number): number {
     // framing one seat (turned toward it), the camera first comes back to the whole table, so the table isn't
     // seen spinning while the seats move; returns how long that takes, for the seats to wait
-    if (phone.on) {
-      // the one still playing comes into view before the others' boards go
-      const left = this.state?.players.find((p) => !p.lost && p.id !== this.localId);
-      if (left) this.showOpponent(left.id, 0.5);
-    }
-    const lead = phone.on ? 0.6 : this.multiplayer && (this.mode.kind !== 'table' || this.manual) ? 0.8 : 0;
+    const lead = this.multiplayer && (this.mode.kind !== 'table' || this.manual) ? 0.8 : 0;
     if (lead) this.stage.setView(this.viewFor({ kind: 'table' }), lead);
     this.reseating = true;
     clearTimeout(this.restoreTimer);

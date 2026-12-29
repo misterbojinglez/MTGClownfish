@@ -51,6 +51,12 @@ enum AiSkill {
 
     static final AiSkill DEFAULT = HARD;
 
+    /**
+     * -Dbridge.lightBots=true: the look-ahead at Forge's limits for a phone (about 0.6 s a decision and 2.5 s a turn), not
+     * the desktop maximum's 1.5 s and 6 s: it's most of the engine's work, and so most of its heat.
+     */
+    private static final boolean LIGHT = Boolean.getBoolean("bridge.lightBots");
+
     /** By name as the client sends it ("easy", "medium", "hard", "expert"); anything else is the default. */
     static AiSkill parse(final String s) {
         if (s == null) return DEFAULT;
@@ -94,12 +100,13 @@ enum AiSkill {
 
     /** Puts every AI at the table to its level's look-ahead, once the game has its players. */
     static void apply(final Game game) {
+        if (LIGHT) game.AI_FLAT_MONTE_CARLO_LITE = true;
         for (final Player p : game.getPlayers()) {
             if (!(p.getController() instanceof PlayerControllerAi pc)) continue;
             final AiSkill skill = of(p);
             final AiController ai = pc.getAi();
             ai.setFlatMonteCarloOverride(skill.lookAhead);
-            ai.setFlatMonteCarloMaxOverride(skill.maximum);
+            ai.setFlatMonteCarloMaxOverride(skill.maximum && !LIGHT);
             final String profile = pc.getLobbyPlayer() instanceof forge.ai.LobbyPlayerAi lp ? lp.getAiProfile() : "?";
             System.out.println("[skill] " + p.getName() + " plays at " + skill.id() + " (profile " + profile + ")");
         }

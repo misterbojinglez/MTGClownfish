@@ -637,9 +637,9 @@ export class Table {
 
   // ---- down to two: the table closes up into a duel ---------------------------------------------------
 
-  /** A game that began with three or four, down to you and one other, still going, not yet a duel. */
+  /** A game that began with three or four, down to you and one other, still going, not yet a duel. Never on a phone: there every board keeps its place. */
   private duelDue(state: GameState): boolean {
-    if (this.reseatDone || state.gameOver || state.players.length <= 2) return false;
+    if (phone.on || this.reseatDone || state.gameOver || state.players.length <= 2) return false;
     const left = state.players.filter((p) => !p.lost);
     return left.length === 2 && left.some((p) => p.id === this.localId);
   }

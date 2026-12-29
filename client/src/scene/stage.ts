@@ -164,6 +164,8 @@ export class Stage {
   private wakeUntil = 0;
   /** something opaque lies over the whole table (the start screen's art): two frames a second keep it ready to be seen */
   private covered = false;
+  /** when something last moved, or was touched */
+  private movedAt = 0;
   setCovered(on: boolean): void {
     if (this.covered && !on) this.nextFrameAt = 0;
     this.covered = on;
@@ -307,7 +309,8 @@ export class Stage {
       case '30':
         return 1000 / 30;
       default:
-        return moving ? 1000 / 60 : 1000 / 30;
+        // (a phone's table that has been still a while: what drifts on it is slow, and every frame is warmth in the hand)
+        return moving ? 1000 / 60 : phone.on && performance.now() - this.movedAt > 3000 ? 1000 / 15 : 1000 / 30;
     }
   }
 
@@ -877,7 +880,8 @@ export class Stage {
     this.frame(now);
     // asked for within one refresh of when it's due, the next refresh is the one. Only over the still table's long
     // waits: in motion a timer waking late would now and then drop a frame
-    const wait = this.nextFrameAt - performance.now() - this.refresh * 0.7;
+    // (looking up 30 times a second at least, so that whatever starts to move is drawn as soon as ever)
+    const wait = Math.min(this.nextFrameAt - performance.now(), this.covered ? 500 : 1000 / 30) - this.refresh * 0.7;
     if (wait > this.refresh) window.setTimeout(() => requestAnimationFrame(this.loop), wait);
     else requestAnimationFrame(this.loop);
   };
@@ -886,9 +890,11 @@ export class Stage {
     // the display refreshes at 60-144 Hz; draw only as often as the setting asks (Auto: 60 fps while
     // anything moves, 30 when the table is still, where what drifts moves slowly enough to look the same)
     const moving = this.moving(now);
+    if (moving) this.movedAt = now;
     const interval = this.frameInterval(moving);
     if (interval > 0) {
       // 1 ms early is fine: vsync timestamps jitter, and a frame missed by a hair would wait a whole refresh
+      if (moving && !this.covered) this.nextFrameAt = Math.min(this.nextFrameAt, now + interval);
       if (now < this.nextFrameAt - 1) return;
       this.nextFrameAt += interval;
       if (this.nextFrameAt < now) this.nextFrameAt = now;

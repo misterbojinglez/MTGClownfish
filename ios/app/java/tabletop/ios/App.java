@@ -37,6 +37,8 @@ public final class App {
         System.setProperty("user.home", docs);
         System.setProperty("forge.assets", NSBundle.getMainBundle().getBundlePath());
         System.setProperty("bridge.port", "0");
+        // (the bots' look-ahead at a phone's limits: most of the engine's work, and so of its heat)
+        System.setProperty("bridge.lightBots", "true");
         System.setProperty("bridge.logs", docs + "/logs");
         // the last run's log, in the Files app; from Xcode's tools (--console) it goes there instead
         if (!asked.contains("--console")) {
