@@ -195,3 +195,22 @@
 .phone .overlay.gameover h1 { font: 800 62px/1 Alegreya, serif; letter-spacing: 0; text-shadow: 0 3px 18px rgba(0, 0, 0, 0.6); }
 .phone .overlay.gameover .sub { color: var(--ink-2); font: 500 18px/1.3 var(--ui); }
 .phone .overlay.gameover .setup-actions { width: 100%; max-width: 400px; margin-top: 14px; }
+
+/* ---- a friend's game: the code (near the top, clear of the keyboard), and the lobby ---- */
+.phone .overlay.menu.join { justify-content: flex-start; align-items: center; padding: calc(var(--top) + 26px) 20px calc(var(--bottom) + 14px); background: rgba(9, 11, 15, 0.72); }
+.phone .overlay.menu.join .menu-logo img { width: 150px; }
+.phone .overlay.menu.join .tagline { margin: 16px 0 14px; color: var(--gilt-hi); font: 700 25px/1.15 Alegreya, serif; }
+.phone .join-form { width: 100%; max-width: 400px; }
+.phone .join-form .join-code { min-height: 58px; font: 800 26px/1 Alegreya, serif; font-variant-numeric: lining-nums; text-align: center; letter-spacing: 0.1em; }
+.phone .join-code::placeholder { font: 500 17px/1 var(--ui); letter-spacing: 0; }
+.phone .paste-bad { padding: 11px 14px; border-radius: 13px; background: #3a1f20; color: #ffd0c8; font: 500 16px/1.35 var(--ui); text-align: left; }
+.phone .lobby-share { gap: 2px; padding: 12px 14px; border-radius: 18px; background: rgba(21, 24, 31, 0.94); }
+.phone .lobby-code-label { color: var(--ink-2); font: 500 15px/1.2 var(--ui); }
+.phone .lobby-code { font: 800 32px/1.1 Alegreya, serif; font-variant-numeric: lining-nums; text-shadow: none; }
+.phone .lobby-seats { max-height: none; overflow: visible; }
+.phone .lobby .seat-role { flex: none; text-align: right; }
+.phone .lobby-tag { padding: 2px 8px; font: 700 14px/1.2 var(--ui); }
+.phone .overlay.setup .deck-tile.readonly { border-color: transparent; background: none; }
+.phone .overlay.setup .deck-tile.readonly::after { display: none; }
+.phone .lobby-wait { color: var(--ink); font: 500 16px/1.3 var(--ui); text-align: center; }
+.phone #hud:has(.overlay.join) .menu-art-credit { display: none; }

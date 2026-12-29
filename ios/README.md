@@ -18,6 +18,8 @@ same app, compiled ahead of time by RoboVM (MobiVM 2.3.24) along Forge's own for
 - `build/` (not in git): copies of Forge and the Maven folder, the compiler's cache, the app.
 - `engine-test/`: the first test of the engine on an iPhone, kept as a record.
 
-Not in the app: Tabletalk, gameplans, online play. The bridge must keep to Java that the iOS runtime has: no
+A friend's game can be joined with its code (the page then talks to their computer through the relay, and the app's own
+engine waits), but not hosted: iOS would stop the game for everyone whenever the app is in the background.
+Not in the app: Tabletalk, gameplans, hosting. The bridge must keep to Java that the iOS runtime has: no
 `ConcurrentHashMap.newKeySet`, `Class.getRecordComponents` or `StackWalker`.
 The log of the last run is `log.txt` in the app's folder in the Files app.

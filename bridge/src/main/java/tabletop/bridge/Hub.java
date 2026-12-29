@@ -20,6 +20,9 @@ import java.util.function.Predicate;
 final class Hub {
     private Hub() { }
 
+    /** what the page and the engine say to each other, as a number: PROTOCOL in protocol.ts, and raised with it */
+    private static final int PROTOCOL = 1;
+
     private static final Map<String, Client> CLIENTS = new ConcurrentHashMap<>();
     private static final Map<Client.Pipe, Client> BY_PIPE = new ConcurrentHashMap<>();
     /** tokens first seen on a relayed connection; a relayed connection can only ever be one of these */
@@ -91,6 +94,7 @@ final class Hub {
         welcome.addProperty("type", "welcome");
         welcome.addProperty("returning", returning && c.gui != null);
         welcome.addProperty("remote", pipe.remote());
+        welcome.addProperty("protocol", PROTOCOL);
         // where friends join (this computer's browser offers "Join a game" by opening the relay's page)
         if (!pipe.remote()) {
             final String relay = RelayLink.relayUrl();

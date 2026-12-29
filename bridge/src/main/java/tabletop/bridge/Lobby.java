@@ -104,12 +104,12 @@ final class Lobby {
         }
         if (!c.remote()) return;
         if (playing) {
-            refuse(c, "That game has already started.");
+            dismiss(c, "That game has already started.");
             return;
         }
         final Seat free = seats.stream().filter(s -> "open".equals(s.kind)).findFirst().orElse(null);
         if (free == null) {
-            refuse(c, "That table is full.");
+            dismiss(c, "That table is full.");
             return;
         }
         free.kind = "human";
@@ -120,15 +120,6 @@ final class Lobby {
         free.ready = false;
         System.out.println("[lobby] " + free.name + " joined");
         broadcast();
-    }
-
-    private static void refuse(final Client c, final String reason) {
-        final JsonObject m = new JsonObject();
-        m.addProperty("type", "lobbyClosed");
-        m.addProperty("reason", reason);
-        c.send(m);
-        if (link != null && c.pipe() != null) link.kick(c.pipe());
-        Hub.forget(c);
     }
 
     private static void hostLobby(final Client c, final JsonObject msg) {
@@ -303,13 +294,21 @@ final class Lobby {
         broadcast();
     }
 
-    /** Tell a friend their seat is gone, and let them go. */
+    /** Tell a friend there's no seat for them (any more), and let them go. */
     private static void dismiss(final Client c, final String reason) {
         final JsonObject m = new JsonObject();
         m.addProperty("type", "lobbyClosed");
         m.addProperty("reason", reason);
-        c.send(m);
-        if (link != null && c.pipe() != null) link.kick(c.pipe());
+        final Client.Pipe pipe = c.pipe();
+        if (pipe != null) {
+            // straight down the line, not by way of the outbox: the line is closed right behind it
+            try {
+                pipe.send(m.toString());
+            } catch (final RuntimeException e) {
+                System.err.println("[lobby] " + c.name + " couldn't be told: " + e.getMessage());
+            }
+            if (link != null) link.kick(pipe);
+        }
         Hub.forget(c);
     }
 

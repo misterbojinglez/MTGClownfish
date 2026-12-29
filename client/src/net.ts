@@ -1,5 +1,5 @@
 import { native, NativeLink } from './native';
-import type { Action, DeckInfo, GameplanInfo, PreconInfo, SeatDeckSpec, ServerMsg } from './protocol';
+import { type Action, type DeckInfo, type GameplanInfo, type PreconInfo, PROTOCOL, type SeatDeckSpec, type ServerMsg } from './protocol';
 
 type Listener = (msg: ServerMsg) => void;
 
@@ -57,20 +57,78 @@ export class Bridge {
   private retries = 0;
   /** the iPhone app's engine takes a while to load, and the menus don't wait for it: what was asked of it meanwhile */
   private readonly held: string[] = [];
+  /** the iPhone app's line to its own engine, kept while it's in a friend's game */
+  private engine: NativeLink | null = null;
+  /** in a friend's game, or on the way into one */
+  away = false;
+  /** whether the friend's computer has answered yet */
+  private heard = false;
+  private lastHeard = 0;
+  /** why the host let you go */
+  private farewell = '';
+  private retry = 0;
 
   constructor(private url = 'ws://127.0.0.1:7777') {}
 
-  /** Point at another endpoint (the relay, for a friend's game) and connect there. */
-  setUrl(url: string): void {
+  /** Join a friend's game: from here on the page talks to their computer, through the relay. */
+  join(url: string): void {
+    this.away = true;
+    this.heard = false;
+    this.farewell = '';
+    this.switchTo(url);
+  }
+
+  /** Leave a friend's game for good. The iPhone app goes back to its own engine, which has been there all along. */
+  leaveJoined(): void {
+    if (!this.away) return;
+    this.stopped = true;
+    this.drop();
+    if (!native) return;
+    this.away = false;
+    this.switchTo(this.url);
+  }
+
+  private drop(): void {
+    clearTimeout(this.retry);
+    const old = this.ws;
+    this.ws = null;
+    if (old && old !== this.engine) {
+      old.onclose = null;
+      old.onmessage = null;
+      old.close();
+    }
+  }
+
+  private switchTo(url: string): void {
+    this.drop();
     this.url = url;
     this.stopped = false;
     this.retries = 0;
-    const old = this.ws;
-    this.ws = null;
-    if (old) {
-      old.onclose = null;
-      old.close();
-    }
+    // (another engine, with precons of its own)
+    this.precons.clear();
+    this.connect();
+  }
+
+  /**
+   * The page is looked at again. A phone puts a page to sleep in the background, and its connection may have died
+   * without a word: ask, and connect anew if no answer comes. The seat is kept meanwhile (the hello's token).
+   */
+  wake(): void {
+    if (!this.away || this.stopped) return;
+    const ws = this.ws;
+    if (ws?.readyState === WebSocket.CONNECTING) return;
+    if (ws?.readyState !== WebSocket.OPEN) return this.again();
+    const since = this.lastHeard;
+    ws.send(JSON.stringify({ type: 'ping' }));
+    setTimeout(() => {
+      if (this.ws === ws && this.lastHeard === since) this.again();
+    }, 3000);
+  }
+
+  private again(): void {
+    this.drop();
+    this.setConnected(false);
+    this.retries = 0;
     this.connect();
   }
 
@@ -81,30 +139,44 @@ export class Bridge {
 
   connect(): void {
     if (this.stopped) return;
-    const ws = native ? new NativeLink() : new WebSocket(this.url);
+    clearTimeout(this.retry);
+    const own = native && !this.away;
+    if (own && this.engine) {
+      // back from a friend's game
+      this.ws = this.engine;
+      this.setConnected(this.engine.readyState === WebSocket.OPEN);
+      return;
+    }
+    const ws = own ? (this.engine = new NativeLink()) : new WebSocket(this.url);
     this.ws = ws;
     ws.onopen = () => {
-      this.retries = 0;
       // who this is: a returning token gets its seat (and its game) back
-      ws.send(JSON.stringify({ type: 'hello', token: playerToken(), name: playerName() }));
-      for (const text of this.held.splice(0)) ws.send(text);
-      this.setConnected(true);
+      ws.send(JSON.stringify({ type: 'hello', token: playerToken(), name: playerName(), protocol: PROTOCOL }));
+      if (ws === this.engine) for (const text of this.held.splice(0)) ws.send(text);
+      if (this.ws === ws) this.setConnected(true);
     };
     ws.onclose = (ev: { code: number; reason: string }) => {
       if (this.ws !== ws) return;
       this.setConnected(false);
-      if (ev.code === 4404 || ev.code === 4403) {
-        this.stopped = true;
-        for (const l of this.closedListeners) l(ev.reason || 'That game has closed.');
-        return;
-      }
+      if (ev.code === 4404 || ev.code === 4403) return this.gone(ev.reason || 'That game has closed.');
+      // (let go by the host, who has usually said why)
+      if (this.away && ev.code === 1000) return this.gone(this.farewell || 'The host closed the game, or gave your seat away.');
       // the bridge booting, the host reconnecting (4000) or away (4001): keep trying, gently
       this.retries++;
-      setTimeout(() => this.connect(), Math.min(5000, 600 * this.retries));
+      // (a game never reached is given up on, so nobody is left looking at "Joining…")
+      if (this.away && !this.heard && this.retries > 5) return this.gone(ev.code === 4001 ? 'The host is away. Try again when they’re back.' : 'That game couldn’t be reached. Check your connection and try again.');
+      this.retry = window.setTimeout(() => this.connect(), Math.min(5000, 600 * this.retries));
     };
     ws.onerror = () => ws.close();
     ws.onmessage = (ev: { data: unknown }) => {
+      // (what the app's own engine says while you're in a friend's game is nothing to do with it)
+      if (this.ws !== ws) return;
+      // (heard from, not just let in: the relay opens a line even to a host who's away, and closes it again)
+      this.retries = 0;
+      this.heard = true;
+      this.lastHeard = performance.now();
       const msg = JSON.parse(ev.data as string) as ServerMsg;
+      if (msg.type === 'lobbyClosed') this.farewell = msg.reason;
       // deck checks answer the setup screen directly, outside the game's message queue
       if (msg.type === 'deckInfo') {
         this.deckWaiters.get(msg.id)?.(msg);
@@ -126,6 +198,13 @@ export class Bridge {
     };
   }
 
+  /** No such game, or not any more. */
+  private gone(reason: string): void {
+    this.leaveJoined();
+    this.stopped = !native;
+    for (const l of this.closedListeners) l(reason);
+  }
+
   private setConnected(v: boolean): void {
     this.connected = v;
     for (const l of this.statusListeners) l(v);
@@ -141,7 +220,7 @@ export class Bridge {
 
   private send(obj: object): void {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj));
-    else if (native) this.held.push(JSON.stringify(obj));
+    else if (native && !this.away) this.held.push(JSON.stringify(obj));
   }
 
   // ---- online lobby ----

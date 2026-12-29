@@ -13,6 +13,12 @@ const engine = w.webkit?.messageHandlers?.engine;
 /** whether this is the iPhone app */
 export const native = !!engine;
 
+/**
+ * The relay friends' games are joined through (DEFAULT_RELAY in RelayLink.java; the desktop hears it from its engine,
+ * but the app's own may still be loading its cards). ?relayAt= is for testing: the app opens its page itself.
+ */
+export const RELAY = new URLSearchParams(location.search).get('relayAt') ?? 'https://mtgclownfish-relay.mtgclownfish.workers.dev';
+
 /** A line in the app's log (Documents/log.txt). */
 export function appLog(text: string): void {
   engine?.postMessage(`log ${text}`);

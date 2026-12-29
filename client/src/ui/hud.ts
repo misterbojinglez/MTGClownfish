@@ -511,8 +511,9 @@ export class Hud {
     this.handlers = handlers;
   }
 
-  setConnection(connected: boolean): void {
-    this.status.textContent = connected ? '' : native ? 'Loading the cards…' : 'Connecting to the rules engine…';
+  /** away: it's a friend's game that's out of reach */
+  setConnection(connected: boolean, away = false): void {
+    this.status.textContent = connected ? '' : away ? 'Reconnecting to the game…' : native ? 'Loading the cards…' : 'Connecting to the rules engine…';
     this.status.classList.toggle('show', !connected);
   }
 
@@ -561,7 +562,7 @@ export class Hud {
     ov.append(row);
     if (onOnline) {
       const b = h('button', 'menu-online');
-      b.append(onlineMark(), h('span', 'menu-online-title', 'Play online'), h('span', 'menu-online-desc', 'Host a game for friends, or join one with a code'));
+      b.append(onlineMark(), h('span', 'menu-online-title', native ? 'Join a game' : 'Play online'), h('span', 'menu-online-desc', native ? 'Play at a friend’s table with their code' : 'Host a game for friends, or join one with a code'));
       b.onclick = () => onOnline();
       ov.append(b);
     }
@@ -1049,13 +1050,20 @@ export class Hud {
     this.root.querySelectorAll('.overlay').forEach((e) => e.remove());
   }
 
-  gameOver(won: boolean, winner: string | null, onAgain: () => void): void {
+  /** onAgain: null at an online table, which plays again from its lobby */
+  gameOver(won: boolean, winner: string | null, onAgain: (() => void) | null): void {
     this.closeOverlay();
     const ov = h('div', `overlay gameover ${won ? 'won' : 'lost'}`);
-    ov.append(h('h1', '', won ? 'Victory' : 'Defeat'), h('p', 'sub', winner ? (winner === 'You' ? 'You win' : `${winner} wins`) : 'Draw'));
+    ov.append(h('h1', '', won ? 'Victory' : 'Defeat'), h('p', 'sub', winner ? (won || winner === 'You' ? 'You win' : `${winner} wins`) : 'Draw'));
     const row = h('div', 'setup-actions');
-    const menu = h('button', 'sub-btn wide', 'Main menu');
+    const menu = h('button', onAgain ? 'sub-btn wide' : 'main-btn wide', onAgain ? 'Main menu' : 'Back to the lobby');
     menu.onclick = () => this.handlers.exitToMenu();
+    if (!onAgain) {
+      row.append(menu);
+      ov.append(row);
+      this.root.append(ov);
+      return;
+    }
     const again = h('button', 'main-btn wide', 'Play again');
     again.onclick = onAgain;
     row.append(menu, again);

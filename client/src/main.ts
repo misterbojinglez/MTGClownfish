@@ -10,8 +10,8 @@ import './uiScale';
 import * as THREE from 'three';
 import gsap from 'gsap';
 import { Bridge } from './net';
-import { appLog, native } from './native';
-import type { CardState, GameState, RequestMsg, ServerMsg, UpdateMsg } from './protocol';
+import { appLog, native, RELAY } from './native';
+import { type CardState, type GameState, PROTOCOL, type RequestMsg, type ServerMsg, type UpdateMsg } from './protocol';
 import { exileStripAnchor, HAND, hitCounterRow, hitCounters, stackKey, panelHeaders, promptRoom, seating } from './scene/layout';
 import { CARD_H } from './scene/cardMesh';
 import { Stage } from './scene/stage';
@@ -78,7 +78,7 @@ const onRelay = !native && !overLan && (new URLSearchParams(location.search).has
 const relaySocket = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
 const bridge = new Bridge(overLan ? `${relaySocket}/engine` : `ws://127.0.0.1:${bridgePort}`);
 /** the relay's web address (from the bridge's welcome), for "Join a friend's game" */
-let relayHttp: string | null = onRelay ? `${location.protocol}//${location.host}` : null;
+let relayHttp: string | null = native ? RELAY : onRelay ? `${location.protocol}//${location.host}` : null;
 
 let lastSetup: GameSetup = { format: 'constructed', players: 2, decks: [], names: [] };
 let gameOverShown = false;
@@ -452,8 +452,9 @@ async function handle(msg: ServerMsg): Promise<void> {
       hud.showVote(msg);
       break;
     case 'welcome':
-      if (msg.relay !== undefined) relayHttp = msg.relay ?? null;
-      cameBack = !!msg.returning && !inGame;
+      if (msg.relay !== undefined && !native) relayHttp = msg.relay ?? null;
+      // (into a friend's game you've just asked to be let: nothing to ask again)
+      cameBack = !!msg.returning && !msg.remote && !inGame;
       break;
     case 'lobby':
       // drawn now unless a game is on screen (then when the player leaves it), or one is being restarted
@@ -464,9 +465,11 @@ async function handle(msg: ServerMsg): Promise<void> {
       lobby.update(msg, !inGame && !restarting);
       break;
     case 'lobbyClosed':
+      if (bridge.away) lastCode('');
       lobby.clear();
       if (inGame) leaveTable();
-      if (onRelay) showJoin(msg.reason);
+      bridge.leaveJoined();
+      if (onRelay || native) showJoin(msg.reason);
       else {
         hud.toast(msg.reason, 'error');
         showMenu();
@@ -661,7 +664,7 @@ function showGameOver(): void {
       if (won) sfx.victory();
       else sfx.defeat();
     }, 700);
-    setTimeout(() => hud.gameOver(won, s.winner, () => startGame(lastSetup)), 900);
+    setTimeout(() => hud.gameOver(won, s.winner, lobby.current ? null : () => startGame(lastSetup)), 900);
   });
 }
 
@@ -732,8 +735,8 @@ function showMenu(): void {
       if (setup) startGame(setup);
       else showMenu();
     },
-    // (the iPhone app is for games against the bots)
-    native ? undefined : () => onlineChooser(document.getElementById('hud')!, relayHttp, (format, players) => void hostOnline(format, players)),
+    // (the iPhone app doesn't host: iOS would stop the game for everyone whenever the app is in the background)
+    native ? () => showJoin(null) : () => onlineChooser(document.getElementById('hud')!, relayHttp, (format, players) => void hostOnline(format, players)),
   );
 }
 
@@ -746,18 +749,31 @@ async function hostOnline(format: 'constructed' | 'commander', players: number):
   bridge.hostLobby(format, players, name);
 }
 
-/** The relay's page: join a friend's game by code (?join=CODE fills it in). */
+/** The code of the game you're in, kept so that opening the page or the app again finds the way back to your seat. */
+function lastCode(set?: string): string {
+  try {
+    if (set !== undefined) localStorage.setItem('mtg-tabletop.joined', set);
+    return localStorage.getItem('mtg-tabletop.joined') ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/** The relay's page and the iPhone app: join a friend's game by code (?join=CODE fills it in). */
 function showJoin(message: string | null): void {
   menuArt.show();
-  const prefill = new URLSearchParams(location.search).get('join') ?? '';
+  const prefill = new URLSearchParams(location.search).get('join') ?? lastCode();
   joinScreen(document.getElementById('hud')!, prefill, message, (code) => {
     hud.loading('Joining…');
-    bridge.setUrl(`${relaySocket}/join/${code}`);
-  });
+    lastCode(code);
+    bridge.join(`${(relayHttp ?? relaySocket).replace(/^http/, 'ws')}/join/${code}`);
+  }, native ? showMenu : undefined);
 }
 
 const lobby = new LobbyView(document.getElementById('hud')!, bridge, deckSetup, (text, kind) => hud.toast(text, kind));
 lobby.onLeave = () => {
+  lastCode('');
+  bridge.leaveJoined();
   if (onRelay) showJoin(null);
   else showMenu();
 };
@@ -765,11 +781,22 @@ lobby.onLeave = () => {
 bridge.onClosed((reason) => {
   lobby.clear();
   if (inGame) leaveTable();
+  // (the code stays in its box, to be put right if it was mistyped, but isn't kept)
   showJoin(reason);
+  lastCode('');
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) bridge.wake();
 });
 
 bridge.onMessage((msg) => {
   if (msg.type === 'pong') return;
+  // a friend's copy that speaks another version of the game's language: said now, not found out halfway through a turn
+  if (msg.type === 'welcome' && msg.remote && (msg.protocol ?? 1) !== PROTOCOL) {
+    bridge.leaveLobby();
+    bridge.leaveJoined();
+    return showJoin((msg.protocol ?? 1) < PROTOCOL ? 'Your friend’s MTGClownfish is older than yours. Ask them to update it, then join again.' : 'Your friend’s MTGClownfish is newer than yours. Update this one, then join again.');
+  }
   if (msg.type === 'loop') return loopStatus(msg);
   // conversation doesn't wait behind the table's animations (a remark on the game does, so it can't give away
   // what hasn't been shown yet)
@@ -787,7 +814,7 @@ bridge.onMessage((msg) => {
   void drain();
 });
 bridge.onStatus((connected) => {
-  hud.setConnection(connected);
+  hud.setConnection(connected, bridge.away);
   if (connected) sendOptions();
 });
 

@@ -174,7 +174,8 @@ export class LobbyView {
       ready.disabled = s.playing;
       ready.onclick = () => this.bridge.lobbySeat({ ready: !me.ready });
       actions.append(ready);
-      if (me.ready) ov.append(h('div', 'paste-note lobby-wait', 'Waiting for the host to start'));
+      if (s.playing) ov.append(h('div', 'paste-note lobby-wait', 'The game you left is still being played. You can join in again when it’s over.'));
+      else if (me.ready) ov.append(h('div', 'paste-note lobby-wait', 'Waiting for the host to start'));
     }
     ov.append(actions);
     this.root.append(ov);
@@ -345,9 +346,9 @@ export function cleanCode(raw: string): string {
 
 /**
  * The relay's page (what a friend opens): the logo, their name, the code. Resolves when they press Join.
- * message: why they're here again (the game closed, the code didn't work).
+ * message: why they're here again (the game closed, the code didn't work). onBack: the iPhone app's way to its menu.
  */
-export function joinScreen(root: HTMLElement, prefill: string, message: string | null, onJoin: (code: string, name: string) => void): void {
+export function joinScreen(root: HTMLElement, prefill: string, message: string | null, onJoin: (code: string, name: string) => void, onBack?: () => void): void {
   root.querySelectorAll('.overlay').forEach((e) => e.remove());
   const ov = h('div', 'overlay menu join');
   const title = h('h1', 'menu-logo');
@@ -360,6 +361,8 @@ export function joinScreen(root: HTMLElement, prefill: string, message: string |
   const name = h('input', 'paste-name');
   name.placeholder = 'Your name';
   name.maxLength = 24;
+  name.setAttribute('aria-label', 'Your name');
+  name.autocomplete = 'off';
   name.value = playerName();
   const code = h('input', 'paste-name join-code');
   code.placeholder = 'Game code, e.g. K7Q-4MX';
@@ -367,6 +370,7 @@ export function joinScreen(root: HTMLElement, prefill: string, message: string |
   code.value = prefill;
   code.autocapitalize = 'characters';
   code.spellcheck = false;
+  code.autocomplete = 'off';
   code.oninput = () => (code.value = cleanCode(code.value).replace(/^(...)(.+)$/, '$1-$2'));
   code.oninput(new Event('input'));
   const go = h('button', 'main-btn wide glow', 'Join');
@@ -386,10 +390,16 @@ export function joinScreen(root: HTMLElement, prefill: string, message: string |
     };
   }
   form.append(name, code, go);
+  if (onBack) {
+    const back = h('button', 'sub-btn wide', 'Back');
+    back.onclick = onBack;
+    form.append(back);
+  }
   if (message) form.append(h('div', 'paste-bad', message));
   ov.append(form);
   root.append(ov);
-  (prefill && name.value ? go : name.value ? code : name).focus();
+  // (on a phone that would bring the keyboard up over the screen before it's been seen)
+  if (!phone.on) (prefill && name.value ? go : name.value ? code : name).focus();
 }
 
 /**

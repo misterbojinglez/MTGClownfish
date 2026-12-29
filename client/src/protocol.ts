@@ -437,7 +437,7 @@ export type ServerMsg =
   | GameplanInfo
   | LobbyState
   | { type: 'lobbyClosed'; reason: string }
-  | { type: 'welcome'; returning: boolean; remote: boolean; relay?: string | null }
+  | { type: 'welcome'; returning: boolean; remote: boolean; relay?: string | null; protocol?: number }
   | { type: 'precons'; format: string; decks: PreconInfo[] }
   | VoteMsg
   /** a one-time stop was used: key as in PlayOptions.stops */
@@ -527,6 +527,13 @@ export interface LobbySeat {
   spec?: SeatDeckSpec | null;
   gameplan?: string | null;
 }
+
+/**
+ * What the page and the engine say to each other, as a number: a friend's game can only be joined when both ends have
+ * the same one. Raise it here and in Hub.java together, when a change would break a page or an engine without it.
+ * (A copy from before there was a number counts as 1.)
+ */
+export const PROTOCOL = 1;
 
 /** an online lobby, from this player's point of view */
 export interface LobbyState {
