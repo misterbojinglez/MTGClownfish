@@ -11,3 +11,4 @@ New Design Reference/
 # shader experiments for card effects (kept out of the project)
 shader-lab/
 ios/build/
+/relay/public/

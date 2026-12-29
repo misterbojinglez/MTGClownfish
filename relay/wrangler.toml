@@ -5,10 +5,10 @@ name = "mtgclownfish-relay"
 main = "src/index.ts"
 compatibility_date = "2025-06-01"
 
-# the built client (npm run build in ../client); requests for real files are served from here,
+# the built client as page.sh puts it here (`npm run page`); requests for real files are served from here,
 # everything else (/host, /join/<code>) reaches the Worker
 [assets]
-directory = "../client/dist"
+directory = "public"
 binding = "ASSETS"
 
 [[durable_objects.bindings]]

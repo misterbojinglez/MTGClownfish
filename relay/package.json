@@ -5,8 +5,9 @@
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "npm --prefix ../client run build && wrangler dev",
-    "deploy": "npm --prefix ../client run build && wrangler deploy",
+    "page": "npm --prefix ../client run build && bash page.sh",
+    "dev": "npm run page && wrangler dev",
+    "deploy": "npm run page && wrangler deploy",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

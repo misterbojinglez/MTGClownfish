@@ -13,6 +13,25 @@ import ortWasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 env.allowLocalModels = false;
 env.backends.onnx.wasm.wasmPaths = { mjs: ortMjs, wasm: ortWasm };
 
+/**
+ * The relay's page has the runtime zipped (relay/page.sh: whole, it's over what Cloudflare serves as one file): there
+ * it's unpacked here, before the model first runs.
+ */
+let runtime;
+function unpackRuntime() {
+  return (runtime ??= (async () => {
+    if ((await fetch(ortWasm, { method: 'HEAD' })).ok) return;
+    const zipped = await fetch(`${ortWasm}.gz`);
+    if (!zipped.ok) throw new Error(`no ONNX runtime (${zipped.status})`);
+    const whole = await new Response(zipped.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    env.backends.onnx.wasm.wasmPaths = { mjs: ortMjs, wasm: URL.createObjectURL(new Blob([whole], { type: 'application/wasm' })) };
+  })().catch((err) => {
+    // (tried again with the next picture)
+    runtime = undefined;
+    throw err;
+  }));
+}
+
 const MODELS = { small: 'onnx-community/depth-anything-v2-small', base: 'onnx-community/depth-anything-v2-base' };
 const loaded = new Map();
 
@@ -20,6 +39,7 @@ const loaded = new Map();
 let noGpu = false;
 
 async function estimator(which, id) {
+  await unpackRuntime();
   if (!loaded.has(which)) {
     const gpu = !noGpu && typeof navigator !== 'undefined' && 'gpu' in navigator && (await navigator.gpu.requestAdapter().catch(() => null));
     const opts = gpu ? { device: 'webgpu', dtype: 'fp16' } : { device: 'wasm', dtype: 'q8' };
