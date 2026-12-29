@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { areas, handSpots, held, phone } from '../scene/phone';
+import { areas, handSpots, held, heldSpeed, phone } from '../scene/phone';
 import { HAND } from '../scene/layout';
 import type { Stage } from '../scene/stage';
 import type { Table } from './table';
@@ -37,6 +37,8 @@ interface Press { pointer: number; id: number | null; inHand: boolean; aim: 'att
  */
 export class PhoneInput extends Input {
   private press: Press | null = null;
+  /** where the finger has just been, for how fast it was going when it let go */
+  private trail: { x: number; y: number; t: number }[] = [];
 
   constructor(stage: Stage, table: Table, private readonly on: PhoneHandlers) {
     super(stage, table, on);
@@ -69,6 +71,7 @@ export class PhoneInput extends Input {
     const inHand = id != null && this.table.inPhoneHand(id);
     const p: Press = { pointer: e.pointerId, id, inHand, aim: null, x: e.clientX, y: e.clientY, t: performance.now(), kind: 'none', hold: 0, point: this.tablePoint(e.clientX, e.clientY) };
     this.press = p;
+    this.trail = [];
     p.hold = window.setTimeout(() => {
       if (this.press !== p || p.kind !== 'none' || id == null) return;
       p.kind = 'read';
@@ -114,6 +117,8 @@ export class PhoneInput extends Input {
     else if (p.kind === 'lift') {
       const obj = this.table.cards.get(p.id!);
       if (!obj) return;
+      const now = performance.now();
+      this.trail = [...this.trail.filter((s) => now - s.t < 90), { x, y, t: now }];
       // small enough to see past, and above the finger
       const at = held(x, y - 60, 150, HAND.distance - 1);
       obj.root.position.set(at.x, at.y, 1 - HAND.distance);
@@ -153,13 +158,22 @@ export class PhoneInput extends Input {
         const play = !cancelled && dy < -PLAY_LIFT && this.on.playable(p.id!);
         // (put away first, while the card is still held, or it would go back with the others)
         if (play && phone.hand) this.on.hand(false, null);
-        this.table.endDrag(p.id!, play);
+        this.table.endDrag(p.id!, play, play ? this.speed() : undefined);
         if (!play) return;
         return this.on.clickCard(p.id!, 1);
       }
       case 'none':
         if (!cancelled && Math.hypot(dx, dy) < SLOP * 1.5) this.tap(p);
     }
+  }
+
+  /** How fast the card in hand was going as the finger let go, in the camera's units a second (still, if it had stopped). */
+  private speed(): THREE.Vector3 {
+    const [a, b] = [this.trail[0], this.trail[this.trail.length - 1]];
+    if (!a || b.t - a.t < 8 || performance.now() - b.t > 70) return new THREE.Vector3();
+    const v = new THREE.Vector2(b.x - a.x, b.y - a.y).multiplyScalar(1000 / (b.t - a.t)).clampLength(0, 1300);
+    const { x, y } = heldSpeed(v.x, v.y, HAND.distance - 1);
+    return new THREE.Vector3(x, y, 0);
   }
 
   private tap(p: Press): void {

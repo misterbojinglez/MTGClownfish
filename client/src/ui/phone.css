@@ -193,6 +193,8 @@ html.phone { height: var(--screen); overscroll-behavior: none; background: #0607
 .phone .modal, .phone .modal:has(.thumb), .phone .modal:has(> .peek-btn) { grid-template-columns: minmax(0, 1fr); }
 .phone .modal > .modal-panel, .phone .modal:has(.thumb) > .modal-panel { grid-column: 1; }
 .phone .browser { inset: 0; }
+/* (the cards are a share of the width around them, and have none of their own for it to go by: left to fit them, it all came to nothing) */
+.phone .browser-body, .phone .browser-group { box-sizing: border-box; width: 100%; }
 .phone .stops-note:last-child { display: none; }
 .phone .turn-banner { box-sizing: border-box; width: 100%; padding: 14px 12px; font-size: 32px; line-height: 1.1; text-align: center; }
 /* a choice has its own buttons: the ones under it would only confuse */

@@ -49,6 +49,9 @@ const MOVE_TIME: Record<string, number> = {
   'Battlefield>Command': 0.6,
 };
 const DEFAULT_MOVE = 0.8;
+/** how long a payment is given to make itself before a phone makes room to ask for it (ms) */
+const PAYS_ITSELF = 700;
+const isPayment = (p: UpdateMsg['prompt'] | undefined): boolean => !!p?.input?.startsWith('InputPayMana');
 /** how long a table of three or four takes to close up into a duel once only two are left (s) */
 const RESEAT_SECONDS = 2.8;
 /** the pause between the last defeat settling and the table closing up (ms) */
@@ -376,6 +379,12 @@ export class Table {
       const before = prev?.players.find((p) => p.id === pid)?.life;
       const base = state.players.find((p) => p.id === pid)?.life;
       if (before != null && base != null) this.lifeShown.set(pid, { value: before, base, at: performance.now() });
+    }
+    this.updates++;
+    if (!isPayment(msg.prompt)) this.payAsked = 0;
+    else if (!isPayment(this.prompt) || !this.payAsked) {
+      this.payAsked = performance.now();
+      if (phone.on) window.setTimeout(() => this.payAsked && !this.payingItself() && this.handOpened(), PAYS_ITSELF + 20);
     }
     this.prompt = msg.prompt;
     this.selection = msg.selection;
@@ -899,11 +908,19 @@ export class Table {
     if (still && !(Math.abs(top - this.stackPlacedTop) < 0.02)) this.replaceStack();
   }
 
+  /** when the payment being asked for now was first asked for (0: none is) */
+  private payAsked = 0;
+
+  /** On a phone: whether a payment has only just been asked for, and is most likely about to be made without you. */
+  payingItself(): boolean {
+    return phone.on && this.payAsked > 0 && performance.now() - this.payAsked < PAYS_ITSELF;
+  }
+
   /** Whether the stack has to go off the screen altogether (on a phone it first tries standing at the left). */
   private stackOutOfWay(state: GameState | null): boolean {
     phone.aside = false;
     if (this.stackListOpen || phone.hand) return true;
-    if (!state || !this.fanCoversPick(state)) return false;
+    if (!state || this.payingItself() || !this.fanCoversPick(state)) return false;
     if (!phone.on) return true;
     phone.aside = true;
     // (something's asked, or there'd be nothing to pick: the bar that says so opens a moment later)
@@ -1118,6 +1135,7 @@ export class Table {
   beginDrag(id: number): void {
     const obj = this.cards.get(id);
     if (!obj) return;
+    this.thrown.delete(id);
     this.flying.add(id);
     gsap.killTweensOf(obj.root.position);
     gsap.killTweensOf(obj.root.scale);
@@ -1127,15 +1145,101 @@ export class Table {
     gsap.to(st, { t: 1, duration: 0.12, onUpdate: () => { obj.root.quaternion.slerpQuaternions(q0, new THREE.Quaternion(), st.t); } });
   }
 
-  /** Dropped: a played card waits for the engine to move it; otherwise it slides back into the fan. */
-  endDrag(id: number, played: boolean): void {
-    this.flying.delete(id);
+  /** cards let go to be played, on a phone, still going the way the finger sent them until the engine moves them (camera units a second) */
+  private readonly thrown = new Map<number, THREE.Vector3>();
+  /** how many updates have been taken in */
+  private updates = 0;
+
+  /**
+   * Dropped: a played card waits for the engine to move it; otherwise it slides back into the fan. `speed`: how it was going
+   * (on a phone), to go on from.
+   */
+  endDrag(id: number, played: boolean, speed?: THREE.Vector3): void {
     const obj = this.cards.get(id);
     const p = this.layout.get(id);
+    if (played && speed && obj && p) return this.coast(obj, speed);
+    this.flying.delete(id);
     if (!obj || !p) return;
     if (!played) this.settle(obj, p, 0.22);
     // if the engine refuses the play, the next update (or this fallback) returns the card
     else setTimeout(() => { if (this.isLocalHand(id) && !this.flying.has(id)) this.settle(obj, this.layout.get(id) ?? p, 0.25); }, 600);
+  }
+
+  /**
+   * A card let go to be played glides on, slowing, while the engine answers; `fly` takes it from there at the speed it
+   * has. Until then it stays out of the layout's hands, which would pull it back to yours at every update. Refused, it
+   * goes back.
+   */
+  private coast(obj: CardObject, speed: THREE.Vector3): void {
+    const { id } = obj, v = speed.clone(), since = performance.now(), seen = this.updates;
+    this.flying.add(id);
+    this.thrown.set(id, v);
+    const stop = this.stage.onTick((dt) => {
+      if (this.thrown.get(id) !== v) return stop();
+      if (obj.disposed) {
+        this.thrown.delete(id);
+        this.flying.delete(id);
+        return stop();
+      }
+      obj.root.position.addScaledVector(v, dt);
+      v.multiplyScalar(Math.exp(-dt / 0.13));
+      this.stage.wake(0.2);
+      // (an engine busy with something else hasn't refused it)
+      const waited = performance.now() - since;
+      if (waited < 600 || (this.updates === seen && waited < 1300)) return;
+      this.thrown.delete(id);
+      this.flying.delete(id);
+      stop();
+      const home = this.layout.get(id);
+      if (home) this.settle(obj, home, 0.25);
+    });
+  }
+
+  /** Takes a card let go to be played to its place on the stack, out of the motion it has: drawn there like a weight on a spring. */
+  private glide(obj: CardObject, v: THREE.Vector3, p: Placement): Promise<void> {
+    const { root, id } = obj, rig = this.stage.cameraRig, color = colorFor(obj.state.colors);
+    if (root.parent !== rig) rig.attach(root);
+    gsap.killTweensOf(root.position);
+    gsap.killTweensOf(root.scale);
+    obj.setTile(null);
+    obj.setBrief(p.brief ?? null);
+    sfx.cast(obj.state.colors, this.panOf(root.getWorldPosition(new THREE.Vector3())));
+    const q0 = root.quaternion.clone(), q1 = new THREE.Quaternion(), pull = 13 * Math.min(this.timeScale, 2), at = new THREE.Vector3();
+    // (a commander is held in its light first, not at its place on the stack)
+    const follows = p === this.layout.get(id);
+    let t = 0, grow = 0;
+    const landed = new Promise<void>((resolve) => {
+      const stop = this.stage.onTick((dt) => {
+        // its place can move while it's on its way (the stack makes room for a question)
+        const now = this.layout.get(id), to = follows && now?.space === 'rig' && obj.state.zone === 'Stack' ? now : p;
+        t += dt;
+        // (in small steps: a frame that took long mustn't throw it past)
+        for (let left = Math.min(dt, 0.1); left > 0; left -= 0.008) {
+          const h = Math.min(left, 0.008);
+          v.addScaledVector(at.copy(to.pos).sub(root.position), pull * pull * h).multiplyScalar(1 / (1 + 2 * pull * h));
+          root.position.addScaledVector(v, h);
+          grow += ((to.scale - root.scale.x) * pull * pull - 2 * pull * grow) * h;
+          root.scale.setScalar(root.scale.x + grow * h);
+        }
+        root.quaternion.slerpQuaternions(q0, q1.setFromEuler(to.rot), Math.min(1, t * pull * 0.2));
+        root.getWorldPosition(at);
+        this.fx.trail(at, color, 0.22);
+        this.magic.trail(at, obj.state.colors, 0.8);
+        this.stage.wake(0.2);
+        if (!obj.disposed && t < 1 && (root.position.distanceTo(to.pos) > 0.01 || v.length() > 0.1)) return;
+        stop();
+        this.flying.delete(id);
+        if (this.landings.get(id) === landed) this.landings.delete(id);
+        if (obj.disposed) return resolve();
+        obj.setSpace(false);
+        root.position.copy(to.pos);
+        root.quaternion.setFromEuler(to.rot);
+        root.scale.setScalar(to.scale);
+        resolve();
+      });
+    });
+    this.landings.set(id, landed);
+    return landed;
   }
 
   handZoneMeshes(): THREE.Object3D[] {
@@ -1213,6 +1317,11 @@ export class Table {
     const duration = (override ?? MOVE_TIME[key] ?? DEFAULT_MOVE) / this.timeScale;
     const root = obj.root;
     this.flying.add(obj.id);
+    // (let go to be played a moment ago: on from how it's going)
+    const thrown = this.thrown.get(obj.id);
+    this.thrown.delete(obj.id);
+    if (thrown && to === 'Stack' && p.space === 'rig') return this.glide(obj, thrown, p);
+    const speed = thrown?.clone().transformDirection(this.stage.cameraRig.matrixWorld).multiplyScalar(thrown.length() * duration);
     this.stage.scene.attach(root);
     gsap.killTweensOf(root.position);
     gsap.killTweensOf(root.scale);
@@ -1252,7 +1361,7 @@ export class Table {
         t: 1,
         duration,
         // a commander arriving from the stack drops onto the table instead of settling (see the thunk below)
-        ease: key === 'Stack>Battlefield' && obj.state.commander ? 'power3.in' : EASE[key] ?? 'power2.inOut',
+        ease: speed ? 'none' : key === 'Stack>Battlefield' && obj.state.commander ? 'power3.in' : EASE[key] ?? 'power2.inOut',
         onUpdate: () => {
           // a card headed for the screen (hand, stack) chases its slot if the camera is moving
           if (p.space === 'rig') {
@@ -1260,7 +1369,12 @@ export class Table {
             curve.v2.copy(end);
             between(curve.v1);
           }
-          root.position.copy(curve.getPoint(Math.min(1, st.t)));
+          if (speed) {
+            // out at the speed it had, and down onto the table with some left
+            const u = Math.min(1, st.t), s2 = u * u, s3 = s2 * u;
+            root.position.copy(startPos).multiplyScalar(2 * s3 - 3 * s2 + 1).addScaledVector(speed, s3 - 2 * s2 + u)
+              .addScaledVector(end, 3 * s2 - 2 * s3).addScaledVector(end, 1.2 * (s3 - s2)).addScaledVector(startPos, -1.2 * (s3 - s2));
+          } else root.position.copy(curve.getPoint(Math.min(1, st.t)));
           root.quaternion.slerpQuaternions(startQuat, endQuat, Math.min(1, st.t));
           root.scale.setScalar(startScale + (endScaleV.x - startScale) * st.t);
           if (p.space === 'table') keepAbove(root, end.y);

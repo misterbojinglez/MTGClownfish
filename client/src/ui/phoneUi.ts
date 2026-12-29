@@ -370,6 +370,8 @@ export class PhoneUi {
       const must = /[^.<>]*must attack[^.<>\n]*?(?=\s*(Declare|Select|$))/.exec(asked);
       line = must ? must[0] : 'Tap creatures to attack, or drag them at a player';
     } else if (prompt.input === 'InputBlock') line = 'Drag a creature onto an attacker to block it';
+    // (a payment that's about to make itself isn't asked)
+    else if (this.table.payingItself()) line = '';
     // (with nothing to answer it's only the state of things: who's being waited for, or that you're passing)
     else if (prompt.input && prompt.input !== 'InputPassPriority' && asked && !/^Waiting for/.test(asked)) {
       line = asked;

@@ -72,6 +72,30 @@ const TILE_EDGE_GEO = new THREE.ExtrudeGeometry(cardShape(CARD_W, TILE_H, 0.21),
 TILE_EDGE_GEO.translate(0, 0, -0.005);
 /** its P/T, counters and keywords, of their size on a whole card */
 const TILE_BADGE = 0.95;
+
+/*
+ * A flyer on a phone, seen from straight above: it hovers up the screen, off its shadow, by these shares of a card's
+ * width. It gets no nearer the camera: tiles lie close over one another, in piles and in crowded rows, and one rising
+ * or tilting out of its place would cut through those around it.
+ */
+const AIR = 0.065, BOB = 0.04;
+const SHADE_ROOM = 0.7;
+const SHADE_GEO = new THREE.PlaneGeometry(CARD_W + SHADE_ROOM * 2, TILE_H + SHADE_ROOM * 2);
+let shadeTex: THREE.CanvasTexture | null = null;
+/** a tile's soft shadow */
+function shadeTexture(): THREE.Texture {
+  if (shadeTex) return shadeTex;
+  const k = 40, c = document.createElement('canvas'), g = c.getContext('2d')!;
+  c.width = Math.round((CARD_W + SHADE_ROOM * 2) * k);
+  c.height = Math.round((TILE_H + SHADE_ROOM * 2) * k);
+  // (only the shadow lands on it: Safari's canvas has no blur of its own)
+  g.shadowColor = '#000';
+  g.shadowBlur = 0.42 * k;
+  g.shadowOffsetX = 2000;
+  roundRect(g, SHADE_ROOM * k - 2000, SHADE_ROOM * k, CARD_W * k, TILE_H * k, 0.21 * k);
+  g.fill();
+  return (shadeTex = new THREE.CanvasTexture(c));
+}
 const TILE_FACE_GEO = new THREE.PlaneGeometry(CARD_W, TILE_H);
 
 const GLOW_GEO = new THREE.PlaneGeometry(CARD_W * 1.3, CARD_H * 1.21);
@@ -540,6 +564,8 @@ export class CardObject {
   /** on a phone: how it's shown as a tile, and what's written over its art */
   private tile: TileSize | null = null;
   private tileFace: THREE.Mesh | null = null;
+  /** a flyer's shadow on the board, made the first time it flies */
+  private shade3: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
   private tileKey = '';
   /** in brief instead of as printed (brief.ts): how wide on the screen, and the face it's drawn on */
   private briefW: number | null = null;
@@ -1235,8 +1261,11 @@ export class CardObject {
       this.lift.position.copy(host.lift.position);
       this.lift.position.z += this.phase * 0.45 - 0.02;
       this.lift.rotation.copy(host.lift.rotation);
+      this.lift.scale.copy(host.lift.scale);
       return;
     }
+    if (this.tile) return this.hoverTile(flying && !this.grounded ? (s.tapped ? 0.6 : 1) : 0, dt);
+    if (this.shade3) this.shade3.visible = false;
     const want = flying && !this.grounded ? (s.tapped ? 1.0 : 2.2) * CardObject.soar : 0;
     this.hoverH += (want - this.hoverH) * Math.min(1, dt * (this.grounded ? 9 : 3));
     if (this.hoverH > 0.002) {
@@ -1244,10 +1273,42 @@ export class CardObject {
       this.lift.position.z = k + Math.sin(this.time * 1.7) * 0.11 * k + this.phase * 0.45;
       this.lift.rotation.x = Math.sin(this.time * 1.1 + 0.6) * 0.045 * k;
       this.lift.rotation.y = Math.cos(this.time * 0.9) * 0.05 * k;
-    } else if (this.lift.position.z !== this.phase * 0.45) {
+    } else if (this.lift.position.z !== this.phase * 0.45 || this.lift.position.y !== 0) {
       this.lift.position.set(0, 0, this.phase * 0.45);
       this.lift.rotation.set(0, 0, 0);
+      this.lift.scale.setScalar(1);
     }
+  }
+
+  /** A tile on a phone's board, `want` of the way up into the air. */
+  private hoverTile(want: number, dt: number): void {
+    this.hoverH += (want - this.hoverH) * Math.min(1, dt * (this.grounded ? 9 : 4));
+    const h = this.hoverH, up = h > 0.004;
+    if (!up && want === 0) this.hoverH = 0;
+    if (!up && this.lift.position.y === 0 && this.lift.position.z === this.phase * 0.45) return;
+    // (a pile's cards by one clock, each pile in its own time)
+    const t = performance.now() / 1000 + ((this.tile!.pile ?? this.id) * 2.39) % 7;
+    if (up) {
+      this.lift.position.set(Math.cos(t * 0.8) * 0.025 * h, (AIR + Math.sin(t * 1.9) * BOB) * CARD_W * h, this.phase * 0.45);
+      this.lift.rotation.set(0, 0, Math.sin(t * 0.95 + 1) * 0.014 * h);
+      this.lift.scale.setScalar(1 + (0.035 + Math.sin(t * 1.9) * 0.01) * h);
+    } else {
+      this.lift.position.set(0, 0, this.phase * 0.45);
+      this.lift.rotation.set(0, 0, 0);
+      this.lift.scale.setScalar(1);
+    }
+    const cast = up && !!this.tile!.bottom;
+    if (cast && !this.shade3) {
+      this.shade3 = new THREE.Mesh(SHADE_GEO, new THREE.MeshBasicMaterial({ map: shadeTexture(), transparent: true, depthWrite: false }));
+      // (just under the tile's own place: over the board, and over the one before it in a crowded row)
+      this.shade3.position.set(0.16, -0.4, -0.012);
+      this.body.add(this.shade3);
+    }
+    if (!this.shade3) return;
+    this.shade3.visible = cast;
+    // it softens as the card goes up
+    this.shade3.material.opacity = h * (0.8 - Math.sin(t * 1.9) * 0.1);
+    this.shade3.scale.setScalar(1 + Math.sin(t * 1.9) * 0.02);
   }
 
   get meshes(): THREE.Object3D[] {
@@ -1264,6 +1325,7 @@ export class CardObject {
     for (const m of this.blingMats()) m.dispose();
     this.glowMat.dispose();
     this.rim?.material.dispose();
+    this.shade3?.material.dispose();
     if (this.tileFace) {
       const m = this.tileFace.material as THREE.MeshBasicMaterial;
       m.map?.dispose();

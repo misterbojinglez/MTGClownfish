@@ -907,17 +907,17 @@ function phoneBoard(out: Map<number, Placement>, seat: Seat, cards: GameState['c
     else piles.set(kind + key, { ids: [id], kind });
   }
   const far = !seat.local;
-  const lay = (id: number, x: number, y: number, z: number, w: number, n: number, order: number) => {
+  const lay = (id: number, x: number, y: number, z: number, w: number, n: number, order: number, pile = id) => {
     const c = cards[id];
     const rot = new THREE.Euler(-Math.PI / 2, c.tapped ? -0.13 : 0, 0, 'YXZ');
-    out.set(id, { space: 'table', pos: new THREE.Vector3(area.x + x / u, y, area.z + z / u + y * LEAN), rot, scale: w / u / CARD_W, faceUp: c.visible, order, tile: { w, n, far } });
+    out.set(id, { space: 'table', pos: new THREE.Vector3(area.x + x / u, y, area.z + z / u + y * LEAN), rot, scale: w / u / CARD_W, faceUp: c.visible, order, tile: { w, n, far, pile, bottom: pile === id } });
   };
   for (const [id, s] of plan([...piles.values()], area.w * u, area.h * u, far)) {
     const c = cards[id];
     // creatures in combat step toward the other board
     const push = c.attacking || c.blocking ? (far ? 7 : -7) : 0;
     const x = s.x + s.w / 2, z = s.y + s.h / 2 + push, y = 0.12 + s.layer * 0.03;
-    lay(id, x, y, z, s.w, s.n, s.layer);
+    lay(id, x, y, z, s.w, s.n, s.layer, s.pile);
     (attachments.get(id) ?? []).forEach((aid, i) => lay(aid, x, Math.max(0.02, y - 0.03 * (i + 1)), z - PHONE_PEEK * (i + 1), s.w, 1, -1 - i));
   }
 }

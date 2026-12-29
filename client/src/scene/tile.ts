@@ -55,6 +55,8 @@ export interface TileSize {
   w: number; n: number; strip?: number;
   /** an opponent's permanent */
   far?: boolean;
+  /** on a board: the first card of its pile (flyers in a pile hover as one), and whether it's this one, at the bottom */
+  pile?: number; bottom?: boolean;
 }
 /** strip, cost: in your hand, how much of the tile shows from its left edge (points), and what the card costs */
 export interface TileText { w: number; n: number; name: string; colors: string; tapped: boolean; sick: boolean; strip?: number; cost?: string;

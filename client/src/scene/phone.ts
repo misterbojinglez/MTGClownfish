@@ -136,6 +136,12 @@ export function held(x: number, y: number, w: number, depth: number): { x: numbe
   return { x: (x - phone.w / 2) * per, y: (phone.h / 2 - y) * per + LEAN * depth, scale: (w * per) / 2.5 };
 }
 
+/** A speed across the screen, in points a second, for something held `depth` in front of the camera. */
+export function heldSpeed(vx: number, vy: number, depth: number): { x: number; y: number } {
+  const per = (2 * TAN * depth) / phone.h;
+  return { x: vx * per, y: -vy * per };
+}
+
 /** How many places from the one shown opponent `i` stands: three go round, so there's always one to either side. */
 export function away(i: number, opponents: number, shown = phone.shown): number {
   const d = i - shown;
@@ -198,7 +204,7 @@ export type Kind = 'creatures' | 'lands' | 'other';
 /** Cards alike in one pile (the last on top), and which row they belong in. */
 export interface Pile { ids: number[]; kind: Kind }
 /** Where a card's tile lies on its board, in points; `n` is how many its pile holds, on the top card only. */
-export interface Spot { x: number; y: number; w: number; h: number; layer: number; n: number }
+export interface Spot { x: number; y: number; w: number; h: number; layer: number; n: number; pile: number }
 
 const landHeight = (h: number): number => Math.min(Math.max(h * 0.2, 44), 60);
 
@@ -222,7 +228,7 @@ function row(out: Map<number, Spot>, all: Pile[], x0: number, w: number, y: numb
     const start = left ? x0 : x0 + (w - step * (line.length - 1) - tw) / 2;
     line.forEach(({ ids }, i) => ids.forEach((id, k) => {
       const under = ids.length - 1 - k, peek = Math.min(under, 2) * 3;
-      out.set(id, { x: start + i * step - peek, y: top + r * (th + GAP) - peek, w: tw, h: th, layer: (step < tw ? i : 0) * 3 + Math.max(0, 2 - under), n: under === 0 ? ids.length : 0 });
+      out.set(id, { x: start + i * step - peek, y: top + r * (th + GAP) - peek, w: tw, h: th, layer: (step < tw ? i : 0) * 3 + Math.max(0, 2 - under), n: under === 0 ? ids.length : 0, pile: ids[0] });
     }));
   }
 }
