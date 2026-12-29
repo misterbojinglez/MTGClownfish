@@ -172,8 +172,8 @@ static NSData *subjectOf(NSData *picture) {
   if ([m.body isKindOfClass:NSString.class]) tellEngine(m.body);
 }
 - (void)load {
-  // --quiet, from a test run: no sound
-  BOOL quiet = argument(@"--quiet") != nil;
+  // --quiet, or anything run by itself (--run=, a test): no sound
+  BOOL quiet = argument(@"--quiet") != nil || argument(@"--run=") != nil;
   [web loadRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:quiet ? @"clownfish://app/?quiet" : @"clownfish://app/"]]];
 }
 /* iOS may end the page's process to save memory: it's loaded again, and picks the game up where it was. */

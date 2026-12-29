@@ -292,7 +292,7 @@ public final class Serializer {
             o.addProperty("effect", true);
             // the card that made it, for its picture ("Massacre Girl's Effect" shows Massacre Girl)
             final forge.game.Game game = SocketGuiGame.liveGame;
-            final forge.game.card.Card real = game == null ? null : game.findById(c.getId());
+            final forge.game.card.Card real = game == null ? null : findLive(game, c.getId());
             final forge.game.card.Card from = real == null ? null : real.getEffectSource();
             if (from != null && from != real && !from.isFaceDown() && !from.isImmutable()) {
                 o.add("effectOf", card(from.getView(), true));
@@ -334,7 +334,7 @@ public final class Serializer {
             if (onGameThread()) {
                 try {
                     final forge.game.Game game = SocketGuiGame.liveGame;
-                    final forge.game.card.Card real = game == null ? null : game.findById(c.getId());
+                    final forge.game.card.Card real = game == null ? null : findLive(game, c.getId());
                     if (real != null) CANT_BLOCK.put(c.getId(), !forge.game.combat.CombatUtil.canBlock(real, true));
                 } catch (final RuntimeException ignored) {
                     // the game moved on mid-check; the next update will say
@@ -370,7 +370,7 @@ public final class Serializer {
         if (c.getZone() != ZoneType.Battlefield) return;
         if (onGameThread()) {
             final forge.game.Game game = SocketGuiGame.liveGame;
-            final forge.game.card.Card real = game == null ? null : game.findById(c.getId());
+            final forge.game.card.Card real = game == null ? null : findLive(game, c.getId());
             if (real != null) {
                 try {
                     LIVE_STATUS.put(c.getId(), liveStatus(real));
@@ -400,7 +400,7 @@ public final class Serializer {
         if (real.isSuspected()) f.addProperty("suspected", true);
         if (real.isDetained()) f.addProperty("detained", true);
         // won't untap in its controller's next untap step (Claustrophobia, Frost Breath, "doesn't untap")
-        if (real.getController() != null && !real.canUntap(real.getController(), true)) f.addProperty("noUntap", true);
+        if (real.getController() != null && !canUntap(real, real.getController())) f.addProperty("noUntap", true);
         final String ward = wardCost(real);
         if (ward != null) f.addProperty("wardCost", ward);
         final String override = override(real);
@@ -512,7 +512,7 @@ public final class Serializer {
     private static void livePtBreakdown(final JsonObject o, final CardView c) {
         try {
             final forge.game.Game game = SocketGuiGame.liveGame;
-            final forge.game.card.Card real = game == null ? null : game.findById(c.getId());
+            final forge.game.card.Card real = game == null ? null : findLive(game, c.getId());
             if (real == null || !real.isCreature()) {
                 return;
             }
@@ -543,6 +543,98 @@ public final class Serializer {
      */
     static boolean onGameThread() {
         return Thread.currentThread().getName().startsWith("Game-");
+    }
+
+    /**
+     * The live game's cards by id, gathered once for a whole snapshot: Game.findById walks every card in every zone, and a
+     * snapshot asks for each permanent several times. untapStoppers: every replacement effect that says something can't
+     * untap (stun counters, "doesn't untap"); asking the rules about a permanent (another walk over every card) can only
+     * say yes unless one of them could be about it. On a phone the two were most of what a snapshot cost.
+     */
+    private static final class LiveCards {
+        final forge.game.Game game;
+        final java.util.Map<Integer, forge.game.card.Card> byId = new java.util.HashMap<>(1024);
+        final java.util.List<forge.game.replacement.ReplacementEffect> untapStoppers = new java.util.ArrayList<>();
+
+        LiveCards(final forge.game.Game game) {
+            this.game = game;
+            game.forEachCardInGame(new forge.util.Visitor<>() {
+                @Override public boolean visit(final forge.game.card.Card c) {
+                    byId.putIfAbsent(c.getId(), c);
+                    for (final forge.game.replacement.ReplacementEffect r : c.getReplacementEffects()) {
+                        if (r.getMode() == forge.game.replacement.ReplacementType.Untap && r.getLayer() == forge.game.replacement.ReplacementLayer.CantHappen) untapStoppers.add(r);
+                    }
+                    return true;
+                }
+            });
+        }
+    }
+
+    private static final ThreadLocal<LiveCards> LIVE_CARDS = new ThreadLocal<>();
+
+    /** Runs a snapshot with the live game's cards gathered once (game thread only: elsewhere the game may be changing). */
+    static void withLiveCards(final Runnable snapshot) {
+        final forge.game.Game game = SocketGuiGame.liveGame;
+        if (game == null || !onGameThread() || LIVE_CARDS.get() != null) {
+            snapshot.run();
+            return;
+        }
+        LiveCards live = null;
+        try {
+            live = new LiveCards(game);
+        } catch (final RuntimeException ignored) {
+            // mid-change: one at a time, as they're asked for
+        }
+        LIVE_CARDS.set(live);
+        try {
+            snapshot.run();
+        } finally {
+            LIVE_CARDS.remove();
+        }
+    }
+
+    /** Test tooling: the same snapshot worked out without withLiveCards' shortcuts. */
+    static JsonObject gameTheLongWay(final GameView gv, final Predicate<CardView> mayView, final Predicate<CardView> mayPeek) {
+        final LiveCards live = LIVE_CARDS.get();
+        LIVE_CARDS.remove();
+        try {
+            return game(gv, mayView, mayPeek);
+        } finally {
+            LIVE_CARDS.set(live);
+        }
+    }
+
+    /** Game.findById. */
+    static forge.game.card.Card findLive(final forge.game.Game game, final int id) {
+        final LiveCards live = LIVE_CARDS.get();
+        return live != null && live.game == game ? live.byId.get(id) : game.findById(id);
+    }
+
+    /** Card.canUntap(player, true). */
+    private static boolean canUntap(final forge.game.card.Card c, final forge.game.player.Player p) {
+        final LiveCards live = LIVE_CARDS.get();
+        if (live == null) return c.canUntap(p, true);
+        if (c.isExertedBy(p) || c.hasKeyword("This card doesn't untap during your next untap step.")) return false;
+        if (live.untapStoppers.isEmpty()) return true;
+        final Map<forge.game.ability.AbilityKey, Object> about = forge.game.ability.AbilityKey.mapFromAffected(c);
+        about.put(forge.game.ability.AbilityKey.Player, p);
+        for (final forge.game.replacement.ReplacementEffect r : live.untapStoppers) {
+            if (r.canReplace(about)) return c.canUntap(p, true);
+        }
+        return true;
+    }
+
+    /** Whether two of these are the same. Built the same way they have the same order, so that's tried first, with no text made. */
+    static boolean same(final JsonObject a, final JsonObject b) {
+        if (a == b) return true;
+        if (a == null || b == null || a.size() != b.size()) return false;
+        final java.util.Iterator<Map.Entry<String, JsonElement>> x = a.entrySet().iterator(), y = b.entrySet().iterator();
+        while (x.hasNext() && y.hasNext()) {
+            final Map.Entry<String, JsonElement> p = x.next(), q = y.next();
+            if (!p.getKey().equals(q.getKey())) return a.equals(b);
+            if (!p.getValue().equals(q.getValue())) return false;
+        }
+        return true;
     }
 
     /** A new game: nothing carried over (ids are reused). */

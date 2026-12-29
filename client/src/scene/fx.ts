@@ -19,6 +19,18 @@ interface Particle {
   gravity: number;
 }
 
+/** Of buffers changed every frame: only their first `n` points go to the graphics chip, and only those are drawn. */
+export function sendFirst(geo: THREE.BufferGeometry, n: number): void {
+  geo.setDrawRange(0, n);
+  for (const a of Object.values(geo.attributes) as THREE.BufferAttribute[]) {
+    // (a frame that ticked without being drawn leaves its range behind)
+    a.clearUpdateRanges();
+    if (!n) continue;
+    a.addUpdateRange(0, n * a.itemSize);
+    a.needsUpdate = true;
+  }
+}
+
 /** One additive point cloud shared by every burst, trail and spark. */
 export class Particles {
   private readonly particles: Particle[] = [];
@@ -89,17 +101,14 @@ export class Particles {
 
   private tick(dt: number): void {
     if (this.cleared) return;
-    for (let i = 0; i < MAX_PARTICLES; i++) {
-      const p = this.particles[i];
-      if (!p.alive) {
-        this.alphas[i] = 0;
-        continue;
-      }
+    // the live ones are written one after another, so only they are sent and drawn
+    let i = 0;
+    for (const p of this.particles) {
+      if (!p.alive) continue;
       p.life -= dt;
       if (p.life <= 0) {
         p.alive = false;
         this.live--;
-        this.alphas[i] = 0;
         continue;
       }
       p.vel.multiplyScalar(Math.exp(-p.drag * dt));
@@ -110,9 +119,9 @@ export class Particles {
       this.colors.set([p.color.r, p.color.g, p.color.b], i * 3);
       this.sizes[i] = p.size * (0.4 + 0.6 * k);
       this.alphas[i] = Math.min(1, k * 2.2);
+      i++;
     }
-    for (const name of ['position', 'color', 'size', 'alpha']) (this.geo.attributes[name] as THREE.BufferAttribute).needsUpdate = true;
-    // the last ones just died and their alphas went out as 0: nothing to do until the next emit
+    sendFirst(this.geo, i);
     if (this.live === 0) this.cleared = true;
   }
 }

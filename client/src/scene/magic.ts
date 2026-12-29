@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { pointScale } from './insets';
 import gsap from 'gsap';
 import { phone } from './phone';
+import { sendFirst } from './fx';
 import type { Stage } from './stage';
 import { particleAllowed } from '../settings';
 
@@ -457,17 +458,14 @@ class SpriteParticles {
     this.t += dt;
     if (this.cleared) return;
     const tmp = new THREE.Color();
-    for (let i = 0; i < this.max; i++) {
-      const p = this.items[i];
-      if (!p.alive) {
-        this.alpha[i] = 0;
-        continue;
-      }
+    // the live ones are written one after another, so only they are sent and drawn
+    let i = 0;
+    for (const p of this.items) {
+      if (!p.alive) continue;
       p.life -= dt;
       if (p.life <= 0) {
         p.alive = false;
         this.live--;
-        this.alpha[i] = 0;
         continue;
       }
       if (!p.landed) {
@@ -502,8 +500,9 @@ class SpriteParticles {
       this.frame[i] = p.frame;
       const fadeIn = p.fadeIn > 0 ? Math.min(1, age / p.fadeIn) : 1;
       this.alpha[i] = p.alpha * fadeIn * Math.min(1, k * 2.5);
+      i++;
     }
-    for (const n of ['position', 'color', 'size', 'alpha', 'rot', 'frame']) (this.geo.attributes[n] as THREE.BufferAttribute).needsUpdate = true;
+    sendFirst(this.geo, i);
     if (this.live === 0) this.cleared = true;
   }
 }

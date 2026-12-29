@@ -42,7 +42,7 @@ public class SocketGuiGame extends AbstractGuiGame {
     /** the seats this view plays, from openView (sent again when the player reconnects) */
     private volatile JsonArray myPlayers = new JsonArray();
     private final Object snapshotLock = new Object();
-    private final Map<Integer, String> sentCards = new HashMap<>();
+    private final Map<Integer, JsonObject> sentCards = new HashMap<>();
     private final List<JsonObject> pendingEvents = new ArrayList<>();
 
     private JsonObject prompt = new JsonObject();
@@ -60,6 +60,18 @@ public class SocketGuiGame extends AbstractGuiGame {
         synchronized (snapshotLock) {
             final JsonObject json = Serializer.event(event);
             pendingEvents.add(json);
+            // what Forge says all the time and hardly ever changes anything on the table waits for whatever comes next, or
+            // a moment, instead of having the whole table looked over each time (see isQuiet)
+            if (isQuiet(event)) {
+                // (damage or a move being gathered goes out when it's whole)
+                if (behind && !holdingDamage && !holdingMove) {
+                    flushLocked();
+                } else if (!quietWaiting) {
+                    quietWaiting = true;
+                    flushTimer.schedule(this::flushQuiet, QUIET_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+                }
+                return;
+            }
             // Forge reports each creature's damage separately; hold damage until the next other event so a
             // whole combat damage step (attackers and blockers striking at once), or a sweeper hitting every
             // creature, reaches the client together
@@ -82,7 +94,9 @@ public class SocketGuiGame extends AbstractGuiGame {
                 scheduleFallbackFlush(MOVE_HOLD_MS);
                 return;
             }
-            if (holdingMove && NOISE_EVENTS.contains(json.has("event") ? json.get("event").getAsString() : "")) {
+            // (what was attached to it comes off, and its player's numbers change, before Forge says it moved)
+            if (holdingMove && (NOISE_EVENTS.contains(json.has("event") ? json.get("event").getAsString() : "")
+                    || event instanceof forge.game.event.GameEventCardAttachment || event instanceof forge.game.event.GameEventPlayerStatsChanged)) {
                 return;
             }
             flushLocked();
@@ -121,6 +135,34 @@ public class SocketGuiGame extends AbstractGuiGame {
         }, ms, java.util.concurrent.TimeUnit.MILLISECONDS);
     }
 
+    /** quiet events wait to be sent (see onGameEvent), for this long at most */
+    private boolean quietWaiting;
+    private static final long QUIET_MS = 100;
+    /** they were sent from the timer, where what's read from the live game can't be brought up to date: the next event does that */
+    private boolean behind;
+
+    /**
+     * A line in Forge's log; a bot being asked whether it wants to respond (every step, by each of them; a person's
+     * priority isn't held, so that what they decide on is up to date); stats worked out again, and a zone touched with no
+     * card named, of which about one in twenty-five changes what the table shows.
+     */
+    private static boolean isQuiet(final GameEvent event) {
+        return event instanceof forge.game.event.GameEventAddLog
+                || event instanceof forge.game.event.GameEventPlayerPriority p && p.priority() != null && p.priority().isAI()
+                || event instanceof forge.game.event.GameEventCardStatsChanged
+                || event instanceof forge.game.event.GameEventZone z && z.card() == null;
+    }
+
+    private void flushQuiet() {
+        synchronized (snapshotLock) {
+            quietWaiting = false;
+            // (damage or a move being gathered has a timer of its own)
+            if (pendingEvents.isEmpty() || holdingDamage || holdingMove) return;
+            flushLocked();
+            behind = true;
+        }
+    }
+
     private void flush() {
         synchronized (snapshotLock) {
             // mid-move (see onGameEvent): the move's announcement, or its timer, sends this along with it
@@ -140,12 +182,13 @@ public class SocketGuiGame extends AbstractGuiGame {
     private void flushLocked() {
         holdingDamage = false;
         holdingMove = false;
+        if (Serializer.onGameThread()) behind = false;
         if (getGameView() == null) {
             return;
         }
         final long started = System.nanoTime();
         try {
-            buildAndSend();
+            Serializer.withLiveCards(this::buildAndSend);
         } finally {
             // the engine log's per-turn timing (Perf)
             Perf.update(System.nanoTime() - started);
@@ -170,6 +213,7 @@ public class SocketGuiGame extends AbstractGuiGame {
             // the engine is mid-mutation on another thread; the next event re-sends everything
             return;
         }
+        if (CHECK_SNAPSHOTS && Serializer.onGameThread()) checkSnapshot(state);
         // only cards whose JSON changed travel; the client keeps the rest
         final JsonObject allCards = state.remove("cards").getAsJsonObject();
         // cards offered for selection from hidden zones (searching a library, looking at a hand) must reach
@@ -181,16 +225,16 @@ public class SocketGuiGame extends AbstractGuiGame {
         }
         final JsonObject changed = new JsonObject();
         for (final Map.Entry<String, JsonElement> e : allCards.entrySet()) {
-            final String json = e.getValue().toString();
+            final JsonObject json = e.getValue().getAsJsonObject();
             final Integer id = Integer.valueOf(e.getKey());
-            if (!json.equals(sentCards.get(id))) {
+            if (!Serializer.same(json, sentCards.get(id))) {
                 sentCards.put(id, json);
                 changed.add(e.getKey(), e.getValue());
             }
         }
         // Cards that dropped out of every listed zone (mid-cast, back to the library) still get their new
         // zone sent, so the client never has to guess where a vanished card went.
-        for (final Map.Entry<Integer, String> e : sentCards.entrySet()) {
+        for (final Map.Entry<Integer, JsonObject> e : sentCards.entrySet()) {
             final String key = String.valueOf(e.getKey());
             if (allCards.has(key)) { continue; }
             final CardView cv = getGameView().getTracker().getObj(forge.trackable.TrackableTypes.CardViewType, e.getKey());
@@ -203,14 +247,13 @@ public class SocketGuiGame extends AbstractGuiGame {
             // Forge's view can lag the move: after a mulligan the old hand's views still say Hand while the
             // cards sit in the library. A view claiming a zone that doesn't list the card is stale; ask the game.
             if (cv.getZone() != null && cv.getZone() != ZoneType.Library) {
-                final Card real = getGameView().getGame() != null ? getGameView().getGame().findById(e.getKey()) : null;
+                final Card real = getGameView().getGame() != null ? Serializer.findLive(getGameView().getGame(), e.getKey()) : null;
                 if (real != null && real.getZone() != null) {
                     json.addProperty("zone", real.getZone().getZoneType().name());
                 }
             }
-            final String text = json.toString();
-            if (!text.equals(e.getValue())) {
-                e.setValue(text);
+            if (!Serializer.same(json, e.getValue())) {
+                e.setValue(json);
                 changed.add(key, json);
             }
         }
@@ -295,12 +338,14 @@ public class SocketGuiGame extends AbstractGuiGame {
                 break;
             }
         }
-        final String fingerprint = visibleFingerprint(state) + promptOut + selection;
-        if (!meaningful && fingerprint.equals(lastFingerprint)) {
+        // (the cards in `state` are the changed ones, which count as meaningful by themselves)
+        if (!meaningful && looksTheSame(state, lastState) && Serializer.same(promptOut, lastPrompt) && Serializer.same(selection, lastSelection)) {
             pendingEvents.clear();
             return;
         }
-        lastFingerprint = fingerprint;
+        lastState = state;
+        lastPrompt = promptOut;
+        lastSelection = selection;
 
         final JsonObject msg = new JsonObject();
         msg.addProperty("type", "update");
@@ -336,19 +381,45 @@ public class SocketGuiGame extends AbstractGuiGame {
     private static final java.util.Set<String> NOISE_EVENTS = java.util.Set.of(
             "Zone", "PlayerPriority", "AddLog", "ManaPool", "CardStatsChanged", "CombatUpdate", "TurnPhase");
 
-    private String lastFingerprint = "";
+    /** what the last update said, to skip one that would say the same (null: send the next whatever it says) */
+    private JsonObject lastState, lastPrompt, lastSelection;
 
-    /** The state as the player sees it, minus whose priority it is (that changes on every pass). */
-    private static String visibleFingerprint(final JsonObject state) {
-        final JsonObject copy = state.deepCopy();
-        if (copy.has("players")) {
-            for (final JsonElement p : copy.getAsJsonArray("players")) {
-                if (p.isJsonObject()) {
-                    p.getAsJsonObject().remove("priority");
+    /** Whether two states look the same to the player, their cards aside: whose priority it is doesn't show, and changes on every pass. */
+    private static boolean looksTheSame(final JsonObject a, final JsonObject b) {
+        if (b == null) return false;
+        for (final Map.Entry<String, JsonElement> e : a.entrySet()) {
+            if ("cards".equals(e.getKey())) continue;
+            final JsonElement was = b.get(e.getKey());
+            if (!"players".equals(e.getKey())) {
+                if (!e.getValue().equals(was)) return false;
+                continue;
+            }
+            final JsonArray now = e.getValue().getAsJsonArray(), then = was.getAsJsonArray();
+            if (now.size() != then.size()) return false;
+            for (int i = 0; i < now.size(); i++) {
+                final JsonObject p = now.get(i).getAsJsonObject(), q = then.get(i).getAsJsonObject();
+                if (p.size() != q.size()) return false;
+                for (final Map.Entry<String, JsonElement> f : p.entrySet()) {
+                    if (!"priority".equals(f.getKey()) && !f.getValue().equals(q.get(f.getKey()))) return false;
                 }
             }
         }
-        return copy.toString();
+        return true;
+    }
+
+    /** test runs (-Dbridge.checkSnapshots=true): every snapshot is worked out the long way too, and any difference logged */
+    private static final boolean CHECK_SNAPSHOTS = Boolean.getBoolean("bridge.checkSnapshots");
+    private static int checked, wrong;
+
+    private void checkSnapshot(final JsonObject state) {
+        final String quick = state.toString(), slow = Serializer.gameTheLongWay(getGameView(), this::mayView, this::mayPeek).toString();
+        checked++;
+        if (!quick.equals(slow)) {
+            int i = 0;
+            while (i < Math.min(quick.length(), slow.length()) && quick.charAt(i) == slow.charAt(i)) i++;
+            System.out.println("[check] DIFFERENT (" + ++wrong + "): " + quick.substring(Math.max(0, i - 200), Math.min(quick.length(), i + 80)) + " <> " + slow.substring(Math.max(0, i - 20), Math.min(slow.length(), i + 80)));
+        }
+        if (checked % 1000 == 0) System.out.println("[check] " + checked + " snapshots, " + wrong + " different");
     }
 
     /** Why a land in hand can't be played right now, or null if it can (or isn't a land). */
@@ -468,7 +539,7 @@ public class SocketGuiGame extends AbstractGuiGame {
         if (getGameView() == null) return;
         synchronized (snapshotLock) {
             sentCards.clear();
-            lastFingerprint = null;
+            lastState = null;
         }
         sendGameStarted();
         flush();
@@ -479,16 +550,18 @@ public class SocketGuiGame extends AbstractGuiGame {
         return myPlayers.size() > 0 ? myPlayers.get(0).getAsInt() : -1;
     }
 
-    @Override public void showCombat() { flush(); }
-    @Override public void updatePhase(final boolean saveState) { flush(); }
-    @Override public void updateTurn(final PlayerView player) { flush(); }
-    @Override public void updateStack() { flush(); }
+    // Forge refreshes one part of the screen after another, up to eight in a row, and each would send the same whole
+    // table: they're sent as one, once the row is through
+    @Override public void showCombat() { refresh(true); }
+    @Override public void updatePhase(final boolean saveState) { refresh(true); }
+    @Override public void updateTurn(final PlayerView player) { refresh(true); }
+    @Override public void updateStack() { refresh(true); }
     // view refreshes Forge makes after each hit wait while damage is being gathered (see onGameEvent);
     // the snapshot is taken when it goes out, so nothing is lost
-    @Override public void updateZones(final Iterable<PlayerZoneUpdate> zonesToUpdate) { flushUnlessGatheringDamage(); }
-    @Override public void updateCards(final Iterable<CardView> cards) { flushUnlessGatheringDamage(); }
-    @Override public void updateManaPool(final Iterable<PlayerView> manaPoolUpdate) { flushUnlessGatheringDamage(); }
-    @Override public void updateLives(final Iterable<PlayerView> livesUpdate) { flushUnlessGatheringDamage(); }
+    @Override public void updateZones(final Iterable<PlayerZoneUpdate> zonesToUpdate) { refresh(false); }
+    @Override public void updateCards(final Iterable<CardView> cards) { refresh(false); }
+    @Override public void updateManaPool(final Iterable<PlayerView> manaPoolUpdate) { refresh(false); }
+    @Override public void updateLives(final Iterable<PlayerView> livesUpdate) { refresh(false); }
 
     private void flushUnlessGatheringDamage() {
         synchronized (snapshotLock) {
@@ -497,7 +570,28 @@ public class SocketGuiGame extends AbstractGuiGame {
             }
         }
     }
-    @Override public void refreshField() { flush(); }
+    @Override public void refreshField() { refresh(true); }
+
+    private final java.util.concurrent.atomic.AtomicBoolean refreshing = new java.util.concurrent.atomic.AtomicBoolean();
+    /** whether one of the row goes out even while damage is being gathered */
+    private volatile boolean refreshNow;
+
+    private void refresh(final boolean now) {
+        if (!forge.gui.FThreads.isGuiThread()) {
+            if (now) flush();
+            else flushUnlessGatheringDamage();
+            return;
+        }
+        if (now) refreshNow = true;
+        if (!refreshing.compareAndSet(false, true)) return;
+        forge.gui.FThreads.invokeInEdtLater(() -> {
+            refreshing.set(false);
+            final boolean any = refreshNow;
+            refreshNow = false;
+            if (any) flush();
+            else flushUnlessGatheringDamage();
+        });
+    }
 
     @Override
     public void setSelection(final Selection selection) {

@@ -785,10 +785,7 @@ export class CardObject {
 
   private drawBrief(): void {
     const s = this.state, on = this.briefW != null && s.visible && !s.faceDown;
-    if (!on) {
-      if (this.briefFace) this.briefFace.mesh.visible = false;
-      return;
-    }
+    if (!on) return this.dropBrief();
     if (!this.briefFace) {
       const face = new BriefFace();
       const mesh = new THREE.Mesh(FACE_GEO, new THREE.MeshBasicMaterial({ map: face.map, transparent: true, depthWrite: false, toneMapped: false }));
@@ -801,6 +798,15 @@ export class CardObject {
     }
     this.briefFace.mesh.visible = this.dissolve.uDissolve.value === 0;
     this.briefFace.face.show(cardBrief(s), this.briefW!);
+  }
+
+  /** Its face in brief is large (some 5 MB, drawn and on the graphics chip): it's kept only while it's shown. */
+  private dropBrief(): void {
+    if (!this.briefFace) return;
+    this.briefFace.mesh.removeFromParent();
+    this.briefFace.mesh.material.dispose();
+    this.briefFace.face.dispose();
+    this.briefFace = null;
   }
 
   /** whether its P/T was last placed for a name along the foot */
@@ -1261,8 +1267,7 @@ export class CardObject {
       m.map?.dispose();
       m.dispose();
     }
-    this.briefFace?.face.dispose();
-    this.briefFace?.mesh.material.dispose();
+    this.dropBrief();
     this.status.dispose();
     // the tag's texture and shape are shared by every token
     (this.tokenTag.material as THREE.Material).dispose();

@@ -334,5 +334,8 @@ export class BriefFace {
   dispose(): void {
     this.gone = true;
     this.map.dispose();
+    // (WebKit holds a canvas's pixels until it's collected, which can be much later)
+    const c = this.map.image as HTMLCanvasElement;
+    c.width = c.height = 0;
   }
 }
