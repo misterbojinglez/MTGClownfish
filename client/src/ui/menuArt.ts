@@ -1,12 +1,15 @@
 import { cardArtUrl, keptArt, type KeptArt } from '../scene/textures';
 import type { CardState } from '../protocol';
 import { settings } from '../settings';
+import { phone } from '../scene/phone';
 
 /**
  * The background of the menus, from the start screen through setting up a game or waiting in a lobby: two paintings from the cards kept on this machine, one either side, running into each
  * other behind the menu. They drift, and every few seconds one of them melts into another that goes with the one beside
  * it. An art crop is only some 600 pixels wide, so each is first repainted larger in strokes (a Kuwahara filter, once,
  * a strip a frame): at the size of a window it reads as paint instead of blur.
+ *
+ * On a phone there's no room for two side by side: one painting hangs across the top, fading out above the buttons.
  *
  * Behind the fuller screens it is dimmer, and out of focus across the middle. It has a small WebGL context of its own,
  * there only from show() to hide().
@@ -24,6 +27,8 @@ const PAINT_W = 1536;
 const STRIPS = 10;
 /** where each side's painting has its middle, across the window */
 const CENTRE = [0.225, 0.775];
+/** a phone's one painting: how high it is, in window heights (the shader's fade ends above its foot) */
+const HUNG = 0.68;
 /** on a machine with nothing kept yet (a first run), these are fetched, and kept from then on */
 const STARTERS = ['Atraxa, Praetors\' Voice', 'The Ur-Dragon', 'Meren of Clan Nel Toth', 'Edgar Markov', 'Breya, Etherium Shaper', 'Krenko, Mob Boss', 'Sol Ring', 'Command Tower', 'Lathril, Blade of the Elves', 'Muldrotha, the Gravetide', 'Talrand, Sky Summoner', 'Gishath, Sun\'s Avatar'];
 
@@ -71,7 +76,7 @@ uniform sampler2D uA0, uB0, uA1, uB1;
 /** for each painting: its size in window heights, and how far its middle is moved */
 uniform vec4 uPlaceA[2], uPlaceB[2];
 uniform vec2 uMelt, uCentre, uGainA, uGainB, uPointer;
-uniform float uAspect, uTime, uFlow, uDeep;
+uniform float uAspect, uTime, uFlow, uDeep, uOne;
 
 float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
 float noise(vec2 p) {
@@ -100,6 +105,18 @@ vec3 side(sampler2D a, sampler2D b, vec4 pa, vec4 pb, float ga, float gb, vec2 q
 void main() {
   vec2 uv = vUv;
   vec2 q = vec2(uv.x * uAspect, uv.y - 0.5);
+  if (uOne > 0.5) {
+    vec3 c = side(uA0, uB0, uPlaceA[0], uPlaceB[0], uGainA.x, uGainB.x, q - vec2(0.5 * uAspect, 0.0) - uPointer * 0.010, uMelt.x, uDeep * 3.2, 3.1);
+    float g = lum(c);
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.35);
+    c *= mix(vec3(0.9, 0.96, 1.08), vec3(1.05, 1.0, 0.93), smoothstep(0.1, 0.7, g));
+    c *= mix(1.0, 0.34, uDeep);
+    // the clock and the painting's name stand at its top, the logo where it has faded away
+    c *= 1.0 - 0.5 * smoothstep(0.84, 1.0, uv.y);
+    c = mix(vec3(0.043, 0.051, 0.071), c, smoothstep(0.36, 0.64, uv.y + (fbm(vec2(q.x * 3.0, uTime * 0.03)) - 0.5) * 0.07));
+    o = vec4(c + (hash(gl_FragCoord.xy + fract(uTime)) - 0.5) / 160.0, 1.0);
+    return;
+  }
   // the middle, behind the menu: out of focus and dim
   vec2 c = (uv - vec2(0.5, 0.47)) * vec2(1.0, 0.86);
   float hush = 1.0 - smoothstep(0.1, 0.36, length(c * vec2(1.0, 0.62)));
@@ -282,13 +299,13 @@ class Gallery {
     const sides: [Painting, Painting] = [await this.repaint(first, now, null), await this.repaint(pick(first), now, null)];
     if (!this.present) return true;
     let filling = fill(7);
-    sides.forEach((s, i) => this.credit(i, s.art));
+    sides.forEach((s, i) => (i === 0 || !phone.on) && this.credit(i, s.art));
     this.canvas.classList.add('show');
     addEventListener('pointermove', this.onPointer, { passive: true });
     setTimeout(() => this.present && this.seen(true), 1500);
 
     let next = null as Painting | null;
-    let turn = 1, changeAt = HOLD, painting = false, from = 0, last = 0, credited = false;
+    let turn = phone.on ? 0 : 1, changeAt = HOLD, painting = false, from = 0, last = 0, credited = false;
     while (this.present && !this.gl!.isContextLost()) {
       const ms = await frame();
       // slow as it all is, 30 frames a second are plenty, but for the change itself (and at the full rate if asked for)
@@ -334,7 +351,7 @@ class Gallery {
           next = null;
           from = 0;
           m = 0;
-          turn = 1 - turn;
+          if (!phone.on) turn = 1 - turn;
           changeAt = t + HOLD;
         }
       }
@@ -431,7 +448,14 @@ class Gallery {
     };
     // filling its side, past the seam's furthest wandering, scrolling left and coming slowly closer
     const place = (p: Painting): number[] => {
-      const age = still() ? 0 : t - p.born, far = Math.max(CENTRE[0], 0.68 - CENTRE[0]) * aspect + 0.05;
+      const age = still() ? 0 : t - p.born;
+      if (phone.on) {
+        const size = Math.max(HUNG, (aspect * 1.12) / p.aspect) * (1.02 + 0.05 * (1 - Math.exp(-age / 22)));
+        // (to the left as far as it has picture for)
+        const room = Math.max(0, (p.aspect * size - aspect) / 2 - 0.01);
+        return [p.aspect * size, size, still() ? 0 : room * 0.8 * Math.cos(Math.min(1, age / 40) * Math.PI), 0.5 - size / 2];
+      }
+      const far = Math.max(CENTRE[0], 0.68 - CENTRE[0]) * aspect + 0.05;
       const size = Math.max(1.05, (far * 2) / p.aspect) * (1.03 + 0.05 * (1 - Math.exp(-age / 22)));
       const over = Math.max(0, age - SCROLL_FOR);
       const slide = still() ? 0 : SCROLL_FROM - SCROLL * (Math.min(age, SCROLL_FOR) + 6 * (1 - Math.exp(-over / 6)));
@@ -453,6 +477,7 @@ class Gallery {
     gl.uniform2f(u('uPointer'), still() ? 0 : this.pointer.x, still() ? 0 : this.pointer.y);
     gl.uniform1f(u('uAspect'), aspect);
     gl.uniform1f(u('uDeep'), this.deep);
+    gl.uniform1f(u('uOne'), phone.on ? 1 : 0);
     gl.uniform1f(u('uTime'), still() ? 0 : t);
     gl.uniform1f(u('uFlow'), still() ? 0 : 1);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

@@ -534,6 +534,8 @@ export class Hud {
       ['Commander', 'Free-for-all against three AI opponents', 'commander', 4],
       ['Commander duel', 'One on one, with commanders', 'commander', 2],
     ];
+    // (on a phone the game it's made for leads, over the other two)
+    if (phone.on) opts.unshift(...opts.splice(1, 1));
     const row = h('div', 'menu-row');
     for (const [title, desc, format, players] of opts) {
       const b = h('button', 'menu-card');
@@ -578,11 +580,17 @@ export class Hud {
     tutorial.onclick = () => startTour(this.root);
     const credits = h('button', 'menu-link', 'Credits');
     credits.onclick = () => this.openCredits();
-    links.append(tutorial, h('span', 'menu-link-sep', '·'), credits);
+    if (phone.on) {
+      // all four in one row at the foot, where a thumb is
+      const bling = h('button', 'menu-link', 'Card Bling'), set = h('button', 'menu-link', 'Settings');
+      bling.onclick = () => this.openCardBling();
+      set.onclick = () => this.openSettings();
+      links.append(set, bling, tutorial, credits);
+    } else links.append(tutorial, h('span', 'menu-link-sep', '·'), credits);
     links.setAttribute('aria-label', 'More');
     // the fan-made notice, under the links
     const notice = h('p', 'menu-disclaimer', 'This product is not at all affiliated with Wizards of the Coast and was created in the spirit of WoTC fan content policy.');
-    ov.append(chips, links, notice);
+    ov.append(...(phone.on ? [] : [chips]), links, notice);
     // the desktop app's way out, for when the window's own buttons are hidden (fullscreen); a browser tab has its own
     if (exitSupported) {
       const exit = h('button', 'chip menu-settings menu-exit', 'Exit Game');
@@ -603,7 +611,10 @@ export class Hud {
     const panel = h('div', 'modal-panel');
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Card Bling');
-    panel.append(h('div', 'modal-title', 'Card Bling'), h('div', 'modal-sub', 'How the cards look at the table. Changes apply right away, in a game too.'));
+    const heading = h('div', 'modal-title', 'Card Bling');
+    // (the start screen's button carries the tag; a phone's has no room for it)
+    if (phone.on) heading.append(' ', h('span', 'beta-tag', 'Beta'));
+    panel.append(heading, h('div', 'modal-sub', 'How the cards look at the table. Changes apply right away, in a game too.'));
     const rows = h('div', 'settings-rows');
     const styleRow = h('div', 'settings-row');
     const styleText = h('div', 'settings-text');

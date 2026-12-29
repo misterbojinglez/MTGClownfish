@@ -1044,7 +1044,7 @@ export class DeckSetup {
       };
       box.append(h('div', 'modal-title', format === 'commander' ? 'Choose a commander' : 'Choose a precon'));
       const search = h('input', 'paste-name precon-search');
-      search.placeholder = format === 'commander' ? 'Search by commander, deck or colour (e.g. "BG", "dragons")' : 'Search decks';
+      search.placeholder = format === 'commander' ? (phone.on ? 'Commander, deck or colour (BG)' : 'Search by commander, deck or colour (e.g. "BG", "dragons")') : 'Search decks';
       search.spellcheck = false;
       const grid = h('div', 'deck-grid');
       grid.append(h('div', 'paste-checking', 'Loading precons…'));
@@ -1056,7 +1056,8 @@ export class DeckSetup {
       modal.append(box);
       this.root.append(modal);
       buildIn(box.children, 0.1, 0.05);
-      setTimeout(() => search.focus(), 30);
+      // (a phone's keyboard would cover the list before it's been seen)
+      if (!phone.on) setTimeout(() => search.focus(), 30);
 
       let all: PreconInfo[] = [];
       // the first page of precons deals in when the list arrives; searching then filters without fanfare

@@ -1,0 +1,197 @@
+/* The start screen, setting up a game, and every dialog on a phone: one look with the menu sheet and the gold button
+   (phone.css). Everything here is under .phone; the desktop never sees it. */
+.phone { --sheet: #15181f; --ink: #f1ede2; --ink-2: #b9bfcb; --line: rgba(255, 255, 255, 0.09); --ground: #0b0d12; --ui: 'Alegreya Sans', sans-serif; }
+
+/* ---- the two buttons ---- */
+.phone .main-btn, .phone .main-btn.glow:not(:disabled), .phone .sub-btn { height: auto; min-height: 50px; padding: 0 18px; border: 0; border-radius: 25px; font: 800 18px/1.05 Alegreya, serif; text-shadow: none; transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.3, 1); }
+.phone :is(.main-btn, .main-btn.glow, .main-btn.skip):not(:disabled) { color: #2a1d06; background: linear-gradient(#f8e2a2, #dcb055 55%, #c1923a); box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4); }
+.phone .sub-btn:not(:disabled) { color: var(--ink); background: #2b3341; box-shadow: none; }
+.phone :is(.main-btn, .sub-btn):active:not(:disabled) { transform: scale(0.97); }
+.phone :is(.main-btn, .sub-btn):disabled { color: #8b93a1; background: #20252f; box-shadow: none; }
+.phone .main-btn.glow::after { display: none; }
+
+/* ---- a dialog: a sheet up from the bottom edge ---- */
+.phone .modal, .phone .modal:has(> .peek-btn), .phone .browser { inset: 0; padding: calc(var(--top) + 10px) 0 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: stretch; pointer-events: auto; }
+.phone .modal { background: rgba(5, 7, 10, 0.72); }
+.phone .browser { background: rgba(5, 7, 10, 0.45); }
+.phone .modal > .modal-panel, .phone .modal:has(.thumb) > .modal-panel, .phone .modal:has(> .peek-btn) > .modal-panel, .phone .modal.settings > .modal-panel, .phone .modal.credits > .modal-panel, .phone .browser > .browser-panel.modal-panel {
+  position: relative; flex: 0 1 auto; width: 100%; height: auto; min-height: 0; max-height: none; padding: 22px 20px calc(var(--bottom) + 14px); gap: 14px; align-items: stretch;
+  border: 0; border-top: 1px solid rgba(217, 180, 95, 0.5); border-radius: 22px 22px 0 0; background: var(--sheet); box-shadow: none; animation: ph-rise 0.28s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.phone .modal.deck-modal.leaving > .modal-panel { animation: ph-sink 0.17s cubic-bezier(0.55, 0, 1, 0.45) forwards; }
+@keyframes ph-sink { to { transform: translateY(60px); opacity: 0; } }
+/* (all of the screen, for what's a long list) */
+.phone .modal:is(.settings, .credits) > .modal-panel, .phone .modal > .precon-browser, .phone .modal > .edhrec-panel { flex: 1 1 auto; }
+.phone .modal-title { max-width: none; color: var(--gilt-hi); font: 700 23px/1.15 Alegreya, serif; text-align: left; text-shadow: none; text-wrap: balance; }
+.phone .modal .modal-sub, .phone .browser .modal-sub { margin-top: -8px; color: var(--ink-2); font: 500 15px/1.35 var(--ui); text-align: left; text-wrap: pretty; }
+.phone .modal-title .beta-tag { display: inline-block; vertical-align: 3px; margin-left: 4px; padding: 2px 7px; border: 1px solid var(--gilt); border-radius: 9px; font: 700 12px/1.1 var(--ui); }
+.phone .modal-buttons { padding-top: 0; gap: 10px; }
+.phone .modal-buttons button { flex: 1 1 30%; min-height: 50px; }
+.phone .browser-head { align-items: stretch; }
+
+/* the handle of one that can be pulled down: its top edge, over the title */
+.ph-grab { position: absolute; z-index: 2; top: 0; left: 0; right: 0; height: 52px; touch-action: none; }
+.ph-grab::before { content: ''; position: absolute; top: 8px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: rgba(255, 255, 255, 0.24); }
+
+/* putting a question aside to see the table: over the sheet, and at the bottom while it's aside */
+.phone :is(.modal, .browser):not(.peek) > .peek-btn { position: static; order: -1; align-self: center; margin: 0 0 12px; transform: none; }
+.phone :is(.modal, .browser).peek { background: none; pointer-events: none; }
+.phone .peek-btn { min-height: 44px; padding: 0 20px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 22px; background: #232a36; color: var(--ink); font: 700 16px/1 Alegreya, serif; pointer-events: auto; }
+
+/* ---- what's in them ---- */
+.phone .choice-list { width: 100%; min-width: 0; max-width: none; gap: 8px; }
+.phone .choice-item { min-height: 50px; padding: 11px 15px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 13px; background: #1f2530; color: var(--ink); font: 700 16px/1.3 var(--ui); }
+.phone .choice-item:active { background: #2b3341; }
+.phone .choice-item.picked { padding-right: 46px; border-color: var(--gilt); background: #3a3222; box-shadow: none; }
+.phone .choice-item .order-badge { top: 50%; right: 11px; margin-top: -13px; }
+.phone .order-badge { background: var(--gilt); color: #2a1d06; font: 800 15px/1 var(--ui); }
+.phone .thumb.picked { border-color: var(--gilt); box-shadow: 0 0 0 1px var(--gilt); }
+.phone .thumb-label { color: var(--ink-2); font: 500 14px/1.3 var(--ui); }
+/* modes: the card, and what it offers under it */
+.phone .modal-panel > .modes { flex-direction: column; align-items: stretch; gap: 14px; }
+.phone .modes > .thumb { align-self: center; width: 128px; flex: none; }
+/* what's asking: its picture and words on the sheet itself */
+.phone .modal .source-header, .phone .browser .source-header { padding: 0 0 14px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
+.phone .source-name { color: var(--ink); font-size: 18px; }
+.phone .source-kind { font: 500 14px/1.2 var(--ui); letter-spacing: 0; text-transform: none; color: var(--ink-2); }
+.phone .source-text { font: 500 15px/1.35 var(--ui); }
+.phone .browser-group:has(> .pile-head) { padding: 0; border: 0; border-radius: 0; background: none; }
+
+.phone .seg { border-color: rgba(255, 255, 255, 0.16); border-radius: 12px; }
+.phone .seg button { min-width: 44px; height: 40px; padding: 0 12px; color: var(--ink-2); font: 700 15px/1 var(--ui); }
+.phone .seg button.on { background: rgba(217, 180, 95, 0.2); color: var(--gilt-hi); }
+
+/* Settings: a name and its choices on one line, what it does under them */
+.phone .settings-rows { gap: 0; padding: 0 !important; }
+.phone .settings-row, .phone .settings-row:first-child { display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 13px 0; border-top: 1px solid var(--line); }
+.phone .settings-text { display: contents; }
+.phone .settings-label { flex: 1 1 96px; font: 700 17px/1.2 Alegreya, serif; }
+.phone .settings-hint { order: 3; flex: 1 0 100%; margin: 0; color: var(--ink-2); font: 500 14.5px/1.35 var(--ui); }
+.phone .settings-group { margin: 22px 0 8px; padding: 0; border: 0; color: var(--gilt-hi); font: 700 20px/1.2 Alegreya, serif; }
+.phone :is(.settings-volume, .settings-track) { width: 210px; }
+.phone .bling-note { margin: 12px 0 4px; }
+.phone .bling-tile { border-radius: 13px; border-color: rgba(255, 255, 255, 0.13); background: #1f2530; }
+.phone .bling-tile.on { border-color: var(--gilt); background: #3a3222; box-shadow: none; }
+.phone .bling-hint { color: var(--ink-2); font: 500 14px/1.25 var(--ui); }
+
+.phone .credits-list { align-items: stretch; text-align: left; gap: 0; }
+.phone .credits-group { padding: 11px 0; border-top: 1px solid var(--line); }
+.phone .credits-head { color: var(--ink-2); font: 500 14px/1.2 var(--ui); letter-spacing: 0; text-transform: none; }
+.phone .credits-name { margin: 2px 0; font: 700 17px/1.25 Alegreya, serif; }
+.phone .credits-note { color: var(--ink-2); font: 500 14.5px/1.35 var(--ui); }
+
+/* choosing a deck */
+.phone .picker-tools { gap: 8px; width: 100%; }
+.phone .picker-tools > button { min-height: 52px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 13px; background: #1f2530; color: var(--ink); font: 700 15px/1.15 var(--ui); }
+.phone .picker-tools > button.current { border-color: var(--gilt); background: #3a3222; box-shadow: none; }
+.phone .deck-grid { grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0; }
+.phone .deck-grid .deck-tile { padding: 9px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; box-shadow: none; }
+.phone .deck-grid .deck-tile.current .deck-name { color: var(--gilt-hi); }
+.phone .deck-name { font: 700 17px/1.2 Alegreya, serif; }
+.phone .deck-meta { color: var(--ink-2); font: 500 14px/1.2 var(--ui); }
+/* (there's no pointer to come over it) */
+.phone .deck-x { opacity: 1; top: 50%; width: 36px; height: 36px; margin-top: -18px; right: 42px; background: #232a36; }
+.phone .deck-x.del { right: 0; }
+.phone .deck-cell .deck-tile { padding-right: 86px; }
+.phone :is(.paste-name, .paste-text, .modal-input, textarea) { box-sizing: border-box; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 13px; background: #0e1116; color: var(--ink); }
+.phone :is(.paste-name, .modal-input) { min-height: 48px; font: 500 17px/1.2 var(--ui); text-align: left; }
+.phone textarea { resize: none; }
+.phone ::placeholder { color: #949cab; opacity: 1; }
+
+/* ---- the start screen: a painting, the logo where it fades, the game under your thumb ---- */
+.phone .overlay.menu { justify-content: flex-end; gap: 0; padding: calc(var(--top) + 60px) 16px calc(var(--bottom) + 6px); background: linear-gradient(transparent 34%, var(--ground) 62%); backdrop-filter: none; }
+.phone body.menu-art-on .overlay.menu { background: none; }
+.phone .overlay.menu .menu-logo img { width: 236px; max-height: none; margin: 0; filter: drop-shadow(0 2px 14px rgba(5, 7, 10, 0.55)); }
+.phone .menu .tagline { margin: 14px 0 22px; color: var(--ink-2); font: 500 17px/1.3 var(--ui); text-shadow: none; }
+.phone .menu-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: 100%; max-width: 440px; margin: 0; }
+.phone .menu-card { display: grid; grid-template: auto auto / minmax(0, 1fr); gap: 3px; align-content: center; min-height: 74px; padding: 10px 14px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 16px; background: #1b202a; box-shadow: none; text-align: left; }
+.phone .menu-card .menu-plan { display: none; }
+.phone .menu-card .menu-title { color: var(--ink); font: 700 19px/1.1 Alegreya, serif; text-shadow: none; }
+.phone .menu-card .menu-desc { color: var(--ink-2); font: 500 14px/1.2 var(--ui); }
+.phone .menu-card:active { background: #2b3341; }
+.phone .menu-card:first-child { grid-column: 1 / 3; min-height: 84px; padding: 12px 18px; border: 0; background: linear-gradient(#f8e2a2, #dcb055 55%, #c1923a); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
+.phone .menu-card:first-child .menu-title { color: #2a1d06; font-size: 27px; font-weight: 800; }
+.phone .menu-card:first-child .menu-desc { color: #4a350d; font-size: 16px; font-weight: 700; }
+.phone .menu-card:first-child:active { transform: scale(0.985); }
+.phone .menu-online { width: 100%; max-width: 440px; min-height: 56px; margin-top: 10px; padding: 9px 14px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 16px; background: #1b202a; box-shadow: none; gap: 0 12px; }
+.phone .menu-online-title { color: var(--ink); font-size: 17px; }
+.phone .menu-online-desc { color: var(--ink-2); font: 500 14px/1.2 var(--ui); }
+.phone .overlay .menu-links { position: static; transform: none; width: 100%; max-width: 440px; margin: 10px 0 0; gap: 0; justify-content: space-between; }
+.phone .menu-link { min-height: 44px; padding: 0 8px; color: var(--ink); font: 700 16px/1 var(--ui); letter-spacing: 0; text-decoration: none; }
+.phone .overlay .menu-disclaimer { position: static; transform: none; width: auto; max-width: 370px; margin: 6px 0 0; opacity: 1; color: #8f97a5; font: 500 12px/1.3 var(--ui); letter-spacing: 0; text-wrap: balance; }
+.phone .menu-art-credit, .phone .menu-art-credit.left { top: calc(var(--top) + 6px); bottom: auto; left: 18px; right: 18px; max-width: none; text-align: left; font: 500 14px/1.25 var(--ui); color: #e6e2d8; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85); }
+.phone .menu-art-credit b { font: 700 16px/1.2 Alegreya, serif; color: #fff6df; }
+.phone .menu-art-credit.right { display: none; }
+
+/* ---- setting up a game: who plays what, and Start at the bottom ---- */
+.phone .overlay.setup { justify-content: flex-start; align-items: stretch; gap: 14px; padding: calc(var(--top) + 14px) 16px 0; background: rgba(9, 11, 15, 0.62); backdrop-filter: none; }
+.phone .overlay.setup :is(.seats, .setup-opts, .setup-key) { width: 100%; }
+.phone .overlay.setup .setup-head { flex-direction: row; justify-content: space-between; min-height: 42px; }
+.phone .setup-head h2 { color: var(--gilt-hi); font: 700 28px/1.1 Alegreya, serif; letter-spacing: 0; text-shadow: none; }
+.phone .overlay.setup .seats { gap: 0; padding: 0 14px; border-radius: 18px; background: rgba(21, 24, 31, 0.94); box-sizing: border-box; }
+.phone .overlay.setup .seat-row { grid-template-columns: 34px minmax(0, 1fr); gap: 8px 10px; padding: 13px 0; border: 0; border-radius: 0; background: none; }
+.phone .overlay.setup .seat-row + .seat-row { border-top: 1px solid var(--line); }
+.phone .overlay.setup .seat-badge { width: 34px; height: 34px; border-width: 1px; font-size: 16px; }
+.phone .seat-who { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.phone .seat-name-row { flex: 1; min-width: 0; }
+.phone .seat-name, .phone .seat-name-input { font: 700 18px/1.2 Alegreya, serif; }
+.phone .seat-name-input { min-height: 34px; }
+.phone .seat-reroll { display: grid; place-items: center; width: 36px; height: 34px; color: var(--ink-2); }
+.phone .seat-reroll svg { width: 17px; height: 17px; }
+.phone .seat-role-row { flex: none; margin: 0; }
+.phone .seat-role { color: var(--ink-2); font: 500 14px/1.2 var(--ui); }
+.phone .overlay.setup .deck-tile { grid-column: 1 / 3; padding: 6px; gap: 12px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 13px; background: #1f2530; }
+.phone .overlay.setup .deck-tile::after { content: ''; flex: none; width: 8px; height: 8px; margin: 0 10px 0 auto; border: solid var(--ink-2); border-width: 2px 2px 0 0; transform: rotate(45deg); }
+.phone .overlay.setup .deck-tile .deck-body { display: flex; flex: 1; }
+.phone .setup-opts .env-row { flex-direction: column; align-items: stretch; gap: 10px; padding: 13px 14px; border: 0; border-radius: 18px; background: rgba(21, 24, 31, 0.94); }
+.phone .env-label { font: 700 18px/1.2 Alegreya, serif; text-align: left; }
+.phone .skill-choice { align-items: stretch; gap: 8px; }
+.phone .skill-choice .seg button { flex: 1; padding: 0 4px; }
+.phone .skill-hint { min-height: 2.7em; color: var(--ink-2); font: 500 14.5px/1.35 var(--ui); text-align: left; }
+.phone .overlay.setup .setup-actions { position: sticky; bottom: 0; z-index: 2; margin: auto -16px 0; padding: 12px 16px calc(var(--bottom) + 8px); background: linear-gradient(transparent, rgba(9, 11, 15, 0.92) 26%); }
+.phone .setup-actions > button { flex: 1; }
+.phone .setup-actions > .main-btn { flex: 2; }
+
+@media (prefers-reduced-motion: reduce) { .phone :is(.modal, .browser) > .modal-panel { animation: none !important; } }
+@media (max-height: 740px) { .phone .overlay.menu .menu-logo img { width: 180px; } .phone .menu .tagline { margin: 8px 0 14px; } .phone .menu-card:first-child { min-height: 70px; } .phone .menu-card { min-height: 62px; } }
+
+/* (a font set whole forgets it: figures as tall as capitals) */
+.phone :is(.modal-title, .main-btn, .sub-btn, .seg button, .menu-title, .settings-label, .settings-group, .deck-name, .deck-meta, .choice-item, .modal-sub, .settings-hint, .order-badge, .seat-name-input, .peek-btn) { font-variant-numeric: lining-nums; }
+.phone .credits-group { text-align: left; }
+.phone .picker-tools > button:last-child:nth-child(odd) { grid-column: 1 / 3; }
+.phone .picker-empty { color: var(--ink-2); font: 500 16px/1.35 var(--ui); }
+.phone .overlay { scrollbar-width: none; }
+.phone .modal-title { width: 100%; }
+.phone .modal-buttons { margin-top: auto; }
+/* (three: the one that goes on has a row to itself) */
+.phone .modal-buttons:has(> button:nth-child(3):not([hidden])) > .main-btn:last-child { flex-basis: 100%; }
+.phone .edhrec-panel > .seg { align-self: stretch; }
+.phone .edhrec-panel > .seg button { flex: 1; padding: 0; }
+.phone .lane .pile-head { flex-direction: column; gap: 2px; }
+
+/* nothing of the table's stands on a dialog or a menu */
+.phone #hud:has(:is(.modal, .browser):not(.out):not(.peek), .overlay) .ph-menu { visibility: hidden; }
+/* the tutorial opens over the start screen */
+.phone .tour { z-index: 210; }
+.phone .tour-card-panel { border: 0; border-top: 1px solid rgba(217, 180, 95, 0.5); border-radius: 22px 22px 0 0; left: 0 !important; right: 0 !important; top: auto !important; bottom: 0 !important; box-sizing: border-box; width: 100% !important; max-width: none; padding: 22px 20px calc(var(--bottom) + 14px); background: var(--sheet); box-shadow: none; transform: none !important; }
+.phone .tour-count { color: var(--ink-2); font: 500 14px/1.2 var(--ui); letter-spacing: 0; text-transform: none; }
+.phone .tour-title { font: 700 23px/1.15 Alegreya, serif; }
+.phone .tour-text { color: var(--ink); font: 500 16px/1.4 var(--ui); }
+
+/* phase stops */
+.phone .stops { left: 0; right: 0; bottom: 0; max-height: calc(100% - var(--top) - 10px); box-sizing: border-box; padding: 20px 20px calc(var(--bottom) + 14px); border: 0; border-top: 1px solid rgba(217, 180, 95, 0.5); border-radius: 22px 22px 0 0; background: var(--sheet); box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.5); animation: ph-rise 0.28s cubic-bezier(0.16, 1, 0.3, 1); }
+.phone .stops::before { content: 'Phase stops'; color: var(--gilt-hi); font: 700 23px/1.15 Alegreya, serif; }
+.phone .stops-note { margin-top: -6px; color: var(--ink-2); font: 500 15px/1.35 var(--ui); }
+.phone .stops-grid { grid-template-columns: 1fr 84px 84px; gap: 6px 8px; }
+.phone .stops-head { color: var(--ink-2); font: 500 14px/1.2 var(--ui); }
+.phone .stops-step { font: 700 16px/1.2 var(--ui); font-variant-numeric: lining-nums; }
+.phone .stop-cell { height: 38px; border: 1px solid rgba(255, 255, 255, 0.13); border-radius: 11px; background: #1f2530; color: #8b93a1; font: 700 15px/1 var(--ui); }
+.phone .stop-cell.on { border-color: var(--gilt); background: linear-gradient(#f8e2a2, #dcb055 55%, #c1923a); color: #2a1d06; }
+.phone .stop-cell.once { border-color: var(--gilt); background: #3a3222; color: var(--gilt-hi); }
+.phone .stops .modal-buttons button { padding: 0 8px; font-size: 16px; }
+
+/* the end of a game */
+.phone .overlay.gameover { padding: 0 20px; }
+.phone .overlay.gameover h1 { font: 800 62px/1 Alegreya, serif; letter-spacing: 0; text-shadow: 0 3px 18px rgba(0, 0, 0, 0.6); }
+.phone .overlay.gameover .sub { color: var(--ink-2); font: 500 18px/1.3 var(--ui); }
+.phone .overlay.gameover .setup-actions { width: 100%; max-width: 400px; margin-top: 14px; }

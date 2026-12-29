@@ -10,6 +10,8 @@ import { OVERLAY_LAYER, type Stage } from '../scene/stage';
 import { onHold } from './hold';
 import type { Hud } from './hud';
 import './phone.css';
+import './phoneSheets.css';
+import { sheets } from './sheet';
 
 /** the phases along the bar, and which of them each of the game's steps belongs to */
 const PHASES = ['Upkeep', 'Draw', 'Main 1', 'Attack', 'Block', 'Damage', 'Main 2', 'End'];
@@ -84,6 +86,7 @@ export class PhoneUi {
   private openedItself = false;
 
   constructor(private readonly root: HTMLElement, private readonly stage: Stage, private readonly table: Table, private readonly hud: Hud, private readonly director: CameraDirector, private readonly on: PhoneActions) {
+    sheets(root);
     const row = el('div', 'ph-steps');
     row.append(...this.steps);
     // (cards held up in front of it are cut out of it, one to each layer, so that touches reach them: Hud.cutBars)
